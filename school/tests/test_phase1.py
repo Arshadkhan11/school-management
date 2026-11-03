@@ -127,8 +127,9 @@ class DashboardTests(OfficeCase):
         self.assertEqual(response.context["student_count"], 1)
         self.assertEqual(response.context["teacher_count"], 1)
         self.assertEqual(response.context["section_count"], 1)
-        self.assertEqual(response.content.decode().count("stat-value"), 3)
-        self.assertEqual(response.content.decode().count("Available in a later phase"), 3)
+        self.assertEqual(response.context["pending_count"], 1)
+        self.assertEqual(response.content.decode().count("stat-value"), 4)
+        self.assertEqual(response.content.decode().count("Available in a later phase"), 2)
         self.assertNotContains(response, "1,248")
         self.assertNotContains(response, "classes pending")
         self.assertNotContains(response, "teacher clash")
@@ -146,7 +147,8 @@ class DashboardTests(OfficeCase):
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["section_count"], 1)
         self.assertEqual(response.context["student_count"], 2)
-        self.assertEqual(response.content.decode().count("stat-value"), 2)
+        self.assertEqual(response.context["pending_count"], 1)
+        self.assertEqual(response.content.decode().count("stat-value"), 3)
         self.assertNotContains(response, "Kabir")
         self.assertNotContains(response, reverse("students"))
         self.assertNotContains(response, "Styleguide")
@@ -183,9 +185,9 @@ class DashboardTests(OfficeCase):
         self.assertContains(response, "No child is linked to this login yet")
 
     def test_later_page_has_no_made_up_count(self):
-        response = self.client.get(reverse("attendance"))
+        response = self.client.get(reverse("results"))
         self.assertContains(response, "Available in a later phase")
-        self.assertPageContains(response, "Teachers will mark today's attendance here.")
+        self.assertPageContains(response, "Exam marks will be entered and approved here.")
         self.assertNotContains(response, "stat-value")
 
     def test_seeded_school_matches_the_roll(self):
@@ -338,6 +340,73 @@ class PeopleTests(OfficeCase):
             },
         )
         self.assertContains(response, "at least 8 characters")
+
+
+class AttendanceTests(OfficeCase):
+    def test_teacher_sends_today_and_parent_sees_only_their_child(self):
+        ananya = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        rohan = make_teacher(self.school, "Rohan Mehta", "rohan.mehta@sampleschool.edu.in", "T-102")
+        own = self.section(teacher=ananya)
+        other = self.section(grade="6", name="B", teacher=rohan)
+        aisha = make_student(self.school, own, "Aisha Rahman", "SS-1", "1")
+        vihaan = make_student(self.school, own, "Vihaan Shah", "SS-2", "2")
+        make_student(self.school, other, "Kabir Malhotra", "SS-3", "1")
+        meera = make_user(self.school, "Meera Kulkarni", "meera.kulkarni@sampleschool.edu.in", User.Role.PARENT)
+        ParentLink.objects.create(parent=meera, student=aisha)
+
+        self.client.force_login(ananya.user)
+        page = self.client.get(reverse("attendance"))
+        self.assertContains(page, "Aisha Rahman")
+        self.assertContains(page, "Submit today's attendance")
+        self.assertNotContains(page, "Kabir")
+        missing = self.client.post(reverse("attendance_section", args=[own.pk]), {})
+        self.assertContains(missing, "Choose Present, Absent, or Late for every student.")
+        saved = self.client.post(
+            reverse("attendance_section", args=[own.pk]),
+            {f"status-{aisha.pk}": "present", f"status-{vihaan.pk}": "absent"},
+            follow=True,
+        )
+        self.assertContains(saved, "Attendance for Class 6 A is saved.")
+        self.assertContains(saved, "1 present, 1 absent, 0 late.")
+        self.assertEqual(self.client.get(reverse("attendance_section", args=[other.pk])).status_code, 404)
+
+        self.client.force_login(self.admin)
+        office = self.client.get(reverse("attendance"))
+        self.assertContains(office, "Sent")
+        self.assertContains(office, "Not yet")
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.context["pending_count"], 1)
+
+        self.client.force_login(meera)
+        parent = self.client.get(reverse("attendance"))
+        self.assertContains(parent, "Present")
+        self.assertNotContains(parent, "Vihaan")
+        self.assertNotContains(parent, "Kabir")
+        self.assertEqual(self.client.post(reverse("attendance_section", args=[own.pk])).status_code, 403)
+
+    def test_admin_cannot_overwrite_a_class_teacher_register(self):
+        ananya = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        section = self.section(teacher=ananya)
+        student = make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
+        response = self.client.post(
+            reverse("attendance_section", args=[section.pk]),
+            {f"status-{student.pk}": "present"},
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertEqual(section.attendance_sheets.count(), 0)
+
+    def test_admin_can_send_attendance_when_no_class_teacher_is_assigned(self):
+        section = self.section()
+        student = make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
+        response = self.client.post(
+            reverse("attendance_section", args=[section.pk]),
+            {f"status-{student.pk}": "late"},
+            follow=True,
+        )
+        self.assertContains(response, "Attendance for Class 6 A is saved.")
+        self.assertContains(response, "Late")
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.context["pending_count"], 0)
 
 
 class StyleguideTests(OfficeCase):

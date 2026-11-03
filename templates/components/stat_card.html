@@ -3,6 +3,9 @@
   <h2>{{ title }}</h2>
   {% if empty %}
     {% include "components/empty_state.html" with compact=True title=empty_title only %}
+  {% elif word %}
+    <p class="stat-word">{% include "components/chip.html" with tone=word_tone label=word only %}</p>
+    {% if subtitle %}<p class="stat-subtitle">{{ subtitle }}</p>{% endif %}
   {% else %}
     <p class="stat-value">{{ value|intcomma }}</p>
     {% if subtitle %}<p class="stat-subtitle">{{ subtitle }}</p>{% endif %}

@@ -33,13 +33,21 @@
         </div>
       </dl>
     </article>
+    <section class="dash-section" aria-labelledby="today-heading">
+      <h2 id="today-heading" class="section-title">Today</h2>
+      <div class="stat-grid">
+        <a class="stat-card stat-card-link" href="{% url 'attendance' %}?child={{ child.pk }}">
+          <h2>Today's attendance</h2>
+          <p class="stat-word">{% include "components/chip.html" with tone=attendance_tone label=attendance_word only %}</p>
+          <span class="stat-link">View details</span>
+        </a>
+      </div>
+    </section>
     <section class="dash-section" aria-labelledby="later-heading">
       <h2 id="later-heading" class="section-title">Coming later</h2>
       <div class="stat-grid">
-        {% url 'attendance' as attendance_url %}
         {% url 'results' as results_url %}
         {% url 'timetable' as timetable_url %}
-        {% include "components/stat_card.html" with title="Attendance" empty=True empty_title="Available in a later phase" link=attendance_url only %}
         {% include "components/stat_card.html" with title="Results" empty=True empty_title="Available in a later phase" link=results_url only %}
         {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
       </div>

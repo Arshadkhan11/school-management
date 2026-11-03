@@ -1,3 +1,4 @@
+from .attendance import attendance_home, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
 from .people import (
@@ -23,6 +24,8 @@ from .people import (
 
 __all__ = [
     "SignInView",
+    "attendance_home",
+    "attendance_section",
     "forbidden_page",
     "home",
     "later_page",

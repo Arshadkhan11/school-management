@@ -10,6 +10,13 @@
     {% url 'my_classes' as classes_url %}
     {% include "components/button.html" with href=classes_url label="View my classes" only %}
   </div>
+  <section class="dash-section" aria-labelledby="today-heading">
+    <h2 id="today-heading" class="section-title">Today</h2>
+    <div class="stat-grid">
+      {% url 'attendance' as attendance_url %}
+      {% include "components/stat_card.html" with title="Attendance submission" value=pending_count subtitle="not sent yet" link=attendance_url only %}
+    </div>
+  </section>
   <section class="dash-section" aria-labelledby="mine-heading">
     <h2 id="mine-heading" class="section-title">Your classes</h2>
     <div class="stat-grid">
@@ -20,9 +27,7 @@
   <section class="dash-section" aria-labelledby="later-heading">
     <h2 id="later-heading" class="section-title">Coming later</h2>
     <div class="stat-grid">
-      {% url 'attendance' as attendance_url %}
       {% url 'timetable' as timetable_url %}
-      {% include "components/stat_card.html" with title="Attendance submission" empty=True empty_title="Available in a later phase" link=attendance_url only %}
       {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
     </div>
   </section>

@@ -24,7 +24,7 @@ ACTIVE_GROUPS = {
     "teachers": {"teachers", "teacher_create", "teacher_edit", "teacher_delete"},
     "sections": {"sections", "section_create", "section_edit", "section_delete"},
     "my_classes": {"my_classes", "my_class"},
-    "attendance": {"attendance"},
+    "attendance": {"attendance", "attendance_section"},
     "results": {"results"},
     "timetable": {"timetable"},
     "substitutions": {"substitutions"},

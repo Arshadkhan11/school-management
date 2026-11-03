@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% load school_tags %}
+{% block title %}Attendance · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Attendance" lede="Classes that still need to send today's attendance." only %}
+  <p class="today">{{ day|date:"l, j F Y" }}</p>
+  {% if waiting == 0 and rows %}
+    {% include "components/banner.html" with tone="success" heading="Done" text="Every class with students has sent today's attendance." only %}
+  {% endif %}
+  {% if rows %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <caption class="sr-only">Today's attendance by class</caption>
+        <thead>
+          <tr>
+            <th scope="col">Section</th>
+            <th scope="col">Class teacher</th>
+            <th scope="col">Status</th>
+            <th scope="col">Present</th>
+            <th scope="col">Absent</th>
+            <th scope="col">Late</th>
+            <th scope="col"><span class="sr-only">Action</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="Section"><span class="cell-strong">{{ row.section.label }}</span></td>
+              <td data-label="Class teacher">{% if row.section.class_teacher %}{{ row.section.class_teacher.user.full_name }}{% else %}Not assigned{% endif %}</td>
+              <td data-label="Status">{% include "components/chip.html" with tone=row.tone label=row.status only %}</td>
+              <td data-label="Present">{{ row.counts.present }}</td>
+              <td data-label="Absent">{{ row.counts.absent }}</td>
+              <td data-label="Late">{{ row.counts.late }}</td>
+              <td class="table-action" data-label="Action"><a href="{{ row.url }}">Open</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/empty_state.html" with title="No sections yet" text="Add a section before attendance can be marked." only %}
+  {% endif %}
+{% endblock %}

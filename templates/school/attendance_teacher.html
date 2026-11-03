@@ -1,0 +1,24 @@
+{% extends "base.html" %}
+{% block title %}Attendance · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Attendance" lede="Send today's attendance for your class." only %}
+  <p class="today">{{ day|date:"l, j F Y" }}</p>
+  {% if not rows %}
+    {% include "components/empty_state.html" with title="You are not a class teacher yet" text="The office assigns a class teacher on the section page." only %}
+  {% else %}
+    <div class="stat-grid">
+      {% for row in rows %}
+        <article class="summary-card">
+          <h2>{{ row.section.label }}</h2>
+          <p class="stat-subtitle">{{ row.section.student_count }} student{{ row.section.student_count|pluralize }}</p>
+          {% if row.sent %}
+            {% include "components/chip.html" with tone="ready" label="Sent" only %}
+          {% else %}
+            {% include "components/chip.html" with tone="attention" label="Not yet" only %}
+          {% endif %}
+          <a class="stat-link" href="{{ row.url }}">{% if row.sent %}Review{% else %}Mark attendance{% endif %}</a>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

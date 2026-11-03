@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% block title %}{{ section.label }} attendance · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ section.label }}</h1>
+      <p class="lede">Today's attendance, {{ day|date:"l, j F Y" }}.</p>
+    </div>
+  </div>
+  {% if sheet %}
+    <p class="result-count">{{ counts.present }} present, {{ counts.absent }} absent, {{ counts.late }} late.</p>
+  {% endif %}
+  {% if not rows %}
+    {% include "components/empty_state.html" with title="No students in this section yet" text="The office has not added pupils to this class." only %}
+  {% elif can_mark %}
+    {% if missing %}
+      {% include "components/banner.html" with tone="error" heading="Check this" text="Choose Present, Absent, or Late for every student." only %}
+    {% endif %}
+    <form method="post" class="mark-list" action="{% url 'attendance_section' section.pk %}" novalidate>
+      {% csrf_token %}
+      {% for row in rows %}
+        <fieldset class="mark-row{% if row.missing %} field-has-error{% endif %}">
+          <legend>
+            <span class="cell-strong">{{ row.student.full_name }}</span>
+            <span class="field-help">Roll {{ row.student.roll_number }}</span>
+          </legend>
+          <div class="mark-choices">
+            <label>
+              <input type="radio" name="status-{{ row.student.pk }}" value="present"{% if row.status == "present" %} checked{% endif %}>
+              Present
+            </label>
+            <label>
+              <input type="radio" name="status-{{ row.student.pk }}" value="absent"{% if row.status == "absent" %} checked{% endif %}>
+              Absent
+            </label>
+            <label>
+              <input type="radio" name="status-{{ row.student.pk }}" value="late"{% if row.status == "late" %} checked{% endif %}>
+              Late
+            </label>
+          </div>
+          {% if row.missing %}
+            <p class="field-error">Choose Present, Absent, or Late.</p>
+          {% endif %}
+        </fieldset>
+      {% endfor %}
+      {% if sheet %}
+        {% include "components/button.html" with label="Save changes" only %}
+      {% else %}
+        {% include "components/button.html" with label="Submit today's attendance" only %}
+      {% endif %}
+    </form>
+  {% else %}
+    {% if not sheet %}
+      {% include "components/empty_state.html" with title="Not sent yet" text="The class teacher sends this once the register is taken." only %}
+    {% else %}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <caption class="sr-only">Saved attendance for {{ section.label }}</caption>
+          <thead>
+            <tr>
+              <th scope="col">Roll number</th>
+              <th scope="col">Name</th>
+              <th scope="col">Attendance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <td data-label="Roll number">{{ row.student.roll_number }}</td>
+                <td data-label="Name"><span class="cell-strong">{{ row.student.full_name }}</span></td>
+                <td data-label="Attendance">
+                  {% if row.status == "present" %}
+                    {% include "components/chip.html" with tone="ready" label="Present" only %}
+                  {% elif row.status == "absent" %}
+                    {% include "components/chip.html" with tone="problem" label="Absent" only %}
+                  {% elif row.status == "late" %}
+                    {% include "components/chip.html" with tone="attention" label="Late" only %}
+                  {% else %}
+                    {% include "components/chip.html" with tone="later" label="Not yet" only %}
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  {% endif %}
+{% endblock %}
