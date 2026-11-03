@@ -5,6 +5,7 @@ from django.shortcuts import redirect, render
 
 from ..access import role_required
 from ..forms import SettingsForm, StyleSampleForm
+from ..attendance import child_mark, school_today, waiting_count
 from ..models import Section, Student, Teacher, User
 
 LATER = {
@@ -52,6 +53,7 @@ def home(request):
 
 def _admin_dashboard(request):
     school = request.user.school
+    day = school_today()
     return render(
         request,
         "school/dashboard_admin.html",
@@ -59,18 +61,25 @@ def _admin_dashboard(request):
             "student_count": Student.objects.filter(school=school).count(),
             "teacher_count": Teacher.objects.filter(school=school).count(),
             "section_count": Section.objects.filter(school=school).count(),
+            "pending_count": waiting_count(school, day),
         },
     )
 
 
 def _teacher_dashboard(request):
     sections = Section.objects.filter(class_teacher__user=request.user)
+    day = school_today()
     return render(
         request,
         "school/dashboard_teacher.html",
         {
             "section_count": sections.count(),
             "student_count": Student.objects.filter(section__in=sections).count(),
+            "pending_count": waiting_count(
+                request.user.school,
+                day,
+                teacher=Teacher.objects.filter(user=request.user).first(),
+            ),
         },
     )
 
@@ -90,10 +99,16 @@ def _parent_dashboard(request):
             raise PermissionDenied
     else:
         child = children[0]
+    today = child_mark(child, school_today())
     return render(
         request,
         "school/dashboard_parent.html",
-        {"children": children, "child": child},
+        {
+            "children": children,
+            "child": child,
+            "attendance_word": today["word"],
+            "attendance_tone": today["tone"],
+        },
     )
 
 

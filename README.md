@@ -1,6 +1,6 @@
 # KaroBapaar
 
-School office app for the daily roll: students, teachers, parents, and sections. Phase 1 is the shared look and the pages an office worker can use today. Attendance, results, the timetable, substitutions, and reports are present in the menu, and each one says it arrives in a later phase. Those pages do not show made-up numbers.
+School office app for the daily roll: students, teachers, parents, sections, and today's attendance. Class teachers send a register. The office sees which classes have not sent it. Parents see only their own child's mark for today. Results, the timetable, substitutions, and reports are still in the menu as later work, and those pages do not show made-up numbers.
 
 The Django app package is `school`. That name is provisional until the product name for the app is settled.
 

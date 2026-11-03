@@ -141,6 +141,56 @@ class Student(models.Model):
         return self.full_name
 
 
+class AttendanceSheet(models.Model):
+    """One class register for one school day. Saving it means the class has sent attendance."""
+
+    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name="attendance_sheets")
+    section = models.ForeignKey(Section, on_delete=models.CASCADE, related_name="attendance_sheets")
+    day = models.DateField()
+    submitted_at = models.DateTimeField()
+    submitted_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="attendance_sheets",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["section", "day"],
+                name="one_attendance_sheet_per_section_per_day",
+            )
+        ]
+        ordering = ["-day", "section__grade_sort", "section__name"]
+
+    def __str__(self):
+        return f"{self.section} on {self.day}"
+
+
+class AttendanceMark(models.Model):
+    class Status(models.TextChoices):
+        PRESENT = "present", "Present"
+        ABSENT = "absent", "Absent"
+        LATE = "late", "Late"
+
+    sheet = models.ForeignKey(AttendanceSheet, on_delete=models.CASCADE, related_name="marks")
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="attendance_marks")
+    status = models.CharField(max_length=16, choices=Status.choices)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["sheet", "student"],
+                name="one_attendance_mark_per_student",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.student} {self.status}"
+
+
 class ParentLink(models.Model):
     parent = models.ForeignKey(User, on_delete=models.CASCADE, related_name="child_links")
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="parent_links")

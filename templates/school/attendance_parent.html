@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Attendance · KaroBapaar{% endblock %}
+{% block content %}
+  {% if not child %}
+    {% include "components/empty_state.html" with title="No child is linked to this login yet" text="Ask the school office to connect your account to your child." only %}
+  {% else %}
+    {% if children|length > 1 %}
+      <div class="child-switch" role="group" aria-label="Your children">
+        {% for item in children %}
+          <a class="child-tab{% if item.pk == child.pk %} is-selected{% endif %}" href="?child={{ item.pk }}"{% if item.pk == child.pk %} aria-current="true"{% endif %}>{{ item.full_name }}</a>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <h1 class="page-title">{{ child.full_name }}</h1>
+    <p class="lede">Attendance for {{ day|date:"l, j F Y" }}.</p>
+    <article class="summary-card">
+      <h2>{{ child.section.label }}</h2>
+      <p class="stat-subtitle">Sent by the class teacher.</p>
+      {% include "components/chip.html" with tone=today.tone label=today.word only %}
+      {% if not today.mark %}
+        <p class="empty-text">Not marked yet. This updates after the class teacher sends the register.</p>
+      {% endif %}
+    </article>
+  {% endif %}
+{% endblock %}

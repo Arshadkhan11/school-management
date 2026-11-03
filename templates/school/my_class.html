@@ -2,7 +2,7 @@
 {% block title %}{{ section.label }} · KaroBapaar{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=section.label lede="Pupils in your class." only %}
-  {% include "components/banner.html" with tone="info" heading="Note" text="Attendance for this class will be marked here in a later phase." only %}
+  <p class="remove-link"><a class="text-link" href="{% url 'attendance_section' section.pk %}">Mark today's attendance</a></p>
   {% if rows %}
     {% include "components/data_table.html" with headers=headers rows=rows caption=section.label only %}
   {% else %}
