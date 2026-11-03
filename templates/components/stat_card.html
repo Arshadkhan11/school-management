@@ -1,0 +1,13 @@
+{% load humanize %}
+<article class="stat-card">
+  <h2>{{ title }}</h2>
+  {% if empty %}
+    {% include "components/empty_state.html" with compact=True title=empty_title only %}
+  {% else %}
+    <p class="stat-value">{{ value|intcomma }}</p>
+    {% if subtitle %}<p class="stat-subtitle">{{ subtitle }}</p>{% endif %}
+  {% endif %}
+  {% if link %}
+    <a class="stat-link" href="{{ link }}">View details</a>
+  {% endif %}
+</article>

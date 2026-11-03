@@ -1,0 +1,37 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · KaroBapaar{% endblock %}
+{% block heading %}
+  <h1 class="greeting">{{ greeting }}, {{ user.get_short_name }}</h1>
+  <p class="today">{{ today|date:"l, j F Y" }}</p>
+{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <p class="lede">The counts below come from the school roll.</p>
+    {% url 'student_create' as add_url %}
+    {% include "components/button.html" with href=add_url label="Add student" only %}
+  </div>
+
+  <section class="dash-section" aria-labelledby="roll-heading">
+    <h2 id="roll-heading" class="section-title">On the roll</h2>
+    <div class="stat-grid">
+      {% url 'students' as students_url %}
+      {% url 'teachers' as teachers_url %}
+      {% url 'sections' as sections_url %}
+      {% include "components/stat_card.html" with title="Students" value=student_count subtitle="on the roll" link=students_url only %}
+      {% include "components/stat_card.html" with title="Teachers" value=teacher_count subtitle="on the staff list" link=teachers_url only %}
+      {% include "components/stat_card.html" with title="Sections" value=section_count subtitle="in the school" link=sections_url only %}
+    </div>
+  </section>
+
+  <section class="dash-section" aria-labelledby="later-heading">
+    <h2 id="later-heading" class="section-title">Coming later</h2>
+    <div class="stat-grid">
+      {% url 'attendance' as attendance_url %}
+      {% url 'results' as results_url %}
+      {% url 'timetable' as timetable_url %}
+      {% include "components/stat_card.html" with title="Attendance submission" empty=True empty_title="Available in a later phase" link=attendance_url only %}
+      {% include "components/stat_card.html" with title="Results awaiting approval" empty=True empty_title="Available in a later phase" link=results_url only %}
+      {% include "components/stat_card.html" with title="Timetable issues" empty=True empty_title="Available in a later phase" link=timetable_url only %}
+    </div>
+  </section>
+{% endblock %}

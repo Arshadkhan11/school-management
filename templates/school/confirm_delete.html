@@ -1,0 +1,21 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=text only %}
+  <div class="form-card">
+    {% if blocked %}
+      {% include "components/banner.html" with tone="error" heading="Check this" text=blocked_text only %}
+      <div class="button-stack">
+        {% for link in blocked_links %}
+          {% include "components/button.html" with href=link.url label=link.label only %}
+        {% endfor %}
+      </div>
+    {% else %}
+      <form method="post" class="button-stack">
+        {% csrf_token %}
+        {% include "components/button.html" with label=action_label variant="danger" only %}
+      </form>
+    {% endif %}
+    <p class="remove-link"><a class="text-link" href="{{ cancel_url }}">{{ cancel_label }}</a></p>
+  </div>
+{% endblock %}

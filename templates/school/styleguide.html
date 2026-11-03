@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}Styleguide · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Styleguide" lede="Every shared part of the KaroBapaar interface. Use this page to check the look." only %}
+
+  <section class="guide-section" aria-labelledby="type-heading">
+    <h2 id="type-heading">Type and colour</h2>
+    <p class="lede">Headings use Raleway. Body text uses DM Sans. Page background is cream, text and the sidebar are navy.</p>
+    <div class="swatches">
+      <article class="swatch">
+        <div class="swatch-chip swatch-cream"></div>
+        <p><strong>Cream</strong><br>#F7F3EC<br>Page background</p>
+      </article>
+      <article class="swatch">
+        <div class="swatch-chip swatch-navy"></div>
+        <p><strong>Navy</strong><br>#0A233F<br>Text, sidebar, headings</p>
+      </article>
+      <article class="swatch">
+        <div class="swatch-chip swatch-brand"></div>
+        <p><strong>Orange</strong><br>#F47221<br>Main button fill</p>
+      </article>
+      <article class="swatch">
+        <div class="swatch-chip swatch-ember"></div>
+        <p><strong>Number orange</strong><br>#DC6414<br>Big numbers</p>
+      </article>
+    </div>
+    <p class="lede guide-note">Button labels are navy on the orange fill, so they stay readable. Big numbers use a deeper orange than the button, for the same reason. Both meet WCAG AA.</p>
+  </section>
+
+  <section class="guide-section" aria-labelledby="button-heading">
+    <h2 id="button-heading">Buttons</h2>
+    <div class="row-gap">
+      {% include "components/button.html" with label="Primary action" type="button" only %}
+      {% include "components/button.html" with label="Secondary action" variant="secondary" type="button" only %}
+      {% include "components/button.html" with label="Danger action" variant="danger" type="button" only %}
+    </div>
+  </section>
+
+  <section class="guide-section" aria-labelledby="chip-heading">
+    <h2 id="chip-heading">Status chips</h2>
+    <p class="lede">A chip always has a word. Colour is never the only clue.</p>
+    <div class="row-gap">
+      {% include "components/chip.html" with tone="ready" label="Ready" only %}
+      {% include "components/chip.html" with tone="attention" label="Needs attention" only %}
+      {% include "components/chip.html" with tone="problem" label="Problem" only %}
+      {% include "components/chip.html" with tone="later" label="Later phase" only %}
+      {% include "components/chip.html" with tone="info" label="Information" only %}
+    </div>
+  </section>
+
+  <section class="guide-section" aria-labelledby="card-heading">
+    <h2 id="card-heading">Stat cards</h2>
+    <p class="lede">The number on the dashboard is a real count. This 24 is only here to show the style.</p>
+    <div class="stat-grid">
+      {% include "components/stat_card.html" with title="Students" value=24 subtitle="on the roll" link="#card-heading" only %}
+      {% include "components/stat_card.html" with title="Attendance submission" empty=True empty_title="Available in a later phase" link="#card-heading" only %}
+    </div>
+  </section>
+
+  <section class="guide-section" aria-labelledby="banner-heading">
+    <h2 id="banner-heading">Message banners</h2>
+    {% include "components/banner.html" with tone="success" heading="Done" text="The student was saved." only %}
+    {% include "components/banner.html" with tone="error" heading="Check this" text="Please fix the highlighted fields." only %}
+    {% include "components/banner.html" with tone="warning" heading="Note" text="This section still has students in it." only %}
+    {% include "components/banner.html" with tone="info" heading="Information" text="Attendance will be marked here in a later phase." only %}
+  </section>
+
+  <section class="guide-section" aria-labelledby="field-heading">
+    <h2 id="field-heading">Form fields</h2>
+    <div class="form-card">
+      <div class="form-stack">
+        {% include "components/form_field.html" with field=help_form.note only %}
+        {% include "components/form_field.html" with field=error_form.full_name only %}
+        {% include "components/form_field.html" with field=error_form.section only %}
+      </div>
+    </div>
+    <h3 class="subsection-title">Try the errors</h3>
+    <p class="lede">Leave the name blank and press the button. The message should name the field.</p>
+    {% include "school/_sample_form.html" %}
+  </section>
+
+  <section class="guide-section" aria-labelledby="table-heading">
+    <h2 id="table-heading">Data table</h2>
+    <p class="lede">Scroll this list. The header stays put. These rows are not school data.</p>
+    {% include "components/data_table.html" with headers=table_headers rows=sample_rows caption="Example rows" short=True only %}
+  </section>
+
+  <section class="guide-section" aria-labelledby="empty-heading">
+    <h2 id="empty-heading">Empty state</h2>
+    {% include "components/empty_state.html" with title="Available in a later phase" text="Teachers will mark today's attendance here." only %}
+  </section>
+{% endblock %}

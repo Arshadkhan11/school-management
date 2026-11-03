@@ -1,0 +1,11 @@
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="pager" aria-label="Pages">
+  {% if previous_url %}
+    <a href="{{ previous_url }}" rel="prev" hx-get="{{ previous_url }}" hx-target="#directory-results" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#search-status">Previous</a>
+  {% endif %}
+  <span>Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }}</span>
+  {% if next_url %}
+    <a href="{{ next_url }}" rel="next" hx-get="{{ next_url }}" hx-target="#directory-results" hx-swap="outerHTML" hx-push-url="true" hx-indicator="#search-status">Next</a>
+  {% endif %}
+</nav>
+{% endif %}

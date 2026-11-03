@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}{% if child %}{{ child.full_name }}{% else %}Home{% endif %} · KaroBapaar{% endblock %}
+{% block content %}
+  {% if not child %}
+    {% include "components/empty_state.html" with title="No child is linked to this login yet" text="Ask the school office to connect your account to your child." only %}
+  {% else %}
+    {% if children|length > 1 %}
+      <div class="child-switch" role="group" aria-label="Your children">
+        {% for item in children %}
+          <a class="child-tab{% if item.pk == child.pk %} is-selected{% endif %}" href="?child={{ item.pk }}"{% if item.pk == child.pk %} aria-current="true"{% endif %}>{{ item.full_name }}</a>
+        {% endfor %}
+      </div>
+    {% endif %}
+    <h1 class="page-title">{{ child.full_name }}</h1>
+    <p class="lede">Details the school has on file.</p>
+    <article class="summary-card">
+      <dl>
+        <div>
+          <dt>Section</dt>
+          <dd>{{ child.section.label }}</dd>
+        </div>
+        <div>
+          <dt>Admission number</dt>
+          <dd>{{ child.admission_number }}</dd>
+        </div>
+        <div>
+          <dt>Roll number</dt>
+          <dd>{{ child.roll_number }}</dd>
+        </div>
+        <div>
+          <dt>Class teacher</dt>
+          <dd>{% if child.section.class_teacher %}{{ child.section.class_teacher.user.full_name }}{% else %}Not assigned yet{% endif %}</dd>
+        </div>
+      </dl>
+    </article>
+    <section class="dash-section" aria-labelledby="later-heading">
+      <h2 id="later-heading" class="section-title">Coming later</h2>
+      <div class="stat-grid">
+        {% url 'attendance' as attendance_url %}
+        {% url 'results' as results_url %}
+        {% url 'timetable' as timetable_url %}
+        {% include "components/stat_card.html" with title="Attendance" empty=True empty_title="Available in a later phase" link=attendance_url only %}
+        {% include "components/stat_card.html" with title="Results" empty=True empty_title="Available in a later phase" link=results_url only %}
+        {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
+      </div>
+    </section>
+  {% endif %}
+{% endblock %}

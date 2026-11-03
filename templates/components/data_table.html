@@ -1,0 +1,29 @@
+<div class="data-table-wrap{% if short %} is-short{% endif %}">
+  <table class="data-table">
+    {% if caption %}<caption class="sr-only">{{ caption }}</caption>{% endif %}
+    <thead>
+      <tr>
+        {% for header in headers %}
+          <th scope="col">{{ header }}</th>
+        {% endfor %}
+        {% if show_action %}
+          <th scope="col"><span class="sr-only">Action</span></th>
+        {% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          {% for pair in row.pairs %}
+            <td data-label="{{ pair.label }}">{{ pair.value }}</td>
+          {% endfor %}
+          {% if show_action %}
+            <td class="table-action" data-label="Action">
+              {% if row.url %}<a href="{{ row.url }}">{{ row.action|default:"Edit" }}</a>{% endif %}
+            </td>
+          {% endif %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

@@ -1,0 +1,65 @@
+{% load static school_tags %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0A233F">
+  <title>{% block title %}KaroBapaar{% endblock %}</title>
+  <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <script src="{% static 'js/htmx.min.js' %}" defer></script>
+</head>
+<body class="{% if user.is_authenticated %}app{% else %}auth-page{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+  <a class="skip-link" href="#main">Skip to content</a>
+  {% if user.is_authenticated %}
+  <div class="app-shell">
+    {% include "school/_sidebar.html" %}
+    <div class="app-main">
+      <header class="topbar">
+        <div class="topbar-left">
+          {% block heading %}
+            <p class="greeting">{{ greeting }}, {{ user.get_short_name }}</p>
+            <p class="today">{{ today|date:"l, j F Y" }}</p>
+          {% endblock %}
+        </div>
+        <div class="topbar-right">
+          {% if user.school %}
+            <p class="school-name" title="{{ user.school.name }}">
+              {% icon "school" css="icon icon-sm" %}
+              <span>{{ user.school.name }}</span>
+            </p>
+          {% endif %}
+          <details class="user-menu">
+            <summary>
+              <span class="avatar" aria-hidden="true">{{ user.get_short_name|slice:":1"|upper }}</span>
+              <span class="user-short">{{ user.get_short_name }}</span>
+              {% icon "chevron-down" css="icon icon-sm" %}
+              <span class="sr-only">Account menu</span>
+            </summary>
+            <div class="menu-panel">
+              <div class="menu-id">
+                <strong>{{ user.full_name }}</strong>
+                <span>{{ user.get_role_display }}</span>
+              </div>
+              <a href="{% url 'settings' %}">Settings</a>
+              <form method="post" action="{% url 'logout' %}">
+                {% csrf_token %}
+                <button type="submit">Log out</button>
+              </form>
+            </div>
+          </details>
+        </div>
+      </header>
+  {% endif %}
+      <main id="main" class="{% if user.is_authenticated %}content{% else %}auth-wrap{% endif %}">
+        {% include "school/_messages.html" %}
+        {% block content %}{% endblock %}
+      </main>
+  {% if user.is_authenticated %}
+    </div>
+    {% include "school/_bottomnav.html" %}
+  </div>
+  {% endif %}
+</body>
+</html>

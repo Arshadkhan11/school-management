@@ -1,0 +1,398 @@
+from django.conf import settings
+import html
+
+from django.contrib.auth import get_user_model
+from django.test import TestCase, override_settings
+from django.urls import reverse
+
+from school.demo import DEMO_PASSWORD
+from school.models import ParentLink, School, Section, Student, Teacher, User
+from school.seed import reset_demo, seed_demo
+
+PASSWORD = "Demo-school-2026"
+
+
+def make_user(school, name, email, role):
+    user = User(school=school, full_name=name, email=email, role=role)
+    user.set_password(PASSWORD)
+    user.save()
+    return user
+
+
+def make_teacher(school, name, email, code):
+    user = make_user(school, name, email, User.Role.TEACHER)
+    return Teacher.objects.create(user=user, school=school, employee_code=code, phone="9000000999")
+
+
+def make_section(school, grade, name, teacher=None):
+    return Section.objects.create(school=school, grade=grade, name=name, class_teacher=teacher)
+
+
+def make_student(school, section, name, admission, roll="1"):
+    return Student.objects.create(
+        school=school,
+        section=section,
+        full_name=name,
+        admission_number=admission,
+        roll_number=roll,
+        guardian_name="Guardian",
+        guardian_phone="9000000888",
+    )
+
+
+class OfficeCase(TestCase):
+    def assertPageContains(self, response, needle, status_code=200):
+        self.assertEqual(response.status_code, status_code)
+        self.assertIn(needle, html.unescape(response.content.decode()))
+
+    def setUp(self):
+        self.school = School.objects.create(name="Sample School")
+        self.admin = make_user(self.school, "Aditi Sharma", "aditi.sharma@sampleschool.edu.in", User.Role.ADMIN)
+        self.client.force_login(self.admin)
+
+    def section(self, grade="6", name="A", teacher=None):
+        return make_section(self.school, grade, name, teacher)
+
+
+class AccessTests(OfficeCase):
+    def test_anonymous_pages_ask_for_sign_in(self):
+        self.client.logout()
+        response = self.client.get(reverse("home"))
+        self.assertRedirects(response, "/login/?next=/")
+        self.assertRedirects(self.client.get(reverse("students")), "/login/?next=/students/")
+
+    def test_wrong_password_is_plain(self):
+        self.client.logout()
+        response = self.client.post(
+            reverse("login"),
+            {"username": self.admin.email, "password": "not-the-password"},
+        )
+        self.assertContains(response, "That email or password is not right. Try again.")
+
+    def test_blank_sign_in_names_the_fields(self):
+        self.client.logout()
+        response = self.client.post(reverse("login"), {"username": "", "password": ""})
+        self.assertContains(response, "Enter your email.")
+        self.assertContains(response, "Enter your password.")
+
+    def test_sign_in_page_lists_sample_logins(self):
+        self.client.logout()
+        response = self.client.get(reverse("login"))
+        self.assertContains(response, "aditi.sharma@sampleschool.edu.in")
+        self.assertContains(response, "ananya.iyer@sampleschool.edu.in")
+        self.assertContains(response, "meera.kulkarni@sampleschool.edu.in")
+        self.assertContains(response, DEMO_PASSWORD)
+
+    def test_logout_is_post_only(self):
+        self.assertEqual(self.client.get(reverse("logout")).status_code, 405)
+        response = self.client.post(reverse("logout"))
+        self.assertRedirects(response, reverse("login"))
+
+    def test_parent_and_teacher_cannot_open_the_office_roll_or_styleguide(self):
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        parent = make_user(self.school, "Meera Kulkarni", "meera.kulkarni@sampleschool.edu.in", User.Role.PARENT)
+        for user in (teacher.user, parent):
+            self.client.force_login(user)
+            for url in ("students", "teachers", "sections", "parents", "styleguide", "reports"):
+                response = self.client.get(reverse(url))
+                self.assertEqual(response.status_code, 403, url)
+                self.assertContains(response, "You do not have access to that page.", status_code=403)
+
+    def test_each_role_can_open_its_later_pages(self):
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        parent = make_user(self.school, "Meera Kulkarni", "meera.kulkarni@sampleschool.edu.in", User.Role.PARENT)
+        self.assertEqual(self.client.get(reverse("attendance")).status_code, 200)
+        self.client.force_login(teacher.user)
+        self.assertEqual(self.client.get(reverse("timetable")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("substitutions")).status_code, 200)
+        self.client.force_login(parent)
+        self.assertEqual(self.client.get(reverse("results")).status_code, 200)
+        self.assertEqual(self.client.get(reverse("substitutions")).status_code, 403)
+
+    def test_other_school_records_are_hidden(self):
+        other = School.objects.create(name="Other School")
+        section = make_section(other, "6", "A")
+        student = make_student(other, section, "Hidden Child", "OTH-1")
+        self.assertEqual(self.client.get(reverse("student_edit", args=[student.pk])).status_code, 404)
+
+
+class DashboardTests(OfficeCase):
+    def test_admin_dashboard_uses_real_counts_and_no_fake_numbers(self):
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        section = self.section(teacher=teacher)
+        make_student(self.school, section, "Aisha Rahman", "SS-1")
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "Aditi")
+        self.assertContains(response, "Sample School")
+        self.assertEqual(response.context["student_count"], 1)
+        self.assertEqual(response.context["teacher_count"], 1)
+        self.assertEqual(response.context["section_count"], 1)
+        self.assertEqual(response.content.decode().count("stat-value"), 3)
+        self.assertEqual(response.content.decode().count("Available in a later phase"), 3)
+        self.assertNotContains(response, "1,248")
+        self.assertNotContains(response, "classes pending")
+        self.assertNotContains(response, "teacher clash")
+        self.assertContains(response, "<svg")
+
+    def test_teacher_dashboard_counts_only_their_classes(self):
+        ananya = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        rohan = make_teacher(self.school, "Rohan Mehta", "rohan.mehta@sampleschool.edu.in", "T-102")
+        own = self.section(teacher=ananya)
+        other = self.section(grade="6", name="B", teacher=rohan)
+        make_student(self.school, own, "Aisha Rahman", "SS-1", "1")
+        make_student(self.school, own, "Vihaan Shah", "SS-2", "2")
+        make_student(self.school, other, "Kabir Malhotra", "SS-3", "1")
+        self.client.force_login(ananya.user)
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.context["section_count"], 1)
+        self.assertEqual(response.context["student_count"], 2)
+        self.assertEqual(response.content.decode().count("stat-value"), 2)
+        self.assertNotContains(response, "Kabir")
+        self.assertNotContains(response, reverse("students"))
+        self.assertNotContains(response, "Styleguide")
+        roll = self.client.get(reverse("my_class", args=[own.pk]))
+        self.assertContains(roll, "Aisha Rahman")
+        self.assertNotContains(roll, "Kabir")
+        self.assertEqual(self.client.get(reverse("my_class", args=[other.pk])).status_code, 404)
+
+    def test_parent_sees_only_their_child(self):
+        section = self.section()
+        aisha = make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
+        kabir = make_student(self.school, section, "Kabir Malhotra", "SS-2", "2")
+        meera = make_user(self.school, "Meera Kulkarni", "meera.kulkarni@sampleschool.edu.in", User.Role.PARENT)
+        rahul = make_user(self.school, "Rahul Gupta", "rahul.gupta@sampleschool.edu.in", User.Role.PARENT)
+        ParentLink.objects.create(parent=meera, student=aisha)
+        ParentLink.objects.create(parent=rahul, student=aisha)
+        ParentLink.objects.create(parent=rahul, student=kabir)
+        self.client.force_login(meera)
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "Aisha Rahman")
+        self.assertNotContains(response, "Kabir")
+        self.assertEqual(response.content.decode().count("stat-value"), 0)
+        self.assertContains(response, "Available in a later phase")
+        self.assertEqual(self.client.get(reverse("home") + f"?child={kabir.pk}").status_code, 403)
+        self.client.force_login(rahul)
+        switched = self.client.get(reverse("home") + f"?child={kabir.pk}")
+        self.assertContains(switched, "Kabir Malhotra")
+        self.assertContains(switched, "Aisha Rahman")
+
+    def test_parent_with_no_child_gets_a_clear_empty_state(self):
+        parent = make_user(self.school, "No Child", "none@sampleschool.edu.in", User.Role.PARENT)
+        self.client.force_login(parent)
+        response = self.client.get(reverse("home"))
+        self.assertContains(response, "No child is linked to this login yet")
+
+    def test_later_page_has_no_made_up_count(self):
+        response = self.client.get(reverse("attendance"))
+        self.assertContains(response, "Available in a later phase")
+        self.assertPageContains(response, "Teachers will mark today's attendance here.")
+        self.assertNotContains(response, "stat-value")
+
+    def test_seeded_school_matches_the_roll(self):
+        reset_demo()
+        seed_demo()
+        self.assertEqual(Student.objects.count(), 24)
+        self.assertEqual(Teacher.objects.count(), 6)
+        self.assertEqual(Section.objects.count(), 6)
+        admin = get_user_model().objects.get(email="aditi.sharma@sampleschool.edu.in")
+        self.client.force_login(admin)
+        response = self.client.get(reverse("home"))
+        self.assertEqual(response.context["student_count"], 24)
+        self.assertEqual(response.context["teacher_count"], 6)
+        self.assertEqual(response.context["section_count"], 6)
+        teacher = get_user_model().objects.get(email="ananya.iyer@sampleschool.edu.in")
+        self.client.force_login(teacher)
+        taught = self.client.get(reverse("home"))
+        self.assertEqual(taught.context["section_count"], 1)
+        self.assertEqual(taught.context["student_count"], 4)
+        parent = get_user_model().objects.get(email="meera.kulkarni@sampleschool.edu.in")
+        self.client.force_login(parent)
+        self.assertContains(self.client.get(reverse("home")), "Aisha Rahman")
+
+
+class PeopleTests(OfficeCase):
+    def test_student_form_names_each_missing_field(self):
+        self.section()
+        response = self.client.post(reverse("student_create"), {})
+        self.assertPageContains(response, "Enter the student's full name.")
+        self.assertContains(response, "Enter the admission number.")
+        self.assertContains(response, "Choose a section.")
+        self.assertContains(response, "Enter the roll number.")
+        self.assertContains(response, "Please fix the highlighted fields.")
+
+    def test_duplicate_admission_number_and_roll_are_rejected(self):
+        section = self.section()
+        make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
+        response = self.client.post(
+            reverse("student_create"),
+            {
+                "full_name": "New Child",
+                "admission_number": "ss-1",
+                "section": section.pk,
+                "roll_number": "1",
+                "guardian_name": "",
+                "guardian_phone": "123",
+            },
+        )
+        self.assertContains(response, "This admission number is already used.")
+        self.assertContains(response, "This roll number is already used in that section.")
+        self.assertContains(response, "Enter a phone number with at least 10 digits.")
+
+    def test_adding_a_student_changes_the_dashboard_count(self):
+        section = self.section()
+        response = self.client.post(
+            reverse("student_create"),
+            {
+                "full_name": "Aisha Rahman",
+                "admission_number": "SS-1",
+                "section": section.pk,
+                "roll_number": "1",
+                "guardian_name": "Meera Kulkarni",
+                "guardian_phone": "9000000201",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "Aisha Rahman was added to the roll.")
+        home = self.client.get(reverse("home"))
+        self.assertEqual(home.context["student_count"], 1)
+
+    def test_search_filters_the_roll_with_and_without_htmx(self):
+        section = self.section()
+        make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
+        make_student(self.school, section, "Kabir Malhotra", "SS-2", "2")
+        for extra in ({}, {"HTTP_HX_REQUEST": "true"}):
+            response = self.client.get(reverse("students") + "?q=Aisha", **extra)
+            self.assertContains(response, "Aisha Rahman")
+            self.assertNotContains(response, "Kabir")
+        partial = self.client.get(reverse("students") + "?q=Aisha", HTTP_HX_REQUEST="true")
+        self.assertNotContains(partial, "<html")
+
+    def test_cannot_remove_a_section_that_still_has_students(self):
+        section = self.section()
+        make_student(self.school, section, "Aisha Rahman", "SS-1")
+        response = self.client.post(reverse("section_delete", args=[section.pk]), follow=True)
+        self.assertContains(response, "still has 1 student")
+        self.assertTrue(Section.objects.filter(pk=section.pk).exists())
+
+    def test_cannot_remove_a_class_teacher_until_the_section_is_reassigned(self):
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        self.section(teacher=teacher)
+        response = self.client.get(reverse("teacher_delete", args=[teacher.pk]))
+        self.assertContains(response, "Choose someone else")
+        self.assertNotContains(response, "btn-danger")
+        posted = self.client.post(reverse("teacher_delete", args=[teacher.pk]), follow=True)
+        self.assertTrue(Teacher.objects.filter(pk=teacher.pk).exists())
+        self.assertContains(posted, "still a class teacher")
+
+    def test_parent_login_needs_a_child(self):
+        section = self.section()
+        make_student(self.school, section, "Aisha Rahman", "SS-1")
+        response = self.client.post(
+            reverse("parent_create"),
+            {
+                "full_name": "Meera Kulkarni",
+                "email": "meera.kulkarni@sampleschool.edu.in",
+                "password": PASSWORD,
+                "password_confirm": PASSWORD,
+            },
+        )
+        self.assertContains(response, "Choose at least one child.")
+
+    def test_settings_rename_the_school_and_keep_teachers_from_doing_it(self):
+        response = self.client.post(
+            reverse("settings"),
+            {
+                "full_name": "Aditi Sharma",
+                "school_name": "North Ridge School",
+                "password": "",
+                "password_confirm": "",
+            },
+            follow=True,
+        )
+        self.assertContains(response, "Settings saved.")
+        self.assertContains(response, "North Ridge School")
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        self.client.force_login(teacher.user)
+        page = self.client.get(reverse("settings"))
+        self.assertNotContains(page, "School name")
+        self.client.post(
+            reverse("settings"),
+            {
+                "full_name": "Ananya Iyer",
+                "school_name": "Hacked School",
+                "password": "",
+                "password_confirm": "",
+            },
+        )
+        self.school.refresh_from_db()
+        self.assertEqual(self.school.name, "North Ridge School")
+
+    def test_short_new_password_is_rejected(self):
+        response = self.client.post(
+            reverse("settings"),
+            {
+                "full_name": "Aditi Sharma",
+                "school_name": "Sample School",
+                "password": "short",
+                "password_confirm": "short",
+            },
+        )
+        self.assertContains(response, "at least 8 characters")
+
+
+class StyleguideTests(OfficeCase):
+    def test_admin_can_see_every_component(self):
+        response = self.client.get(reverse("styleguide"))
+        self.assertContains(response, "Primary action")
+        self.assertContains(response, "Secondary action")
+        self.assertContains(response, "Danger action")
+        self.assertContains(response, "Needs attention")
+        self.assertContains(response, "Later phase")
+        self.assertContains(response, "Available in a later phase")
+        self.assertPageContains(response, "Enter the student's full name.")
+        self.assertContains(response, "Example pupil 12")
+        self.assertContains(response, "Admission number")
+
+    def test_sample_form_returns_errors_without_saving(self):
+        response = self.client.post(
+            reverse("styleguide_form"),
+            {"full_name": "", "section": "", "note": ""},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertPageContains(response, "Enter the student's full name.")
+        self.assertContains(response, "Choose a section.")
+        self.assertNotContains(response, "<html")
+        self.assertEqual(Student.objects.count(), 0)
+        ok = self.client.post(
+            reverse("styleguide_form"),
+            {"full_name": "Aisha Rahman", "section": "6A", "note": ""},
+            HTTP_HX_REQUEST="true",
+        )
+        self.assertContains(ok, "Nothing was saved.")
+        self.assertEqual(Student.objects.count(), 0)
+
+
+class StylesheetTests(TestCase):
+    def test_built_css_keeps_the_brand_colours_and_fonts(self):
+        css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text(encoding="utf-8").lower()
+        for token in (
+            "#f7f3ec",
+            "#0a233f",
+            "#f47221",
+            "#dc6414",
+            "raleway",
+            "dm sans",
+            "sticky",
+            "btn-primary",
+            "btn-danger",
+            "chip-ready",
+            "banner-error",
+            "field-input-error",
+        ):
+            self.assertIn(token, css)
+
+    @override_settings(DEBUG=False)
+    def test_unknown_page_uses_our_not_found_screen(self):
+        response = self.client.get("/this-page-is-not-real/")
+        self.assertEqual(response.status_code, 404)
+        self.assertContains(response, "That page is not here.", status_code=404)

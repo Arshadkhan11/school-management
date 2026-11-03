@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede only %}
+  {% include "components/empty_state.html" with title=empty_title text=empty_text action_label=action_label action_url=action_url only %}
+{% endblock %}

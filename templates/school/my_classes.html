@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}My classes · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="My classes" lede="Sections where you are the class teacher." only %}
+  {% if sections %}
+    <div class="stat-grid">
+      {% for section in sections %}
+        <article class="summary-card">
+          <h2>{{ section.label }}</h2>
+          <p class="stat-subtitle">{{ section.student_count }} student{{ section.student_count|pluralize }}</p>
+          <a class="stat-link" href="{% url 'my_class' section.pk %}">Open the roll</a>
+        </article>
+      {% endfor %}
+    </div>
+  {% else %}
+    {% include "components/empty_state.html" with title="You are not the class teacher for any section yet" text="Ask the office to assign a section to you." only %}
+  {% endif %}
+{% endblock %}

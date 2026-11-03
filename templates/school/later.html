@@ -1,0 +1,6 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title only %}
+  {% include "components/empty_state.html" with title="Available in a later phase" text=text only %}
+{% endblock %}

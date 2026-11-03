@@ -1,0 +1,25 @@
+{% load school_tags %}
+<nav class="bottom-nav" aria-label="Primary">
+  {% for item in bottom_nav %}
+    <a class="bottom-link{% if item.active %} is-active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>
+      {% icon item.icon css="icon icon-sm" %}
+      <span>{{ item.short }}</span>
+    </a>
+  {% endfor %}
+  {% if more_nav %}
+    <details class="bottom-more{% if more_active %} is-active{% endif %}">
+      <summary>
+        {% icon "menu" css="icon icon-sm" %}
+        <span>More</span>
+      </summary>
+      <div class="bottom-more-panel">
+        {% for item in more_nav %}
+          <a href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>
+            {% icon item.icon css="icon icon-sm" %}
+            <span>{{ item.label }}</span>
+          </a>
+        {% endfor %}
+      </div>
+    </details>
+  {% endif %}
+</nav>

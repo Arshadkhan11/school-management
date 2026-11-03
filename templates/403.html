@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}No access · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="{% if not user.is_authenticated %}auth-card{% endif %}">
+    {% include "components/empty_state.html" with title="You do not have access to that page." text="If you need it, ask the school office." action_label="Go to your start page" action_url="/" only %}
+  </div>
+{% endblock %}

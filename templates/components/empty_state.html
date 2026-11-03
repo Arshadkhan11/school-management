@@ -1,0 +1,11 @@
+{% load school_tags %}
+<div class="empty-state{% if compact %} empty-state-compact{% endif %}">
+  {% if not compact %}
+    <div class="empty-icon">{% icon "clock" %}</div>
+  {% endif %}
+  <p class="empty-title">{{ title }}</p>
+  {% if text %}<p class="empty-text">{{ text }}</p>{% endif %}
+  {% if action_label and action_url %}
+    {% include "components/button.html" with href=action_url label=action_label variant=action_variant only %}
+  {% endif %}
+</div>

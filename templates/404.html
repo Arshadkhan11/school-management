@@ -1,0 +1,8 @@
+{% extends "base.html" %}
+{% block title %}Page not found · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="{% if not user.is_authenticated %}auth-card{% endif %}">
+    {% url 'home' as home_url %}
+    {% include "components/empty_state.html" with title="That page is not here." text="Check the address, or go back to the start." action_label="Go to your start page" action_url=home_url only %}
+  </div>
+{% endblock %}
