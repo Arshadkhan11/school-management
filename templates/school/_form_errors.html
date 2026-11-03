@@ -1,0 +1,5 @@
+{% if form.non_field_errors %}
+  {% include "components/banner.html" with tone="error" heading="Check this" text=form.non_field_errors|join:" " only %}
+{% elif form.errors %}
+  {% include "components/banner.html" with tone="error" heading="Check this" text="Please fix the highlighted fields." only %}
+{% endif %}

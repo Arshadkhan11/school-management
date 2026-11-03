@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Dashboard · KaroBapaar{% endblock %}
+{% block heading %}
+  <h1 class="greeting">{{ greeting }}, {{ user.get_short_name }}</h1>
+  <p class="today">{{ today|date:"l, j F Y" }}</p>
+{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <p class="lede">Your classes and the pupils in them.</p>
+    {% url 'my_classes' as classes_url %}
+    {% include "components/button.html" with href=classes_url label="View my classes" only %}
+  </div>
+  <section class="dash-section" aria-labelledby="mine-heading">
+    <h2 id="mine-heading" class="section-title">Your classes</h2>
+    <div class="stat-grid">
+      {% include "components/stat_card.html" with title="My sections" value=section_count subtitle="where you are class teacher" link=classes_url only %}
+      {% include "components/stat_card.html" with title="My students" value=student_count subtitle="in those sections" link=classes_url only %}
+    </div>
+  </section>
+  <section class="dash-section" aria-labelledby="later-heading">
+    <h2 id="later-heading" class="section-title">Coming later</h2>
+    <div class="stat-grid">
+      {% url 'attendance' as attendance_url %}
+      {% url 'timetable' as timetable_url %}
+      {% include "components/stat_card.html" with title="Attendance submission" empty=True empty_title="Available in a later phase" link=attendance_url only %}
+      {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
+    </div>
+  </section>
+{% endblock %}

@@ -1,0 +1,11 @@
+{% if tone == "ready" %}
+  <span class="chip chip-ready">{{ label }}</span>
+{% elif tone == "attention" %}
+  <span class="chip chip-attention">{{ label }}</span>
+{% elif tone == "problem" %}
+  <span class="chip chip-problem">{{ label }}</span>
+{% elif tone == "later" %}
+  <span class="chip chip-later">{{ label }}</span>
+{% else %}
+  <span class="chip chip-info">{{ label }}</span>
+{% endif %}

@@ -1,0 +1,22 @@
+{% load school_tags %}
+{% if tone == "success" %}
+  <div class="banner banner-success" role="status">
+    {% icon "circle-check" %}
+    <p>{% if heading %}<strong>{{ heading }}.</strong> {% endif %}{{ text }}</p>
+  </div>
+{% elif tone == "error" %}
+  <div class="banner banner-error" role="alert">
+    {% icon "circle-alert" %}
+    <p>{% if heading %}<strong>{{ heading }}.</strong> {% endif %}{{ text }}</p>
+  </div>
+{% elif tone == "warning" %}
+  <div class="banner banner-warning" role="status">
+    {% icon "triangle-alert" %}
+    <p>{% if heading %}<strong>{{ heading }}.</strong> {% endif %}{{ text }}</p>
+  </div>
+{% else %}
+  <div class="banner banner-info" role="status">
+    {% icon "info" %}
+    <p>{% if heading %}<strong>{{ heading }}.</strong> {% endif %}{{ text }}</p>
+  </div>
+{% endif %}

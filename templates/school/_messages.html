@@ -1,0 +1,15 @@
+{% if messages %}
+  <div class="message-list">
+    {% for message in messages %}
+      {% if message.level_tag == "success" %}
+        {% include "components/banner.html" with tone="success" heading="Done" text=message only %}
+      {% elif message.level_tag == "error" %}
+        {% include "components/banner.html" with tone="error" heading="Check this" text=message only %}
+      {% elif message.level_tag == "warning" %}
+        {% include "components/banner.html" with tone="warning" heading="Note" text=message only %}
+      {% else %}
+        {% include "components/banner.html" with tone="info" heading="Information" text=message only %}
+      {% endif %}
+    {% endfor %}
+  </div>
+{% endif %}

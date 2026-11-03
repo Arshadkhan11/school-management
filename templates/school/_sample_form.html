@@ -1,0 +1,13 @@
+<form id="sample-form" class="form-card" method="post" action="{% url 'styleguide_form' %}" hx-post="{% url 'styleguide_form' %}" hx-target="#sample-form" hx-swap="outerHTML" novalidate>
+  {% csrf_token %}
+  {% if saved %}
+    {% include "components/banner.html" with tone="success" heading="Done" text="The form is filled in correctly. Nothing was saved." only %}
+  {% endif %}
+  {% include "school/_form_errors.html" %}
+  <div class="form-stack">
+    {% for field in form %}
+      {% include "components/form_field.html" with field=field only %}
+    {% endfor %}
+    {% include "components/button.html" with label="Check this form" only %}
+  </div>
+</form>

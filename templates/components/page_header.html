@@ -1,0 +1,9 @@
+<div class="page-header">
+  <div>
+    <h1>{{ title }}</h1>
+    {% if lede %}<p class="lede">{{ lede }}</p>{% endif %}
+  </div>
+  {% if action_label and action_url %}
+    {% include "components/button.html" with href=action_url label=action_label variant=action_variant only %}
+  {% endif %}
+</div>

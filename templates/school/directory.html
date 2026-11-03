@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede action_label=action_label action_url=action_url only %}
+  <form class="search-form" method="get" action="{{ list_url }}"
+        hx-get="{{ list_url }}"
+        hx-trigger="keyup changed delay:300ms from:#q, submit"
+        hx-target="#directory-results"
+        hx-swap="outerHTML"
+        hx-push-url="true"
+        hx-indicator="#search-status"
+        hx-sync="this:replace">
+    <div class="field search-field">
+      <label class="field-label" for="q">Search</label>
+      <input id="q" name="q" type="search" value="{{ query }}" class="field-input" placeholder="{{ search_label }}" autocomplete="off">
+    </div>
+    {% if section_id %}
+      <input type="hidden" name="section" value="{{ section_id }}">
+    {% endif %}
+    {% include "components/button.html" with label="Search" variant="secondary" type="submit" only %}
+    <p class="search-busy" id="search-status" role="status">Searching…</p>
+  </form>
+  {% if filter_label %}
+    <p class="filter-note">Showing {{ filter_label }}. <a class="text-link" href="{{ clear_url }}">Show every section</a></p>
+  {% endif %}
+  {% include "school/_results.html" %}
+{% endblock %}

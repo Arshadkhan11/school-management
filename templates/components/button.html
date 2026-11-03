@@ -1,0 +1,17 @@
+{% if href %}
+  {% if variant == "secondary" %}
+    <a href="{{ href }}" class="btn btn-secondary">{{ label }}</a>
+  {% elif variant == "danger" %}
+    <a href="{{ href }}" class="btn btn-danger">{{ label }}</a>
+  {% else %}
+    <a href="{{ href }}" class="btn btn-primary">{{ label }}</a>
+  {% endif %}
+{% else %}
+  {% if variant == "secondary" %}
+    <button type="{{ type|default:'submit' }}" class="btn btn-secondary">{{ label }}</button>
+  {% elif variant == "danger" %}
+    <button type="{{ type|default:'submit' }}" class="btn btn-danger">{{ label }}</button>
+  {% else %}
+    <button type="{{ type|default:'submit' }}" class="btn btn-primary">{{ label }}</button>
+  {% endif %}
+{% endif %}

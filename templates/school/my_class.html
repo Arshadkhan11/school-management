@@ -1,0 +1,11 @@
+{% extends "base.html" %}
+{% block title %}{{ section.label }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=section.label lede="Pupils in your class." only %}
+  {% include "components/banner.html" with tone="info" heading="Note" text="Attendance for this class will be marked here in a later phase." only %}
+  {% if rows %}
+    {% include "components/data_table.html" with headers=headers rows=rows caption=section.label only %}
+  {% else %}
+    {% include "components/empty_state.html" with title="No students in this section yet" text="The office has not added pupils to this class." only %}
+  {% endif %}
+{% endblock %}

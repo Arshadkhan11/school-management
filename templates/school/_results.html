@@ -1,0 +1,11 @@
+<div id="directory-results" aria-live="polite">
+  {% if rows %}
+    <p class="result-count">{{ page_obj.paginator.count }} {{ noun }}{{ page_obj.paginator.count|pluralize }}</p>
+    {% include "components/data_table.html" with headers=headers rows=rows show_action=show_action caption=caption only %}
+    {% include "components/pagination.html" %}
+  {% elif query or filter_label %}
+    {% include "components/empty_state.html" with title=search_empty_title text=search_empty_text only %}
+  {% else %}
+    {% include "components/empty_state.html" with title=empty_title text=empty_text only %}
+  {% endif %}
+</div>
