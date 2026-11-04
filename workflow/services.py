@@ -1,7 +1,7 @@
 """State changes for work items. Views call these functions and do not set state themselves."""
 
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
+from django.db import OperationalError, transaction
 from django.utils import timezone
 
 from school import access
@@ -85,8 +85,9 @@ def edit(item, actor, changes, note=""):
                 and item.state == WorkItem.State.PUBLISHED
                 and item.superseded_at is None
             ):
+                cutoff = rules.ATTENDANCE_EDIT_CUTOFF.strftime("%H:%M")
                 raise WorkflowError(
-                    "The 11:00 edit cutoff has passed. Send a correction request instead of editing this register."
+                    f"The {cutoff} edit cutoff has passed. Send a correction request instead of editing this register."
                 )
             raise WorkflowError(
                 f"You cannot edit this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
@@ -283,7 +284,11 @@ def publish_due_items(now=None):
     published = []
     for pk in ids:
         with transaction.atomic():
-            item = WorkItem.objects.select_for_update().get(pk=pk)
+            try:
+                item = _lock(WorkItem(pk=pk))
+            except WorkflowError:
+                # The other run claimed the row and will publish it, or already did.
+                continue
             if (
                 item.state != WorkItem.State.APPROVED
                 or item.publish_at is None
@@ -337,7 +342,7 @@ def actions_for(user, item, now=None):
 def _release_predecessor(item, actor, when):
     if not item.supersedes_id:
         return
-    previous = WorkItem.objects.select_for_update().get(pk=item.supersedes_id)
+    previous = _lock(WorkItem(pk=item.supersedes_id))
     if previous.superseded_at is not None:
         return
     # The correction is live. Keep the original row and mark it superseded.
@@ -357,7 +362,24 @@ def _release_predecessor(item, actor, when):
 
 
 def _lock(item):
-    return WorkItem.objects.select_for_update().get(pk=item.pk)
+    """Lock the row, then claim it.
+
+    select_for_update is honoured on PostgreSQL. SQLite drops that clause, so the
+    version update is the check both databases share: only one caller can move
+    the version from its current value.
+    """
+    try:
+        locked = WorkItem.objects.select_for_update().get(pk=item.pk)
+        claimed = WorkItem.objects.filter(pk=locked.pk, lock_version=locked.lock_version).update(
+            lock_version=locked.lock_version + 1
+        )
+    except OperationalError:
+        # SQLite reports the table lock instead of waiting. The other action keeps the row.
+        raise WorkflowError("Someone else just changed this item. Refresh the page and try again.")
+    if claimed != 1:
+        raise WorkflowError("Someone else just changed this item. Refresh the page and try again.")
+    locked.lock_version += 1
+    return locked
 
 
 def _record(item, actor, action, state_before, old, new, note=""):

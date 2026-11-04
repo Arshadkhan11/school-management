@@ -1,18 +1,23 @@
 import html
+import inspect
+import threading
+import traceback
 from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from django.contrib.admin.sites import AdminSite
+from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
-from django.test import RequestFactory, TestCase
+from django.db import close_old_connections
+from django.test import RequestFactory, TestCase, TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
 
 from school.models import School, User
 from school.seed import reset_demo, seed_demo
 from school.tests.test_phase1 import make_section, make_teacher, make_user
-from workflow import rules
+from workflow import rules, views
 from workflow.admin import AuditEventAdmin
 from workflow.models import AuditEvent, AuditImmutable, WorkItem
 from workflow.services import (
@@ -28,8 +33,8 @@ from workflow.services import (
 )
 
 
-def at(hour, minute=0, day=4):
-    moment = datetime(2026, 11, day, hour, minute)
+def at(hour, minute=0, second=0, day=4):
+    moment = datetime(2026, 11, day, hour, minute, second)
     return timezone.make_aware(moment, timezone.get_current_timezone())
 
 
@@ -62,7 +67,12 @@ class WorkflowCase(TestCase):
 
 class RulesTests(WorkflowCase):
     def test_rules_name_every_kind(self):
+        self.assertIs(WorkItem.Kind, rules.Kind)
         self.assertEqual(set(WorkItem.Kind.values), rules.ALL_KINDS)
+        self.assertEqual(
+            set(WorkItem.State.values),
+            {"draft", "submitted", "returned", "approved", "published"},
+        )
 
 
 class TransitionTests(WorkflowCase):
@@ -540,3 +550,252 @@ class SandboxTests(WorkflowCase):
         self.client.logout()
         page = self.client.get(reverse("login"))
         self.assertContains(page, "neha.kapoor@sampleschool.edu.in")
+
+
+class EdgeCaseTests(WorkflowCase):
+    def test_invalid_transitions_are_refused(self):
+        item = self.draft(WorkItem.Kind.MARKS)
+        with self.assertRaises(WorkflowError):
+            approve(item, self.coordinator)
+        with self.assertRaises(WorkflowError):
+            publish(item, self.coordinator)
+        item = submit(item, self.teacher)
+        with self.assertRaises(WorkflowError):
+            submit(item, self.teacher)
+        with self.assertRaises(WorkflowError):
+            edit(item, self.teacher, {"title": "Marks changed after submit"})
+        item = return_to_author(item, self.coordinator, "Check roll 4.")
+        with self.assertRaises(WorkflowError):
+            approve(item, self.coordinator)
+        with self.assertRaises(WorkflowError):
+            return_to_author(submit(self.draft(WorkItem.Kind.MARKS, title="Second marks"), self.teacher), self.coordinator, "   ")
+
+    def test_a_return_needs_a_note(self):
+        item = submit(self.draft(WorkItem.Kind.TIMETABLE), self.teacher)
+        for note in ("", "   ", None):
+            with self.subTest(note=note):
+                with self.assertRaises(WorkflowError) as caught:
+                    return_to_author(item, self.coordinator, note)
+                self.assertIn("why", str(caught.exception).lower())
+        item.refresh_from_db()
+        self.assertEqual(item.state, WorkItem.State.SUBMITTED)
+
+    def test_cutoff_boundary_and_a_late_night_submit(self):
+        cutoff = rules.ATTENDANCE_EDIT_CUTOFF.strftime("%H:%M")
+        with patch("workflow.services.timezone.now", return_value=at(10, 59, 59)):
+            early = submit(self.draft(WorkItem.Kind.ATTENDANCE, title="Early register"), self.teacher)
+            early = edit(early, self.teacher, {"title": "Early register, one name fixed"})
+        self.assertEqual(early.title, "Early register, one name fixed")
+
+        with patch("workflow.services.timezone.now", return_value=at(11, 0, 0)):
+            on_time = submit(self.draft(WorkItem.Kind.ATTENDANCE, title="On the cutoff"), self.teacher)
+            with self.assertRaises(WorkflowError) as caught:
+                edit(on_time, self.teacher, {"title": "Changed at 11:00:00"})
+        self.assertIn(cutoff, str(caught.exception))
+        on_time.refresh_from_db()
+        self.assertEqual(on_time.title, "On the cutoff")
+
+        with patch("workflow.services.timezone.now", return_value=at(11, 0, 1)):
+            late = submit(self.draft(WorkItem.Kind.ATTENDANCE, title="Just after"), self.teacher)
+            with self.assertRaises(WorkflowError):
+                edit(late, self.teacher, {"title": "Changed at 11:00:01"})
+
+        with patch("workflow.services.timezone.now", return_value=at(23, 59, 59)):
+            night = submit(self.draft(WorkItem.Kind.ATTENDANCE, title="Night register"), self.teacher)
+            self.assertLess(night.edit_until, at(23, 59, 59))
+            with self.assertRaises(WorkflowError):
+                edit(night, self.teacher, {"title": "Changed before midnight"})
+            correction = request_correction(night, self.teacher, "A name was missed after the cutoff.")
+        self.assertEqual(correction.supersedes_id, night.pk)
+
+    def test_publish_at_in_the_past_publishes_now_and_clearing_it_does_too(self):
+        item = self._approved_marks()
+        past = timezone.now() - timedelta(hours=2)
+        item = publish(item, self.coordinator, publish_at=past)
+        self.assertEqual(item.state, WorkItem.State.PUBLISHED)
+        self.assertTrue(item.is_live)
+        self.assertEqual(publish_due_items(now=timezone.now()), [])
+
+        scheduled = self._approved_marks("Scheduled marks")
+        future = timezone.now() + timedelta(days=3)
+        scheduled = publish(scheduled, self.coordinator, publish_at=future)
+        self.assertEqual(scheduled.state, WorkItem.State.APPROVED)
+        scheduled = publish(scheduled, self.coordinator, publish_at=None)
+        self.assertTrue(scheduled.is_live)
+        self.assertIsNone(scheduled.publish_at)
+        self.assertEqual(publish_due_items(now=future), [])
+        self.assertEqual(publish_due_items(now=future), [])
+
+    def test_publish_at_cannot_be_set_on_attendance(self):
+        with patch("workflow.services.timezone.now", return_value=at(9, 0)):
+            item = submit(self.draft(WorkItem.Kind.ATTENDANCE), self.teacher)
+        future = timezone.now() + timedelta(days=1)
+        with self.assertRaises(WorkflowError):
+            publish(item, self.coordinator, publish_at=future)
+        with self.assertRaises(WorkflowError):
+            edit(item, self.teacher, {"publish_at": future})
+        item.refresh_from_db()
+        self.assertIsNone(item.publish_at)
+        self.assertTrue(item.is_live)
+        self.assertEqual(publish_due_items(now=future), [])
+
+    def test_a_correction_of_a_correction_keeps_the_chain(self):
+        first = submit(self.draft(WorkItem.Kind.MARKS, title="Chain marks"), self.teacher)
+        first = publish(approve(first, self.coordinator), self.coordinator)
+        first.content_type = ContentType.objects.get_for_model(self.section)
+        first.object_id = self.section.pk
+        first.save(update_fields=["content_type", "object_id", "updated_at"])
+        second = request_correction(first, self.teacher, "First correction.")
+        self.assertEqual(second.content_type_id, first.content_type_id)
+        self.assertEqual(second.object_id, first.object_id)
+        second = submit(second, self.teacher)
+        second = publish(approve(second, self.coordinator), self.coordinator)
+        with self.assertRaises(WorkflowError):
+            request_correction(first, self.teacher, "The original is no longer live.")
+        third = request_correction(second, self.teacher, "Second correction.")
+        self.assertEqual(third.revision, 3)
+        self.assertEqual(third.supersedes_id, second.pk)
+        self.assertEqual(second.supersedes_id, first.pk)
+        self.assertEqual(third.object_id, self.section.pk)
+        self.assertTrue(WorkItem.objects.filter(pk=first.pk).exists())
+        self.assertTrue(WorkItem.objects.filter(pk=second.pk).exists())
+        third = publish(approve(submit(third, self.teacher), self.coordinator), self.coordinator)
+        first.refresh_from_db()
+        second.refresh_from_db()
+        self.assertIsNotNone(first.superseded_at)
+        self.assertIsNotNone(second.superseded_at)
+        self.assertTrue(third.is_live)
+        self.client.force_login(self.teacher)
+        page = self.client.get(third.get_absolute_url())
+        self.assertContains(page, "revision 2")
+        self.assertContains(page, second.get_absolute_url())
+        middle = self.client.get(second.get_absolute_url())
+        self.assertContains(middle, "Superseded")
+        self.assertContains(middle, "revision 1")
+        self.assertContains(middle, first.get_absolute_url())
+
+    def test_an_approved_correction_blocks_a_second_one(self):
+        item = submit(self.draft(WorkItem.Kind.REPORT_CARD, title="Report"), self.teacher)
+        item = publish(approve(item, self.coordinator), self.coordinator)
+        correction = request_correction(item, self.teacher, "A grade was wrong.")
+        correction = approve(submit(correction, self.teacher), self.coordinator)
+        self.assertEqual(correction.state, WorkItem.State.APPROVED)
+        with self.assertRaises(WorkflowError):
+            request_correction(item, self.teacher, "Another grade was wrong.")
+
+    def test_a_teacher_cannot_touch_another_teachers_item(self):
+        other = make_teacher(self.school, "Rohan Mehta", "rohan@sampleschool.edu.in", "T-202").user
+        item = self.draft(WorkItem.Kind.MARKS)
+        for call in (
+            lambda: submit(item, other),
+            lambda: edit(item, other, {"title": "Taken over"}),
+            lambda: request_correction(item, other, "Not yours"),
+        ):
+            with self.assertRaises(PermissionDenied):
+                call()
+        item.refresh_from_db()
+        self.assertEqual(item.state, WorkItem.State.DRAFT)
+        self.assertEqual(item.created_by, self.teacher)
+
+    def test_a_parent_post_to_every_workflow_url_is_refused(self):
+        item = self.draft(WorkItem.Kind.MARKS)
+        self.client.force_login(self.parent)
+        targets = (
+            reverse("workflow_sandbox"),
+            reverse("workflow_item", args=[item.pk]),
+        )
+        actions = ("submit", "edit", "return", "approve", "publish", "correct")
+        for url in targets:
+            self.assertEqual(self.client.get(url).status_code, 403)
+            for action in actions:
+                response = self.client.post(
+                    url,
+                    {"action": action, "title": "Nope", "note": "Nope", "reason": "Nope", "kind": "marks"},
+                )
+                self.assertEqual(response.status_code, 403, f"{action} {url}")
+        item.refresh_from_db()
+        self.assertEqual(item.state, WorkItem.State.DRAFT)
+        self.assertEqual(WorkItem.objects.count(), 1)
+
+    def test_a_hidden_action_is_refused_when_it_is_posted_anyway(self):
+        item = submit(self.draft(WorkItem.Kind.MARKS, title="Hidden publish"), self.teacher)
+        self.client.force_login(self.teacher)
+        page = self.client.get(item.get_absolute_url())
+        self.assertNotContains(page, 'value="approve"')
+        self.assertNotContains(page, 'value="publish"')
+        refused = self.client.post(item.get_absolute_url(), {"action": "approve"})
+        self.assertEqual(refused.status_code, 403)
+        item.refresh_from_db()
+        self.assertEqual(item.state, WorkItem.State.SUBMITTED)
+
+    def test_a_failed_audit_write_rolls_the_change_back(self):
+        item = self.draft(WorkItem.Kind.MARKS, title="Before the failure")
+        with patch("workflow.services.AuditEvent.objects.create", side_effect=RuntimeError("audit down")):
+            with self.assertRaises(RuntimeError):
+                edit(item, self.teacher, {"title": "After the failure"})
+        item.refresh_from_db()
+        self.assertEqual(item.title, "Before the failure")
+        self.assertEqual(item.events.count(), 1)
+        self.assertEqual(item.events.get().action, AuditEvent.Action.CREATE)
+
+    def test_actions_lock_the_row(self):
+        item = self.draft(WorkItem.Kind.TIMETABLE)
+        calls = []
+        real = WorkItem.objects.select_for_update
+
+        def spy(*args, **kwargs):
+            calls.append(kwargs)
+            return real(*args, **kwargs)
+
+        with patch.object(WorkItem.objects, "select_for_update", spy):
+            submit(item, self.teacher)
+        self.assertTrue(calls)
+
+    def test_views_do_not_set_state_or_decide_a_role(self):
+        source = inspect.getsource(views)
+        self.assertIsNone(__import__("re").search(r"\.state\s*=(?!=)", source))
+        self.assertNotIn(".role", source)
+
+    def _approved_marks(self, title="Past release"):
+        return approve(submit(self.draft(WorkItem.Kind.MARKS, title=title), self.teacher), self.coordinator)
+
+
+class TwoCorrectionsAtOnceTests(TransactionTestCase):
+    def test_only_one_correction_is_created_when_two_requests_overlap(self):
+        school = School.objects.create(name="Sample School")
+        teacher = make_teacher(school, "Ananya Iyer", "ananya@sampleschool.edu.in", "T-201").user
+        coordinator = make_user(school, "Neha Kapoor", "neha@sampleschool.edu.in", User.Role.COORDINATOR)
+        section = make_section(school, "6", "A")
+        item = create_item(
+            actor=teacher,
+            owner=teacher,
+            school=school,
+            kind=WorkItem.Kind.MARKS,
+            title="Overlapping correction",
+            section=section,
+        )
+        item = publish(approve(submit(item, teacher), coordinator), coordinator)
+        barrier = threading.Barrier(2)
+        results = []
+
+        def run():
+            close_old_connections()
+            try:
+                barrier.wait(timeout=5)
+                correction = request_correction(item, teacher, "Same moment.")
+                results.append(("ok", correction.pk))
+            except WorkflowError:
+                results.append(("blocked", None))
+            except Exception as exc:
+                results.append(("error", traceback.format_exc()))
+            finally:
+                close_old_connections()
+
+        threads = [threading.Thread(target=run), threading.Thread(target=run)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join(10)
+        self.assertFalse(any(row[0] == "error" for row in results), results)
+        self.assertEqual(sorted(row[0] for row in results), ["blocked", "ok"])
+        self.assertEqual(item.corrections.count(), 1)

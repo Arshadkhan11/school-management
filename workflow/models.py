@@ -5,6 +5,8 @@ from django.urls import reverse
 
 from school.models import School, Section, User
 
+from .rules import Kind
+
 STATE_CHIPS = {
     "draft": ("later", "Draft"),
     "submitted": ("attention", "Submitted"),
@@ -63,11 +65,8 @@ class AuditEventManager(models.Manager):
 
 
 class WorkItem(models.Model):
-    class Kind(models.TextChoices):
-        ATTENDANCE = "attendance", "Attendance"
-        TIMETABLE = "timetable", "Timetable"
-        MARKS = "marks", "Marks"
-        REPORT_CARD = "report_card", "Report card"
+    # Defined in rules.py so a new kind is added in that one file.
+    Kind = Kind
 
     class State(models.TextChoices):
         DRAFT = "draft", "Draft"
@@ -88,6 +87,9 @@ class WorkItem(models.Model):
     )
     state = models.CharField(max_length=20, choices=State.choices, default=State.DRAFT)
     revision = models.PositiveIntegerField(default=1)
+    # Incremented on every action. SQLite ignores SELECT FOR UPDATE, so this
+    # compare-and-set is what stops two overlapping actions both committing.
+    lock_version = models.PositiveIntegerField(default=0)
     supersedes = models.ForeignKey(
         "self",
         null=True,
