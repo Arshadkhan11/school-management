@@ -1,0 +1,167 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1>{{ item.title }}</h1>
+      <p class="lede">{{ item.get_kind_display }}{% if item.section %} · {{ item.section.label }}{% endif %} · Revision {{ item.revision }}</p>
+    </div>
+    {% include "components/button.html" with href=sandbox_url label="All items" variant="secondary" only %}
+  </div>
+
+  <section class="dash-section" aria-labelledby="status-heading">
+  <h2 id="status-heading" class="sr-only">Status</h2>
+  <article class="summary-card">
+    {% include "components/chip.html" with tone=item.chip.tone label=item.chip.label only %}
+    <dl>
+      <div>
+        <dt>Live version</dt>
+        <dd>{% if item.is_live %}Yes{% elif item.superseded_at %}No. Kept as superseded.{% else %}No{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Owner</dt>
+        <dd>{{ item.created_by.full_name }}</dd>
+      </div>
+      {% if item.reason %}
+        <div>
+          <dt>Correction reason</dt>
+          <dd>{{ item.reason }}</dd>
+        </div>
+      {% endif %}
+      {% if item.supersedes %}
+        <div>
+          <dt>Corrects</dt>
+          <dd><a class="text-link" href="{{ item.supersedes.get_absolute_url }}">{{ item.supersedes.title }} (revision {{ item.supersedes.revision }})</a></dd>
+        </div>
+      {% endif %}
+      <div>
+        <dt>Submitted</dt>
+        <dd>{% if item.submitted_at %}{{ item.submitted_by.full_name }} · {{ item.submitted_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Approved</dt>
+        <dd>{% if item.approved_at %}{{ item.approved_by.full_name }} · {{ item.approved_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Published</dt>
+        <dd>{% if item.published_at %}{% if item.published_by %}{{ item.published_by.full_name }} · {% endif %}{{ item.published_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Release time</dt>
+        <dd>{% if item.publish_at %}{{ item.publish_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Edit until</dt>
+        <dd>{% if item.edit_until %}{{ item.edit_until|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+      <div>
+        <dt>Due</dt>
+        <dd>{% if item.due_at %}{{ item.due_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</dd>
+      </div>
+    </dl>
+  </article>
+  </section>
+
+  {% if "submit" in keys or "approve" in keys or "publish" in keys or "edit" in keys or "return" in keys or "correct" in keys %}
+    <section class="dash-section" aria-labelledby="actions-heading">
+      <h2 id="actions-heading" class="section-title">Actions</h2>
+      <div class="form-stack">
+
+      {% if "submit" in keys %}
+        <form method="post" class="form-card">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="submit">
+          <p class="stat-subtitle">Send this {% if item.kind == "attendance" %}register live{% else %}item for review{% endif %}.</p>
+          {% if primary == "submit" %}
+            {% include "components/button.html" with label="Submit" only %}
+          {% else %}
+            {% include "components/button.html" with label="Submit" variant="secondary" only %}
+          {% endif %}
+        </form>
+      {% endif %}
+
+      {% if "approve" in keys %}
+        <form method="post" class="form-card">
+          {% csrf_token %}
+          <input type="hidden" name="action" value="approve">
+          <p class="stat-subtitle">{% if item.kind == "timetable" %}Approving a timetable publishes it.{% else %}Approval does not publish marks or a report card.{% endif %}</p>
+          {% if primary == "approve" %}
+            {% include "components/button.html" with label="Approve" only %}
+          {% else %}
+            {% include "components/button.html" with label="Approve" variant="secondary" only %}
+          {% endif %}
+        </form>
+      {% endif %}
+
+      {% if "publish" in keys %}
+        <form method="post" class="form-card" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="publish">
+          {% include "school/_form_errors.html" with form=publish_form %}
+          <div class="form-stack">
+            {% include "components/form_field.html" with field=publish_form.publish_at only %}
+            {% if primary == "publish" %}
+              {% include "components/button.html" with label="Publish" only %}
+            {% else %}
+              {% include "components/button.html" with label="Publish" variant="secondary" only %}
+            {% endif %}
+          </div>
+        </form>
+      {% endif %}
+
+      {% if "edit" in keys %}
+        <form method="post" class="form-card" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="edit">
+          {% include "school/_form_errors.html" with form=edit_form %}
+          <div class="form-stack">
+            {% include "components/form_field.html" with field=edit_form.title only %}
+            {% if primary == "edit" %}
+              {% include "components/button.html" with label="Save changes" only %}
+            {% else %}
+              {% include "components/button.html" with label="Save changes" variant="secondary" only %}
+            {% endif %}
+          </div>
+        </form>
+      {% endif %}
+
+      {% if "return" in keys %}
+        <form method="post" class="form-card" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="return">
+          {% include "school/_form_errors.html" with form=return_form %}
+          <div class="form-stack">
+            {% include "components/form_field.html" with field=return_form.note only %}
+            {% if primary == "return" %}
+              {% include "components/button.html" with label="Return to the author" only %}
+            {% else %}
+              {% include "components/button.html" with label="Return to the author" variant="secondary" only %}
+            {% endif %}
+          </div>
+        </form>
+      {% endif %}
+
+      {% if "correct" in keys %}
+        <form method="post" class="form-card" novalidate>
+          {% csrf_token %}
+          <input type="hidden" name="action" value="correct">
+          {% include "school/_form_errors.html" with form=correction_form %}
+          <div class="form-stack">
+            {% include "components/form_field.html" with field=correction_form.reason only %}
+            {% if primary == "correct" %}
+              {% include "components/button.html" with label="Request a correction" only %}
+            {% else %}
+              {% include "components/button.html" with label="Request a correction" variant="secondary" only %}
+            {% endif %}
+          </div>
+        </form>
+      {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="dash-section" aria-labelledby="audit-heading">
+    <h2 id="audit-heading" class="section-title">Audit trail</h2>
+    {% include "components/audit_trail.html" with events=events only %}
+  </section>
+{% endblock %}

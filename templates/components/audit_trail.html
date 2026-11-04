@@ -1,0 +1,43 @@
+{% if events %}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <caption class="sr-only">Audit trail</caption>
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">Who</th>
+          <th scope="col">What</th>
+          <th scope="col">From</th>
+          <th scope="col">To</th>
+          <th scope="col">Old and new value</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+          <tr>
+            <td data-label="When">{{ event.at|date:"j M Y, g:i a" }}</td>
+            <td data-label="Who">{% if event.actor %}{{ event.actor.full_name }}{% else %}Scheduled release{% endif %}</td>
+            <td data-label="What">{{ event.get_action_display }}</td>
+            <td data-label="From">
+              {% if event.before_chip %}
+                {% include "components/chip.html" with tone=event.before_chip.tone label=event.before_chip.label only %}
+              {% else %}
+                —
+              {% endif %}
+            </td>
+            <td data-label="To">
+              {% if event.after_chip %}
+                {% include "components/chip.html" with tone=event.after_chip.tone label=event.after_chip.label only %}
+              {% else %}
+                —
+              {% endif %}
+            </td>
+            <td data-label="Old and new value">{{ event.change_summary|default:"—" }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% else %}
+  {% include "components/empty_state.html" with compact=True title="No audit events yet" text="Each change will be listed here." only %}
+{% endif %}

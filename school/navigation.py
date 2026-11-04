@@ -31,6 +31,7 @@ ACTIVE_GROUPS = {
     "reports": {"reports"},
     "settings": {"settings"},
     "styleguide": {"styleguide"},
+    "workflow_sandbox": {"workflow_sandbox", "workflow_item"},
 }
 
 ADMIN = (
@@ -44,6 +45,7 @@ ADMIN = (
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
     NavItem("Reports", "reports", "chart-column"),
+    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
     NavItem("Styleguide", "styleguide", "swatch-book"),
 )
@@ -54,6 +56,13 @@ TEACHER = (
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
+    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
+    NavItem("Settings", "settings", "settings"),
+)
+
+COORDINATOR = (
+    NavItem("Dashboard", "home", "layout-dashboard", "Home"),
+    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -67,12 +76,14 @@ PARENT = (
 
 CATALOG = {
     User.Role.ADMIN: ADMIN,
+    User.Role.COORDINATOR: COORDINATOR,
     User.Role.TEACHER: TEACHER,
     User.Role.PARENT: PARENT,
 }
 
 BOTTOM = {
     User.Role.ADMIN: ("home", "students", "teachers"),
+    User.Role.COORDINATOR: ("home", "workflow_sandbox", "settings"),
     User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
 }
@@ -86,10 +97,12 @@ MORE = {
         "timetable",
         "substitutions",
         "reports",
+        "workflow_sandbox",
         "settings",
         "styleguide",
     ),
-    User.Role.TEACHER: ("substitutions", "settings"),
+    User.Role.COORDINATOR: (),
+    User.Role.TEACHER: ("substitutions", "workflow_sandbox", "settings"),
     User.Role.PARENT: ("settings",),
 }
 

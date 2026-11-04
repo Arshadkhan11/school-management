@@ -45,8 +45,33 @@ def demo_exists():
     return User.objects.filter(email="aditi.sharma@sampleschool.edu.in").exists()
 
 
+def ensure_coordinator():
+    """Add the sample coordinator to an existing Sample School without wiping other data."""
+    school = School.objects.filter(users__email="aditi.sharma@sampleschool.edu.in").first()
+    if school is None:
+        return False
+    email = "neha.kapoor@sampleschool.edu.in"
+    if User.objects.filter(email=email).exists():
+        return False
+    _user(school, email, "Neha Kapoor", User.Role.COORDINATOR)
+    return True
+
+
+def _clear_workflow_rows():
+    """Demo reset only. AuditEvent has no delete path on the model or in the admin."""
+    from django.db import connection
+
+    tables = set(connection.introspection.table_names())
+    with connection.cursor() as cursor:
+        if "workflow_auditevent" in tables:
+            cursor.execute("DELETE FROM workflow_auditevent")
+        if "workflow_workitem" in tables:
+            cursor.execute("DELETE FROM workflow_workitem")
+
+
 def reset_demo():
     with transaction.atomic():
+        _clear_workflow_rows()
         ParentLink.objects.all().delete()
         Student.objects.all().delete()
         Section.objects.update(class_teacher=None)
@@ -67,6 +92,7 @@ def seed_demo():
     with transaction.atomic():
         school = School.objects.create(name="Sample School")
         _user(school, "aditi.sharma@sampleschool.edu.in", "Aditi Sharma", User.Role.ADMIN)
+        _user(school, "neha.kapoor@sampleschool.edu.in", "Neha Kapoor", User.Role.COORDINATOR)
 
         sections = {}
         for full_name, email, code, phone, grade, name in TEACHERS:

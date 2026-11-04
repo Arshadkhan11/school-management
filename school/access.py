@@ -3,6 +3,8 @@ from functools import wraps
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 
+from .models import User
+
 
 def role_required(*roles):
     def decorator(view):
@@ -17,3 +19,57 @@ def role_required(*roles):
         return wrapper
 
     return decorator
+
+
+def _same_school(user, school_id):
+    return user.is_authenticated and user.school_id is not None and user.school_id == school_id
+
+
+def can_use_workflow(user):
+    """Parents have no workflow access in this phase."""
+    return (
+        user.is_authenticated
+        and user.school_id is not None
+        and user.role in (User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)
+    )
+
+
+def can_create_work_item(user, owner):
+    if not can_use_workflow(user) or not _same_school(user, getattr(owner, "school_id", None)):
+        return False
+    if owner.role not in (User.Role.ADMIN, User.Role.TEACHER):
+        return False
+    if user.role == User.Role.ADMIN:
+        return True
+    if user.role == User.Role.TEACHER:
+        return owner.pk == user.pk
+    return False
+
+
+def _owns_work_item(user, item):
+    return item.created_by_id == user.pk or item.submitted_by_id == user.pk
+
+
+def can_submit_work_item(user, item):
+    if not can_use_workflow(user) or not _same_school(user, item.school_id):
+        return False
+    if user.role == User.Role.ADMIN:
+        return True
+    if user.role == User.Role.TEACHER:
+        return _owns_work_item(user, item)
+    return False
+
+
+def can_edit_work_item(user, item):
+    return can_submit_work_item(user, item)
+
+
+def can_review_work_item(user, item):
+    """Coordinators and admins review, approve, and publish. Maker-checker is a workflow rule."""
+    if not can_use_workflow(user) or not _same_school(user, item.school_id):
+        return False
+    return user.role in (User.Role.ADMIN, User.Role.COORDINATOR)
+
+
+def can_request_work_correction(user, item):
+    return can_submit_work_item(user, item)

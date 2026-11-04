@@ -24,6 +24,7 @@ class School(models.Model):
 class User(AbstractUser):
     class Role(models.TextChoices):
         ADMIN = "admin", "Admin"
+        COORDINATOR = "coordinator", "Coordinator"
         TEACHER = "teacher", "Teacher"
         PARENT = "parent", "Parent"
 

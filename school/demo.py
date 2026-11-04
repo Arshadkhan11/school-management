@@ -4,6 +4,7 @@ DEMO_PASSWORD = "Demo-school-2026"
 
 DEMO_LOGINS = (
     ("Admin", "aditi.sharma@sampleschool.edu.in"),
+    ("Coordinator", "neha.kapoor@sampleschool.edu.in"),
     ("Teacher", "ananya.iyer@sampleschool.edu.in"),
     ("Parent", "meera.kulkarni@sampleschool.edu.in"),
 )
