@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}API tokens · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="API tokens" lede="Create a token for Postman. It is shown once and stored only as a hash. Tokens expire after 90 days." %}
+  {% if revealed %}
+    {% include "components/banner.html" with tone="warning" heading="Copy this token" text=revealed %}
+  {% endif %}
+  <form method="post" class="form-card" novalidate>
+    {% csrf_token %}
+    {% include "school/_form_errors.html" %}
+    <div class="form-stack">
+      {% for field in form %}
+        {% include "components/form_field.html" with field=field only %}
+      {% endfor %}
+      {% include "components/button.html" with label="Create token" only %}
+    </div>
+  </form>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Name</th>
+          <th scope="col">Expires</th>
+          <th scope="col">Last used</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="sr-only">Revoke</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for token in tokens %}
+          <tr>
+            <td data-label="Name">{{ token.name }}</td>
+            <td data-label="Expires">{{ token.expires_at }}</td>
+            <td data-label="Last used">{{ token.last_used_at|default:"Never" }}</td>
+            <td data-label="Status">{% if token.revoked_at %}Revoked{% elif not token.is_usable %}Expired{% else %}Active{% endif %}</td>
+            <td>
+              {% if not token.revoked_at %}
+                <form method="post">{% csrf_token %}<input type="hidden" name="revoke" value="{{ token.pk }}"><button class="btn btn-danger" type="submit">Revoke</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5">No tokens yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

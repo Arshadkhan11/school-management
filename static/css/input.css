@@ -745,6 +745,12 @@
     gap: 1rem;
   }
 
+  .form-stack + h2,
+  .data-table-wrap + h2 {
+    margin-top: 1.5rem;
+    margin-bottom: 0.75rem;
+  }
+
   .form-card {
     padding: 1.15rem;
     max-width: 40rem;

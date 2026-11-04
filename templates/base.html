@@ -54,6 +54,9 @@
   {% endif %}
       <main id="main" class="{% if user.is_authenticated %}content{% else %}auth-wrap{% endif %}">
         {% include "school/_messages.html" %}
+        {% if read_only %}
+          {% include "components/banner.html" with tone="warning" heading="Read only" text="This school can be viewed, but changes are paused until the subscription is paid." %}
+        {% endif %}
         {% block content %}{% endblock %}
       </main>
   {% if user.is_authenticated %}

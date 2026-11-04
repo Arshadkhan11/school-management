@@ -33,7 +33,15 @@ class AuditEventAdmin(admin.ModelAdmin):
 
     def has_view_permission(self, request, obj=None):
         user = request.user
-        return bool(user and user.is_active and user.is_staff)
+        return bool(
+            user
+            and user.is_active
+            and user.is_staff
+            and getattr(user, "is_platform_user", False)
+        )
+
+    def get_queryset(self, request):
+        return AuditEvent.unscoped.all()
 
     def save_model(self, request, obj, form, change):
         raise PermissionDenied("Audit events cannot be changed.")

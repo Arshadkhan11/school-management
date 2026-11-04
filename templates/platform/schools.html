@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Schools · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Schools" lede="Each school has its own subdomain. Access follows the subscription." action_label="New school" action_url="/platform/schools/new/" %}
+  {% if schools %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <caption class="sr-only">Schools</caption>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+            <th scope="col">Paid until</th>
+            <th scope="col">Access</th>
+            <th scope="col"><span class="sr-only">Open</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in schools %}
+            <tr>
+              <td data-label="Name">{{ row.school.name }}</td>
+              <td data-label="Status">{{ row.school.get_status_display }}</td>
+              <td data-label="Paid until">{{ row.school.paid_until|default:"—" }}</td>
+              <td data-label="Access">{{ row.access }}</td>
+              <td class="table-action" data-label="Open"><a href="{% url 'platform_school' row.school.pk %}">Open</a></td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/empty_state.html" with title="No schools yet" text="Create the first school to give it a subdomain and an admin login." action_label="New school" action_url="/platform/schools/new/" %}
+  {% endif %}
+{% endblock %}

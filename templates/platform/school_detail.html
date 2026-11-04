@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}{{ school.name }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=school.name lede=school.slug %}
+  <p class="lede">{{ school.get_status_display }}. Paid until {{ school.paid_until|default:"not set" }}. Access is {{ access }}.</p>
+  <div class="form-stack">
+    {% if can_pay %}
+      <a class="btn btn-primary" href="{% url 'platform_school_pay' school.pk %}">Mark as paid</a>
+    {% endif %}
+    {% if school.status != "suspended" %}
+      <form method="post" action="{% url 'platform_school_suspend' school.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-danger">Suspend</button>
+      </form>
+    {% else %}
+      <form method="post" action="{% url 'platform_school_reactivate' school.pk %}">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary">Reactivate</button>
+      </form>
+    {% endif %}
+    <a class="btn btn-secondary" href="{% url 'platform_school_edit' school.pk %}">Edit details</a>
+    <a class="btn btn-secondary" href="{% url 'platform_user_create' school.pk %}">New user</a>
+  </div>
+  <h2>Users</h2>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Username</th>
+          <th scope="col">Name</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for person in users %}
+          <tr>
+            <td data-label="Username">{{ person.username }}</td>
+            <td data-label="Name">{{ person.full_name }}</td>
+            <td data-label="Role">{{ person.get_role_display }}</td>
+            <td data-label="Status">{% if person.is_active %}Active{% else %}Inactive{% endif %}</td>
+            <td class="table-action">
+              <form method="post" action="{% url 'platform_user_reset' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reset password</button></form>
+              {% if person.is_active %}
+                <form method="post" action="{% url 'platform_user_deactivate' person.pk %}">{% csrf_token %}<button class="btn btn-danger" type="submit">Deactivate</button></form>
+              {% else %}
+                <form method="post" action="{% url 'platform_user_reactivate' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reactivate</button></form>
+              {% endif %}
+              {% if is_superuser %}
+                <form method="post" action="{% url 'platform_otp_reset' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reset 2FA</button></form>
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5">No users.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <h2>Payments</h2>
+  {% if payments %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Paid on</th>
+            <th scope="col">Amount</th>
+            <th scope="col">Period</th>
+            <th scope="col">Reference</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for payment in payments %}
+            <tr>
+              <td data-label="Paid on">{{ payment.paid_on }}</td>
+              <td data-label="Amount">{{ payment.amount }}</td>
+              <td data-label="Period">{{ payment.period_start }} to {{ payment.period_end }}</td>
+              <td data-label="Reference">{{ payment.reference }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    {% include "components/empty_state.html" with title="No payments yet" text="Mark the school as paid when you receive the money." %}
+  {% endif %}
+{% endblock %}

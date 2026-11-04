@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Platform audit · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Platform audit" lede="Changes made from the panel or the API. This list cannot be edited." %}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">When</th>
+          <th scope="col">Who</th>
+          <th scope="col">What</th>
+          <th scope="col">School</th>
+          <th scope="col">Source</th>
+          <th scope="col">Token</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for event in events %}
+          <tr>
+            <td data-label="When">{{ event.at }}</td>
+            <td data-label="Who">{% if event.actor %}{{ event.actor.username }}{% else %}—{% endif %}</td>
+            <td data-label="What">{{ event.action }}</td>
+            <td data-label="School">{% if event.school %}{{ event.school.slug }}{% else %}—{% endif %}</td>
+            <td data-label="Source">{{ event.get_source_display }}</td>
+            <td data-label="Token">{{ event.token_id|default:"—" }}</td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="6">No changes yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

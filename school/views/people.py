@@ -223,8 +223,8 @@ def teacher_list(request):
     context = {
         "title": "Teachers",
         "lede": "Staff who can sign in, and the sections they lead.",
-        "action_label": "Add teacher",
-        "action_url": reverse("teacher_create"),
+        "action_label": "",
+        "action_url": "",
         "list_url": reverse("teachers"),
         "query": query,
         "headers": ["Name", "Employee code", "Email", "Phone", "Class teacher for"],
@@ -235,7 +235,7 @@ def teacher_list(request):
         "caption": "Teachers",
         "search_label": "Search by name, code, or email",
         "empty_title": "No teachers on the staff list yet",
-        "empty_text": "Use Add teacher to give someone a login.",
+        "empty_text": "The tech team creates teacher logins.",
         "search_empty_title": "No teachers match that search",
         "search_empty_text": "Try another name, code, or email.",
     }
@@ -255,7 +255,14 @@ def _teacher_message(teacher, created, took_sections):
 
 @role_required(User.Role.ADMIN)
 def teacher_create(request):
-    return _teacher_form(request)
+    return render(
+        request,
+        "school/later.html",
+        {
+            "title": "Add teacher",
+            "text": "The tech team creates teacher logins. Ask them when you need a new one.",
+        },
+    )
 
 
 @role_required(User.Role.ADMIN)
@@ -380,8 +387,8 @@ def parent_list(request):
     context = {
         "title": "Parents",
         "lede": "Logins that can open a child's page.",
-        "action_label": "Add parent",
-        "action_url": reverse("parent_create"),
+        "action_label": "",
+        "action_url": "",
         "list_url": reverse("parents"),
         "query": query,
         "headers": ["Name", "Email", "Children"],
@@ -392,7 +399,7 @@ def parent_list(request):
         "caption": "Parents",
         "search_label": "Search by parent or child",
         "empty_title": "No parent logins yet",
-        "empty_text": "Use Add parent when a family should sign in.",
+        "empty_text": "The tech team creates parent logins.",
         "search_empty_title": "No parents match that search",
         "search_empty_text": "Try another name or email.",
     }
@@ -449,7 +456,14 @@ def _parent_form(request, parent=None):
 
 @role_required(User.Role.ADMIN)
 def parent_create(request):
-    return _parent_form(request)
+    return render(
+        request,
+        "school/later.html",
+        {
+            "title": "Add parent",
+            "text": "The tech team creates parent logins. Ask them when a family needs one.",
+        },
+    )
 
 
 @role_required(User.Role.ADMIN)

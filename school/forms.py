@@ -76,25 +76,41 @@ class StyledModelForm(WidgetStyleMixin, forms.ModelForm):
 class SignInForm(WidgetStyleMixin, AuthenticationForm):
     error_messages = {
         **AuthenticationForm.error_messages,
-        "invalid_login": "That email or password is not right. Try again.",
+        "invalid_login": "That username or password is not right. Try again.",
     }
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         username = self.fields["username"]
         password = self.fields["password"]
-        username.label = "Email"
-        username.widget = forms.EmailInput()
+        username.label = "Username"
+        username.widget = forms.TextInput()
         username.widget.attrs["autofocus"] = True
         username.widget.attrs["autocomplete"] = "username"
-        username.widget.attrs["inputmode"] = "email"
-        username.error_messages["required"] = "Enter your email."
+        username.widget.attrs["autocapitalize"] = "none"
+        username.widget.attrs["spellcheck"] = "false"
+        username.error_messages["required"] = "Enter your username."
         password.widget.attrs["autocomplete"] = "current-password"
         password.error_messages["required"] = "Enter your password."
         apply_widget_state(self)
 
+    def clean(self):
+        username = self.cleaned_data.get("username")
+        password = self.cleaned_data.get("password")
+        if username and password:
+            from django.contrib.auth import authenticate
+
+            self.user_cache = authenticate(self.request, username=username, password=password)
+            if self.user_cache is None:
+                raise ValidationError(self.error_messages["invalid_login"], code="invalid_login")
+            self.confirm_login_allowed(self.user_cache)
+        return self.cleaned_data
+
 
 class StudentForm(StyledModelForm):
+    # The tenant manager raises with no school, so the class itself cannot touch it.
+    section = forms.ModelChoiceField(queryset=Section.unscoped.none(), label="Section")
+
     class Meta:
         model = Student
         fields = [
@@ -191,6 +207,12 @@ class StudentForm(StyledModelForm):
 
 
 class SectionForm(StyledModelForm):
+    class_teacher = forms.ModelChoiceField(
+        queryset=Teacher.unscoped.none(),
+        required=False,
+        label="Class teacher",
+    )
+
     class Meta:
         model = Section
         fields = ["grade", "name", "class_teacher"]
@@ -282,7 +304,7 @@ class TeacherForm(StyledForm):
     )
     sections = forms.ModelMultipleChoiceField(
         label="Class teacher for",
-        queryset=Section.objects.none(),
+        queryset=Section.unscoped.none(),
         required=False,
         widget=forms.CheckboxSelectMultiple(attrs={"class": "choice-list"}),
         help_text="Optional. Tick a section to make this teacher its class teacher. Saving moves that role if someone else has it.",
@@ -445,7 +467,7 @@ class ParentForm(StyledForm):
     )
     students = forms.ModelMultipleChoiceField(
         label="Children",
-        queryset=Student.objects.none(),
+        queryset=Student.unscoped.none(),
         widget=forms.CheckboxSelectMultiple(attrs={"class": "choice-list"}),
         help_text="Tick each child this parent should see.",
         error_messages={"required": "Choose at least one child."},
@@ -547,13 +569,9 @@ class ParentForm(StyledForm):
         existing = set(
             ParentLink.objects.filter(parent=user).values_list("student_id", flat=True)
         )
-        ParentLink.objects.bulk_create(
-            [
-                ParentLink(parent=user, student=student)
-                for student in selected
-                if student.pk not in existing
-            ]
-        )
+        for student in selected:
+            if student.pk not in existing:
+                ParentLink.objects.create(school=self.school, parent=user, student=student)
         return user
 
 

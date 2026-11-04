@@ -40,9 +40,21 @@ ALL_KINDS = LIVE_ON_SUBMIT | NEEDS_APPROVAL
 ATTENDANCE_EDIT_CUTOFF = time(11, 0)
 
 
-def attendance_edit_deadline(moment):
+def attendance_cutoff_for(school):
+    """The school's own cutoff, or 11:00 when that school has no settings row yet."""
+    if school is None:
+        return ATTENDANCE_EDIT_CUTOFF
+    from school.models import SchoolSettings
+
+    row = SchoolSettings.objects.filter(school=school).only("attendance_edit_cutoff").first()
+    if row is None or row.attendance_edit_cutoff is None:
+        return ATTENDANCE_EDIT_CUTOFF
+    return row.attendance_edit_cutoff
+
+
+def attendance_edit_deadline(moment, school=None):
     local = timezone.localtime(moment)
-    cutoff = ATTENDANCE_EDIT_CUTOFF
+    cutoff = attendance_cutoff_for(school)
     return local.replace(hour=cutoff.hour, minute=cutoff.minute, second=0, microsecond=0)
 
 

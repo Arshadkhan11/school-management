@@ -1,19 +1,41 @@
-from django.conf import settings
+from datetime import timedelta
 import html
 
+from django.conf import settings
 from django.contrib.auth import get_user_model
 from django.test import TestCase, override_settings
 from django.urls import reverse
+from django.utils import timezone
 
 from school.demo import DEMO_PASSWORD
 from school.models import ParentLink, School, Section, Student, Teacher, User
 from school.seed import reset_demo, seed_demo
+from school.tenancy import tenant_context
 
 PASSWORD = "Demo-school-2026"
 
 
-def make_user(school, name, email, role):
-    user = User(school=school, full_name=name, email=email, role=role)
+def open_school(name="Sample School", slug="sample"):
+    return School.objects.create(
+        name=name,
+        slug=slug,
+        status=School.Status.ACTIVE,
+        paid_until=timezone.localdate() + timedelta(days=90),
+        grace_days=14,
+    )
+
+
+def make_user(school, name, email, role, username=None):
+    if username is None:
+        username = email.split("@")[0].replace(".", "")[:40]
+    user = User(
+        school=school,
+        full_name=name,
+        email=email,
+        role=role,
+        username=username,
+        must_change_password=False,
+    )
     user.set_password(PASSWORD)
     user.save()
     return user
@@ -46,7 +68,11 @@ class OfficeCase(TestCase):
         self.assertIn(needle, html.unescape(response.content.decode()))
 
     def setUp(self):
-        self.school = School.objects.create(name="Sample School")
+        self.school = open_school()
+        self._tenant = tenant_context(self.school)
+        self._tenant.__enter__()
+        self.addCleanup(self._tenant.__exit__, None, None, None)
+        self.client.defaults["HTTP_HOST"] = "sample.localhost"
         self.admin = make_user(self.school, "Aditi Sharma", "aditi.sharma@sampleschool.edu.in", User.Role.ADMIN)
         self.client.force_login(self.admin)
 
@@ -65,22 +91,23 @@ class AccessTests(OfficeCase):
         self.client.logout()
         response = self.client.post(
             reverse("login"),
-            {"username": self.admin.email, "password": "not-the-password"},
+            {"username": self.admin.username, "password": "not-the-password"},
         )
-        self.assertContains(response, "That email or password is not right. Try again.")
+        self.assertContains(response, "That username or password is not right. Try again.")
 
     def test_blank_sign_in_names_the_fields(self):
         self.client.logout()
         response = self.client.post(reverse("login"), {"username": "", "password": ""})
-        self.assertContains(response, "Enter your email.")
+        self.assertContains(response, "Enter your username.")
         self.assertContains(response, "Enter your password.")
 
     def test_sign_in_page_lists_sample_logins(self):
         self.client.logout()
         response = self.client.get(reverse("login"))
-        self.assertContains(response, "aditi.sharma@sampleschool.edu.in")
-        self.assertContains(response, "ananya.iyer@sampleschool.edu.in")
-        self.assertContains(response, "meera.kulkarni@sampleschool.edu.in")
+        self.assertContains(response, "A184220")
+        self.assertContains(response, "T184220")
+        self.assertContains(response, "P184220")
+        self.assertContains(response, "sunrise.localhost")
         self.assertContains(response, DEMO_PASSWORD)
 
     def test_logout_is_post_only(self):
@@ -110,9 +137,10 @@ class AccessTests(OfficeCase):
         self.assertEqual(self.client.get(reverse("substitutions")).status_code, 403)
 
     def test_other_school_records_are_hidden(self):
-        other = School.objects.create(name="Other School")
-        section = make_section(other, "6", "A")
-        student = make_student(other, section, "Hidden Child", "OTH-1")
+        other = open_school("Other School", "other")
+        with tenant_context(other):
+            section = make_section(other, "6", "A")
+            student = make_student(other, section, "Hidden Child", "OTH-1")
         self.assertEqual(self.client.get(reverse("student_edit", args=[student.pk])).status_code, 404)
 
 
@@ -193,10 +221,13 @@ class DashboardTests(OfficeCase):
     def test_seeded_school_matches_the_roll(self):
         reset_demo()
         seed_demo()
-        self.assertEqual(Student.objects.count(), 24)
-        self.assertEqual(Teacher.objects.count(), 6)
-        self.assertEqual(Section.objects.count(), 6)
-        admin = get_user_model().objects.get(email="aditi.sharma@sampleschool.edu.in")
+        sunrise = School.objects.get(slug="sunrise")
+        self.client.defaults["HTTP_HOST"] = "sunrise.localhost"
+        with tenant_context(sunrise):
+            self.assertEqual(Student.objects.count(), 24)
+            self.assertEqual(Teacher.objects.count(), 6)
+            self.assertEqual(Section.objects.count(), 6)
+        admin = get_user_model().objects.get(school=sunrise, email="aditi.sharma@sampleschool.edu.in")
         self.client.force_login(admin)
         response = self.client.get(reverse("home"))
         self.assertEqual(response.context["student_count"], 24)
@@ -298,7 +329,7 @@ class PeopleTests(OfficeCase):
                 "password_confirm": PASSWORD,
             },
         )
-        self.assertContains(response, "Choose at least one child.")
+        self.assertContains(response, "The tech team creates parent logins.")
 
     def test_settings_rename_the_school_and_keep_teachers_from_doing_it(self):
         response = self.client.post(
@@ -339,7 +370,7 @@ class PeopleTests(OfficeCase):
                 "password_confirm": "short",
             },
         )
-        self.assertContains(response, "at least 8 characters")
+        self.assertContains(response, "at least 10 characters")
 
 
 class AttendanceTests(OfficeCase):

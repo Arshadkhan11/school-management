@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede %}
+  {% include "components/banner.html" with tone="warning" heading="Copy this now" text="This temporary password is shown once. It is not saved in plain text." %}
+  <div class="form-card">
+    <p>Username</p>
+    <p><strong>{{ username }}</strong></p>
+    <p>Temporary password</p>
+    <p><strong>{{ password }}</strong></p>
+    {% if next_url %}
+      <p><a class="text-link" href="{% url next_name next_url %}">Continue</a></p>
+    {% else %}
+      <p><a class="text-link" href="{% url next_name %}">Continue</a></p>
+    {% endif %}
+  </div>
+{% endblock %}

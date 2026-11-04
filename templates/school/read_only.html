@@ -1,0 +1,5 @@
+{% extends "base.html" %}
+{% block title %}Read only · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/empty_state.html" with title="Changes are paused" text="The subscription is in its grace period. You can look at records, but you cannot save changes until it is paid." %}
+{% endblock %}

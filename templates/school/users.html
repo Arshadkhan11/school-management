@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Users · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Users" lede="Reset a password or turn a login on or off. The tech team creates new logins. You cannot change another school admin." %}
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <caption class="sr-only">School users</caption>
+      <thead>
+        <tr>
+          <th scope="col">Username</th>
+          <th scope="col">Name</th>
+          <th scope="col">Role</th>
+          <th scope="col">Status</th>
+          <th scope="col"><span class="sr-only">Actions</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for person in users %}
+          <tr>
+            <td data-label="Username">{{ person.username }}</td>
+            <td data-label="Name">{{ person.full_name }}</td>
+            <td data-label="Role">{{ person.get_role_display }}</td>
+            <td data-label="Status">{% if person.is_active %}Active{% else %}Inactive{% endif %}</td>
+            <td class="table-action" data-label="Actions">
+              {% if person.role != "admin" and person.pk != actor.pk %}
+                <form method="post" action="{% url 'school_user_reset' person.pk %}">
+                  {% csrf_token %}
+                  <button type="submit" class="btn btn-secondary">Reset password</button>
+                </form>
+                {% if person.is_active %}
+                  <form method="post" action="{% url 'school_user_deactivate' person.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-danger">Deactivate</button>
+                  </form>
+                {% else %}
+                  <form method="post" action="{% url 'school_user_reactivate' person.pk %}">
+                    {% csrf_token %}
+                    <button type="submit" class="btn btn-secondary">Reactivate</button>
+                  </form>
+                {% endif %}
+              {% endif %}
+            </td>
+          </tr>
+        {% empty %}
+          <tr><td colspan="5">No users yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+{% endblock %}

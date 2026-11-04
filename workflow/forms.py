@@ -23,7 +23,7 @@ class CreateWorkItemForm(StyledForm):
     )
     section = forms.ModelChoiceField(
         label="Section",
-        queryset=Section.objects.none(),
+        queryset=Section.unscoped.none(),
         required=False,
         help_text="Optional.",
     )

@@ -1,3 +1,4 @@
+from .accounts import password_change, school_user_active, school_user_reset, school_users
 from .attendance import attendance_home, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
@@ -34,6 +35,7 @@ __all__ = [
     "my_classes",
     "not_found_page",
     "parent_create",
+    "password_change",
     "parent_delete",
     "parent_edit",
     "parent_list",
@@ -41,6 +43,9 @@ __all__ = [
     "section_delete",
     "section_edit",
     "section_list",
+    "school_user_active",
+    "school_user_reset",
+    "school_users",
     "settings_page",
     "student_create",
     "student_delete",

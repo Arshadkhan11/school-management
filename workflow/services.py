@@ -5,6 +5,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from school import access
+from school.models import School
 
 from . import rules
 from .models import AuditEvent, WorkItem
@@ -17,7 +18,15 @@ class WorkflowError(Exception):
 EDITABLE_FIELDS = {"title", "due_at"}
 
 
+def _require_full(school):
+    if school.access_state() != School.Access.FULL:
+        raise WorkflowError(
+            "This school cannot be changed right now. The subscription is not in full access."
+        )
+
+
 def create_item(*, actor, owner, school, kind, title, section=None, due_at=None):
+    _require_full(school)
     if not access.can_create_work_item(actor, owner):
         raise PermissionDenied
     title = _clean_title(title)
@@ -45,6 +54,7 @@ def create_item(*, actor, owner, school, kind, title, section=None, due_at=None)
 def submit(item, actor):
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_submit_work_item(actor, item):
             raise PermissionDenied
         if item.superseded_at is not None:
@@ -63,7 +73,7 @@ def submit(item, actor):
             item.state = WorkItem.State.PUBLISHED
             item.published_by = actor
             item.published_at = now
-            item.edit_until = rules.attendance_edit_deadline(now)
+            item.edit_until = rules.attendance_edit_deadline(now, item.school)
             note = "Attendance goes live when it is submitted."
         else:
             item.state = WorkItem.State.SUBMITTED
@@ -76,6 +86,7 @@ def submit(item, actor):
 def edit(item, actor, changes, note=""):
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_edit_work_item(actor, item):
             raise PermissionDenied
         now = timezone.now()
@@ -85,8 +96,9 @@ def edit(item, actor, changes, note=""):
                 and item.state == WorkItem.State.PUBLISHED
                 and item.superseded_at is None
             ):
+                cutoff = rules.attendance_cutoff_for(item.school).strftime("%H:%M")
                 raise WorkflowError(
-                    "The 11:00 edit cutoff has passed. Send a correction request instead of editing this register."
+                    f"The {cutoff} edit cutoff has passed. Send a correction request instead of editing this register."
                 )
             raise WorkflowError(
                 f"You cannot edit this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
@@ -111,6 +123,7 @@ def return_to_author(item, actor, note):
     note = " ".join((note or "").split())
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_review_work_item(actor, item):
             raise PermissionDenied
         if not note:
@@ -132,6 +145,7 @@ def return_to_author(item, actor, note):
 def approve(item, actor, note=""):
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_review_work_item(actor, item):
             raise PermissionDenied
         if item.submitted_by_id == actor.pk:
@@ -166,6 +180,7 @@ def approve(item, actor, note=""):
 def publish(item, actor, publish_at=None):
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_review_work_item(actor, item):
             raise PermissionDenied
         if item.kind in rules.APPROVE_ALSO_PUBLISHES:
@@ -213,6 +228,7 @@ def request_correction(item, actor, reason):
     reason = " ".join((reason or "").split())
     with transaction.atomic():
         item = _lock(item)
+        _require_full(item.school)
         if not access.can_request_work_correction(actor, item):
             raise PermissionDenied
         if not reason:
@@ -266,9 +282,23 @@ def request_correction(item, actor, reason):
 def publish_due_items(now=None):
     """Publish approved marks and report cards whose release time has passed.
 
-    Not scheduled. Phase 7 decides when this command runs.
+    Not scheduled. Phase 7 decides when this command runs. Schools that are
+    not in full access are skipped. Each school is queried on its own.
     """
+    from school.tenancy import tenant_context
+
     moment = now or timezone.now()
+    today = timezone.localdate(moment)
+    published = []
+    for school in School.objects.order_by("pk"):
+        if school.access_state(today) != School.Access.FULL:
+            continue
+        with tenant_context(school):
+            published.extend(_publish_due_for_current_school(moment))
+    return published
+
+
+def _publish_due_for_current_school(moment):
     ids = list(
         WorkItem.objects.filter(
             kind__in=rules.PUBLISH_SEPARATELY,
@@ -316,6 +346,8 @@ def actions_for(user, item, now=None):
     now = now or timezone.now()
     if not access.can_use_workflow(user) or user.school_id != item.school_id:
         return []
+    if item.school.access_state() != School.Access.FULL:
+        return []
     keys = []
     if access.can_edit_work_item(user, item) and rules.edit_is_open(item, now):
         keys.append("edit")
@@ -362,6 +394,7 @@ def _lock(item):
 
 def _record(item, actor, action, state_before, old, new, note=""):
     AuditEvent.objects.create(
+        school=item.school,
         item=item,
         actor=actor if getattr(actor, "pk", None) else None,
         action=action,

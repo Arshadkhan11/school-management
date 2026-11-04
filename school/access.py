@@ -73,3 +73,23 @@ def can_review_work_item(user, item):
 
 def can_request_work_correction(user, item):
     return can_submit_work_item(user, item)
+
+
+def can_record_payment(user):
+    """Platform superuser, or support staff who were given this permission."""
+    if not user.is_authenticated or not user.is_platform_user:
+        return False
+    if user.role == User.Role.PLATFORM_SUPERUSER:
+        return True
+    return bool(user.can_record_payment)
+
+
+def can_manage_school_user(actor, target):
+    """A school admin may reset or deactivate people in their own school, except other admins."""
+    if not actor.is_authenticated or actor.role != User.Role.ADMIN or actor.school_id is None:
+        return False
+    if target.school_id != actor.school_id or target.is_platform_user:
+        return False
+    if target.role == User.Role.ADMIN:
+        return False
+    return target.role in User.SCHOOL_ROLES

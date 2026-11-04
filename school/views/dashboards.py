@@ -50,6 +50,8 @@ def home(request):
         return _teacher_dashboard(request)
     if user.role == User.Role.PARENT:
         return _parent_dashboard(request)
+    if user.role == User.Role.MANAGEMENT:
+        return render(request, "school/dashboard_management.html")
     raise PermissionDenied
 
 
@@ -126,7 +128,7 @@ def later_page(request, key):
     return render(request, "school/later.html", page)
 
 
-@role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER, User.Role.PARENT)
+@role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER, User.Role.PARENT, User.Role.MANAGEMENT)
 def settings_page(request):
     include_school = request.user.role == User.Role.ADMIN
     initial = {"full_name": request.user.full_name}

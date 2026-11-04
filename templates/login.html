@@ -4,9 +4,12 @@
   <div class="auth-card">
     <p class="brand-mark">KaroBapaar</p>
     <h1>Sign in</h1>
-    <p class="lede">Use the email and password the school office gave you.</p>
+    <p class="lede">Use the username and password the school office gave you.</p>
     <form method="post" class="form-stack" novalidate>
       {% csrf_token %}
+      {% if form_error %}
+        {% include "components/banner.html" with tone="error" text=form_error %}
+      {% endif %}
       {% include "school/_form_errors.html" %}
       {% for field in form %}
         {% include "components/form_field.html" with field=field only %}
@@ -17,10 +20,10 @@
       <p class="demo-title">Sample school logins</p>
       <p>Password for each one: <strong>{{ demo_password }}</strong></p>
       <dl>
-        {% for role, email in demo_logins %}
+        {% for role, host, username in demo_logins %}
           <div>
             <dt>{{ role }}</dt>
-            <dd>{{ email }}</dd>
+            <dd>{{ username }} at {{ host }}</dd>
           </div>
         {% endfor %}
       </dl>

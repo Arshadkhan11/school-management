@@ -18,6 +18,14 @@ class SignInView(LoginView):
         context["demo_password"] = DEMO_PASSWORD
         return context
 
+    def form_invalid(self, form):
+        # Unknown username and a wrong password render the same page.
+        if form.non_field_errors():
+            context = self.get_context_data(form=self.authentication_form(request=self.request))
+            context["form_error"] = "That username or password is not right. Try again."
+            return self.render_to_response(context)
+        return super().form_invalid(form)
+
 
 @require_POST
 def logout_view(request):

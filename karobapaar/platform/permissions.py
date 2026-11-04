@@ -1,0 +1,17 @@
+from rest_framework.permissions import BasePermission
+
+
+class IsPlatformUser(BasePermission):
+    message = "This API is for the tech team."
+
+    def has_permission(self, request, view):
+        user = request.user
+        if not user or not user.is_authenticated or not user.is_active:
+            return False
+        if not getattr(user, "is_platform_user", False):
+            return False
+        # A session that has not passed 2FA cannot call the API. A bearer token can.
+        if isinstance(getattr(request, "auth", None), type(None)) or request.auth is None:
+            verified = getattr(user, "is_verified", None)
+            return bool(callable(verified) and verified())
+        return True

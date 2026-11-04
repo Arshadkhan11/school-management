@@ -11,7 +11,8 @@ from django.utils import timezone
 
 from school.models import School, User
 from school.seed import reset_demo, seed_demo
-from school.tests.test_phase1 import make_section, make_teacher, make_user
+from school.tenancy import tenant_context
+from school.tests.test_phase1 import make_section, make_teacher, make_user, open_school
 from workflow import rules
 from workflow.admin import AuditEventAdmin
 from workflow.models import AuditEvent, AuditImmutable, WorkItem
@@ -39,7 +40,11 @@ class WorkflowCase(TestCase):
         self.assertIn(needle, html.unescape(response.content.decode()))
 
     def setUp(self):
-        self.school = School.objects.create(name="Sample School")
+        self.school = open_school()
+        self._tenant = tenant_context(self.school)
+        self._tenant.__enter__()
+        self.addCleanup(self._tenant.__exit__, None, None, None)
+        self.client.defaults["HTTP_HOST"] = "sample.localhost"
         self.admin = make_user(self.school, "Aditi Sharma", "aditi@sampleschool.edu.in", User.Role.ADMIN)
         self.other_admin = make_user(self.school, "Vikram Rao", "vikram@sampleschool.edu.in", User.Role.ADMIN)
         self.teacher = make_teacher(self.school, "Ananya Iyer", "ananya@sampleschool.edu.in", "T-201").user
@@ -387,12 +392,17 @@ class AuditTests(WorkflowCase):
 
     def test_admin_can_view_an_event_and_cannot_add_change_or_delete_it(self):
         event = self.draft(WorkItem.Kind.MARKS).events.get()
-        self.admin.is_staff = True
-        self.admin.is_superuser = True
-        self.admin.save()
+        platform = User(
+            username="audit-admin",
+            role=User.Role.PLATFORM_SUPERUSER,
+            is_staff=True,
+            must_change_password=False,
+        )
+        platform.set_password("Demo-school-2026")
+        platform.save()
         modeladmin = AuditEventAdmin(AuditEvent, AdminSite())
         request = RequestFactory().get("/admin/workflow/auditevent/")
-        request.user = self.admin
+        request.user = platform
         self.assertFalse(modeladmin.has_add_permission(request))
         self.assertFalse(modeladmin.has_change_permission(request, event))
         self.assertFalse(modeladmin.has_delete_permission(request, event))
@@ -441,13 +451,14 @@ class ParentAccessTests(WorkflowCase):
         self.assertEqual(item.state, WorkItem.State.DRAFT)
 
     def test_someone_from_another_school_cannot_act_on_the_item(self):
-        other = School.objects.create(name="Other School")
-        outsider = make_user(other, "Other Admin", "other@school.test", User.Role.ADMIN)
+        other = open_school("Other School", "other")
+        with tenant_context(other):
+            outsider = make_user(other, "Other Admin", "other@school.test", User.Role.ADMIN)
         item = self.draft(WorkItem.Kind.TIMETABLE)
         with self.assertRaises(PermissionDenied):
             submit(item, outsider)
         self.client.force_login(outsider)
-        self.assertEqual(self.client.get(reverse("workflow_item", args=[item.pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse("workflow_item", args=[item.pk])).status_code, 403)
 
 
 class SandboxTests(WorkflowCase):
@@ -533,10 +544,12 @@ class SandboxTests(WorkflowCase):
     def test_seed_adds_a_coordinator_without_changing_the_roll(self):
         reset_demo()
         seed_demo()
-        self.assertEqual(User.objects.filter(role=User.Role.TEACHER).count(), 6)
-        coordinator = User.objects.get(email="neha.kapoor@sampleschool.edu.in")
+        sunrise = School.objects.get(slug="sunrise")
+        self.assertEqual(User.objects.filter(role=User.Role.TEACHER, school=sunrise).count(), 6)
+        coordinator = User.objects.get(school=sunrise, email="neha.kapoor@sampleschool.edu.in")
         self.assertEqual(coordinator.role, User.Role.COORDINATOR)
         self.assertEqual(coordinator.full_name, "Neha Kapoor")
         self.client.logout()
+        self.client.defaults["HTTP_HOST"] = "sunrise.localhost"
         page = self.client.get(reverse("login"))
-        self.assertContains(page, "neha.kapoor@sampleschool.edu.in")
+        self.assertContains(page, "C552001")

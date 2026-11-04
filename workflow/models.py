@@ -3,7 +3,8 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.urls import reverse
 
-from school.models import School, Section, User
+from school.models import Section, User
+from school.tenancy import TenantManager, TenantModel, TenantNotSet, UnscopedManager, current_school
 
 STATE_CHIPS = {
     "draft": ("later", "Draft"),
@@ -54,15 +55,22 @@ class AuditEventQuerySet(models.QuerySet):
         return super().bulk_create(objs, **kwargs)
 
 
-class AuditEventManager(models.Manager):
+class AuditEventManager(TenantManager):
+    queryset_class = AuditEventQuerySet
+
     def get_queryset(self):
-        return AuditEventQuerySet(self.model, using=self._db)
+        school = current_school()
+        if school is None:
+            raise TenantNotSet(
+                "No school is set. Use tenant_context(school) or the unscoped manager."
+            )
+        return AuditEventQuerySet(self.model, using=self._db).filter(school=school)
 
     def bulk_create(self, objs, **kwargs):
         return self.get_queryset().bulk_create(objs, **kwargs)
 
 
-class WorkItem(models.Model):
+class WorkItem(TenantModel):
     class Kind(models.TextChoices):
         ATTENDANCE = "attendance", "Attendance"
         TIMETABLE = "timetable", "Timetable"
@@ -76,7 +84,6 @@ class WorkItem(models.Model):
         APPROVED = "approved", "Approved"
         PUBLISHED = "published", "Published"
 
-    school = models.ForeignKey(School, on_delete=models.CASCADE, related_name="work_items")
     kind = models.CharField(max_length=20, choices=Kind.choices)
     title = models.CharField(max_length=200)
     section = models.ForeignKey(
@@ -136,8 +143,18 @@ class WorkItem(models.Model):
     class Meta:
         ordering = ["-created_at", "-pk"]
         indexes = [
-            models.Index(fields=["state", "publish_at"], name="workflow_due_publish"),
+            models.Index(fields=["school", "state", "publish_at"], name="workflow_due_publish"),
         ]
+
+    def check_same_school(self):
+        from school.models import _same
+
+        _same(self.school_id, self.section, "The section")
+        _same(self.school_id, self.created_by, "The author")
+        _same(self.school_id, self.submitted_by, "The person who submitted it")
+        _same(self.school_id, self.approved_by, "The person who approved it")
+        _same(self.school_id, self.published_by, "The person who published it")
+        _same(self.school_id, self.supersedes, "The item this corrects")
 
     def __str__(self):
         return self.title
@@ -156,7 +173,7 @@ class WorkItem(models.Model):
         return chip_for_state(self.state)
 
 
-class AuditEvent(models.Model):
+class AuditEvent(TenantModel):
     class Action(models.TextChoices):
         CREATE = "create", "Created"
         SUBMIT = "submit", "Submitted"
@@ -185,12 +202,20 @@ class AuditEvent(models.Model):
     at = models.DateTimeField(auto_now_add=True)
 
     objects = AuditEventManager()
+    unscoped = UnscopedManager.from_queryset(AuditEventQuerySet)()
 
     class Meta:
         ordering = ["at", "pk"]
+        indexes = [models.Index(fields=["school", "at"])]
 
     def __str__(self):
         return f"{self.get_action_display()} on {self.item_id}"
+
+    def check_same_school(self):
+        from school.models import _same
+
+        _same(self.school_id, self.item, "The work item")
+        _same(self.school_id, self.actor, "The actor")
 
     def save(self, *args, **kwargs):
         if self.pk is not None:

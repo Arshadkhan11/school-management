@@ -181,6 +181,7 @@ def _save_sheet(request, section):
         )
         for student in students:
             AttendanceMark.objects.update_or_create(
+                school=section.school,
                 sheet=sheet,
                 student=student,
                 defaults={"status": chosen[student.pk]},

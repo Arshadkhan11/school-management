@@ -1,8 +1,11 @@
+from django.contrib import admin
 from django.urls import include, path
 
 urlpatterns = [
     path("", include("school.urls")),
     path("", include("workflow.urls")),
+    path("", include("karobapaar.platform.urls")),
+    path("admin/", admin.site.urls),
 ]
 
 handler403 = "school.views.forbidden_page"

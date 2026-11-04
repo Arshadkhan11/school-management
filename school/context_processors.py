@@ -1,5 +1,6 @@
 from django.utils import timezone
 
+from .models import School
 from .navigation import navigation_for
 
 
@@ -15,6 +16,8 @@ def shell(request):
         greeting = "Good afternoon"
     else:
         greeting = "Good evening"
+    school = getattr(request, "school", None)
+    read_only = bool(school and school.access_state() == School.Access.READ_ONLY)
     return {
         "greeting": greeting,
         "nav_items": items,
@@ -22,4 +25,5 @@ def shell(request):
         "more_nav": more,
         "more_active": any(item["active"] for item in more),
         "today": timezone.localdate(),
+        "read_only": read_only,
     }

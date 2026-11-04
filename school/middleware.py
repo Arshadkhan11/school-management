@@ -1,0 +1,119 @@
+"""Resolve the school from the host, then enforce subscription and password rules."""
+
+from django.conf import settings
+from django.contrib.auth import logout
+from django.shortcuts import redirect, render
+from django.urls import reverse
+
+from .models import School
+from .tenancy import tenant_context
+
+# These posts stay available when the school is read-only.
+_READ_ONLY_ALLOWED = ("/login/", "/logout/", "/account/password/")
+_PLATFORM_PREFIXES = ("/platform/", "/api/", "/admin/", "/login/", "/logout/", "/account/", "/static/")
+
+
+def host_name(request):
+    return request.get_host().split(":")[0].lower().rstrip(".")
+
+
+def school_slug_from_host(host):
+    """Return 'admin', a school slug, or None when the host is not one of ours."""
+    base = settings.BASE_DOMAIN.lower().rstrip(".")
+    if host == f"admin.{base}":
+        return "admin"
+    suffix = f".{base}"
+    if host.endswith(suffix) and host != base:
+        slug = host[: -len(suffix)]
+        if slug and "." not in slug:
+            return slug
+    return None
+
+
+class TenantMiddleware:
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        slug = school_slug_from_host(host_name(request))
+        request.school = None
+        request.is_platform_host = False
+        if slug is None:
+            return render(request, "404.html", status=404)
+        if slug == "admin":
+            request.is_platform_host = True
+            return self.platform(request)
+        school = School.objects.filter(slug=slug).first()
+        if school is None:
+            return render(request, "404.html", status=404)
+        request.school = school
+        with tenant_context(school):
+            return self.school_host(request, school)
+
+    def platform(self, request):
+        path = request.path
+        if path == "/":
+            if request.user.is_authenticated and request.user.is_platform_user:
+                return redirect("platform_schools")
+            return redirect("login")
+        if not path.startswith(_PLATFORM_PREFIXES):
+            return render(request, "404.html", status=404)
+        denied = self.guard_user(request, school=None)
+        if denied is not None:
+            return denied
+        return self.get_response(request)
+
+    def school_host(self, request, school):
+        if request.path.startswith("/admin/") or request.path.startswith("/api/") or request.path.startswith("/platform/"):
+            return render(request, "404.html", status=404)
+        user = request.user
+        if user.is_authenticated:
+            if user.is_platform_user or user.school_id is None:
+                logout(request)
+                return render(request, "403.html", status=403)
+            if user.school_id != school.id:
+                logout(request)
+                return render(request, "403.html", status=403)
+        state = school.access_state()
+        if state == School.Access.BLOCKED:
+            return render(request, "school/subscription_ended.html", status=403)
+        if state == School.Access.READ_ONLY and request.method not in ("GET", "HEAD", "OPTIONS"):
+            if not request.path.startswith(_READ_ONLY_ALLOWED):
+                return render(request, "school/read_only.html", status=403)
+        denied = self.guard_user(request, school=school)
+        if denied is not None:
+            return denied
+        return self.get_response(request)
+
+    def guard_user(self, request, school):
+        user = request.user
+        if not user.is_authenticated:
+            return None
+        path = request.path
+        if path.startswith("/logout") or path.startswith("/static/"):
+            return None
+        if user.must_change_password and not path.startswith("/account/password/"):
+            return redirect("password_change")
+        if school is None and user.is_platform_user and not path.startswith("/account/"):
+            return self.guard_platform_otp(request, user)
+        if school is None and not user.is_platform_user:
+            logout(request)
+            return render(request, "403.html", status=403)
+        return None
+
+    def guard_platform_otp(self, request, user):
+        path = request.path
+        if path.startswith("/login/"):
+            return None
+        from django_otp import devices_for_user
+
+        confirmed = any(getattr(device, "confirmed", True) for device in devices_for_user(user, confirmed=True))
+        if not confirmed:
+            if path.startswith("/platform/otp/enroll/"):
+                return None
+            return redirect("platform_otp_enroll")
+        if not user.is_verified():
+            if path.startswith("/platform/otp/") and not path.startswith("/platform/otp/enroll/"):
+                return None
+            return redirect("platform_otp")
+        return None
