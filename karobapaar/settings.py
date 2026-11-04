@@ -22,6 +22,7 @@ INSTALLED_APPS = [
     "django.contrib.staticfiles",
     "django.contrib.humanize",
     "school.apps.SchoolConfig",
+    "workflow.apps.WorkflowConfig",
 ]
 
 MIDDLEWARE = [

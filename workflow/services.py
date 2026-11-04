@@ -1,0 +1,408 @@
+"""State changes for work items. Views call these functions and do not set state themselves."""
+
+from django.core.exceptions import PermissionDenied
+from django.db import transaction
+from django.utils import timezone
+
+from school import access
+
+from . import rules
+from .models import AuditEvent, WorkItem
+
+
+class WorkflowError(Exception):
+    """A transition or a field is not allowed. The message is safe to show."""
+
+
+EDITABLE_FIELDS = {"title", "due_at"}
+
+
+def create_item(*, actor, owner, school, kind, title, section=None, due_at=None):
+    if not access.can_create_work_item(actor, owner):
+        raise PermissionDenied
+    title = _clean_title(title)
+    if kind not in rules.ALL_KINDS:
+        raise WorkflowError("Choose attendance, timetable, marks, or a report card.")
+    if owner.school_id != school.id:
+        raise WorkflowError("Choose a person from this school.")
+    if section is not None and section.school_id != school.id:
+        raise WorkflowError("Choose a section from this school.")
+    with transaction.atomic():
+        item = WorkItem.objects.create(
+            school=school,
+            kind=kind,
+            title=title,
+            section=section,
+            state=WorkItem.State.DRAFT,
+            revision=1,
+            created_by=owner,
+            due_at=due_at,
+        )
+        _record(item, actor, AuditEvent.Action.CREATE, "", None, _values(item), "")
+        return item
+
+
+def submit(item, actor):
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_submit_work_item(actor, item):
+            raise PermissionDenied
+        if item.superseded_at is not None:
+            raise WorkflowError("This item has been superseded and cannot be submitted.")
+        if item.state not in rules.OPEN_FOR_AUTHOR:
+            raise WorkflowError(
+                f"You cannot submit this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
+            )
+        now = timezone.now()
+        old = _values(item)
+        before = item.state
+        item.submitted_by = actor
+        item.submitted_at = now
+        if item.kind in rules.LIVE_ON_SUBMIT:
+            # No reviewer. Submitting is what makes the register the live one.
+            item.state = WorkItem.State.PUBLISHED
+            item.published_by = actor
+            item.published_at = now
+            item.edit_until = rules.attendance_edit_deadline(now)
+            note = "Attendance goes live when it is submitted."
+        else:
+            item.state = WorkItem.State.SUBMITTED
+            note = ""
+        item.save()
+        _record(item, actor, AuditEvent.Action.SUBMIT, before, old, _values(item), note)
+        return item
+
+
+def edit(item, actor, changes, note=""):
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_edit_work_item(actor, item):
+            raise PermissionDenied
+        now = timezone.now()
+        if not rules.edit_is_open(item, now):
+            if (
+                item.kind == rules.ATTENDANCE
+                and item.state == WorkItem.State.PUBLISHED
+                and item.superseded_at is None
+            ):
+                raise WorkflowError(
+                    "The 11:00 edit cutoff has passed. Send a correction request instead of editing this register."
+                )
+            raise WorkflowError(
+                f"You cannot edit this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
+            )
+        if set(changes) - EDITABLE_FIELDS:
+            raise WorkflowError("Those fields cannot be edited on a work item.")
+        old = _values(item)
+        if "title" in changes:
+            item.title = _clean_title(changes["title"])
+        if "due_at" in changes:
+            item.due_at = changes["due_at"]
+        new = _values(item)
+        if not changes or old == new:
+            raise WorkflowError("There is nothing to change.")
+        before = item.state
+        item.save()
+        _record(item, actor, AuditEvent.Action.EDIT, before, old, new, note)
+        return item
+
+
+def return_to_author(item, actor, note):
+    note = " ".join((note or "").split())
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_review_work_item(actor, item):
+            raise PermissionDenied
+        if not note:
+            raise WorkflowError("Say why you are returning this, so the author knows what to fix.")
+        if item.kind == rules.ATTENDANCE:
+            raise WorkflowError("Attendance is not reviewed. It goes live when the teacher submits it.")
+        if not rules.return_is_open(item):
+            raise WorkflowError(
+                f"You cannot return this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
+            )
+        old = _values(item)
+        before = item.state
+        item.state = WorkItem.State.RETURNED
+        item.save()
+        _record(item, actor, AuditEvent.Action.RETURN, before, old, _values(item), note)
+        return item
+
+
+def approve(item, actor, note=""):
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_review_work_item(actor, item):
+            raise PermissionDenied
+        if item.submitted_by_id == actor.pk:
+            raise WorkflowError("You submitted this item, so you cannot approve it.")
+        if item.kind not in rules.NEEDS_APPROVAL:
+            raise WorkflowError("Attendance is published when it is submitted. It does not need approval.")
+        if item.state != WorkItem.State.SUBMITTED or item.superseded_at is not None:
+            raise WorkflowError(
+                f"You cannot approve this {item.get_kind_display()} while it is {item.get_state_display().lower()}."
+            )
+        now = timezone.now()
+        old = _values(item)
+        before = item.state
+        item.approved_by = actor
+        item.approved_at = now
+        if item.kind in rules.APPROVE_ALSO_PUBLISHES:
+            # One step. A timetable has no separate publish action.
+            item.state = WorkItem.State.PUBLISHED
+            item.published_by = actor
+            item.published_at = now
+            extra = "Approving a timetable publishes it."
+        else:
+            item.state = WorkItem.State.APPROVED
+            extra = "Approved. Publishing is a separate step."
+        item.save()
+        _record(item, actor, AuditEvent.Action.APPROVE, before, old, _values(item), note or extra)
+        if item.state == WorkItem.State.PUBLISHED:
+            _release_predecessor(item, actor, now)
+        return item
+
+
+def publish(item, actor, publish_at=None):
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_review_work_item(actor, item):
+            raise PermissionDenied
+        if item.kind in rules.APPROVE_ALSO_PUBLISHES:
+            raise WorkflowError("A timetable is published when a coordinator approves it.")
+        if item.kind not in rules.PUBLISH_SEPARATELY:
+            raise WorkflowError("Attendance is published when it is submitted.")
+        if item.state != WorkItem.State.APPROVED or item.superseded_at is not None:
+            raise WorkflowError(
+                f"Only an approved {item.get_kind_display().lower()} can be published. "
+                f"This one is {item.get_state_display().lower()}."
+            )
+        now = timezone.now()
+        publish_at = _aware(publish_at)
+        if publish_at is not None and publish_at > now:
+            old = _values(item)
+            before = item.state
+            item.publish_at = publish_at
+            item.save(update_fields=["publish_at", "updated_at"])
+            _record(
+                item,
+                actor,
+                AuditEvent.Action.SCHEDULE,
+                before,
+                old,
+                _values(item),
+                "It will go live at the chosen time.",
+            )
+            return item
+        old = _values(item)
+        before = item.state
+        if publish_at is None and item.publish_at and item.publish_at > now:
+            item.publish_at = None
+        elif publish_at is not None:
+            item.publish_at = publish_at
+        item.state = WorkItem.State.PUBLISHED
+        item.published_by = actor
+        item.published_at = now
+        item.save()
+        _record(item, actor, AuditEvent.Action.PUBLISH, before, old, _values(item), "Published now.")
+        _release_predecessor(item, actor, now)
+        return item
+
+
+def request_correction(item, actor, reason):
+    reason = " ".join((reason or "").split())
+    with transaction.atomic():
+        item = _lock(item)
+        if not access.can_request_work_correction(actor, item):
+            raise PermissionDenied
+        if not reason:
+            raise WorkflowError("A correction needs a reason.")
+        now = timezone.now()
+        if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+            raise WorkflowError("Only the live published version can be corrected.")
+        if rules.within_attendance_edit_window(item, now):
+            raise WorkflowError(
+                "You can still edit this register until the cutoff. A correction is not needed yet."
+            )
+        if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+            raise WorkflowError("A correction is already in progress for this item.")
+        # The original author keeps the new draft, so they can submit it.
+        correction = WorkItem.objects.create(
+            school=item.school,
+            kind=item.kind,
+            title=item.title,
+            section=item.section,
+            state=WorkItem.State.DRAFT,
+            revision=item.revision + 1,
+            supersedes=item,
+            reason=reason,
+            created_by=item.created_by,
+            due_at=item.due_at,
+            content_type=item.content_type,
+            object_id=item.object_id,
+        )
+        _record(
+            correction,
+            actor,
+            AuditEvent.Action.CORRECTION,
+            "",
+            None,
+            _values(correction),
+            reason,
+        )
+        current = _values(item)
+        _record(
+            item,
+            actor,
+            AuditEvent.Action.CORRECTION,
+            item.state,
+            current,
+            current,
+            f"Correction opened. {reason}",
+        )
+        return correction
+
+
+def publish_due_items(now=None):
+    """Publish approved marks and report cards whose release time has passed.
+
+    Not scheduled. Phase 7 decides when this command runs.
+    """
+    moment = now or timezone.now()
+    ids = list(
+        WorkItem.objects.filter(
+            kind__in=rules.PUBLISH_SEPARATELY,
+            state=WorkItem.State.APPROVED,
+            publish_at__isnull=False,
+            publish_at__lte=moment,
+            superseded_at__isnull=True,
+        )
+        .order_by("publish_at", "pk")
+        .values_list("pk", flat=True)
+    )
+    published = []
+    for pk in ids:
+        with transaction.atomic():
+            item = WorkItem.objects.select_for_update().get(pk=pk)
+            if (
+                item.state != WorkItem.State.APPROVED
+                or item.publish_at is None
+                or item.publish_at > moment
+                or item.superseded_at is not None
+            ):
+                continue
+            old = _values(item)
+            before = item.state
+            item.state = WorkItem.State.PUBLISHED
+            item.published_by = None
+            item.published_at = moment
+            item.save()
+            _record(
+                item,
+                None,
+                AuditEvent.Action.PUBLISH,
+                before,
+                old,
+                _values(item),
+                "Released because the chosen time has passed.",
+            )
+            _release_predecessor(item, None, moment)
+            published.append(item)
+    return published
+
+
+def actions_for(user, item, now=None):
+    """Action keys the signed-in person may take on this item right now."""
+    now = now or timezone.now()
+    if not access.can_use_workflow(user) or user.school_id != item.school_id:
+        return []
+    keys = []
+    if access.can_edit_work_item(user, item) and rules.edit_is_open(item, now):
+        keys.append("edit")
+    if access.can_submit_work_item(user, item) and item.state in rules.OPEN_FOR_AUTHOR:
+        if item.superseded_at is None:
+            keys.append("submit")
+    if access.can_review_work_item(user, item) and rules.return_is_open(item):
+        keys.append("return")
+    if access.can_review_work_item(user, item) and rules.approve_is_open(item, user):
+        keys.append("approve")
+    if access.can_review_work_item(user, item) and rules.publish_is_open(item):
+        keys.append("publish")
+    if access.can_request_work_correction(user, item) and rules.correction_is_open(item, now):
+        if not item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+            keys.append("correct")
+    return keys
+
+
+def _release_predecessor(item, actor, when):
+    if not item.supersedes_id:
+        return
+    previous = WorkItem.objects.select_for_update().get(pk=item.supersedes_id)
+    if previous.superseded_at is not None:
+        return
+    # The correction is live. Keep the original row and mark it superseded.
+    old = _values(previous)
+    before = previous.state
+    previous.superseded_at = when
+    previous.save(update_fields=["superseded_at", "updated_at"])
+    _record(
+        previous,
+        actor,
+        AuditEvent.Action.SUPERSEDED,
+        before,
+        old,
+        _values(previous),
+        "A correction was published. This copy is kept.",
+    )
+
+
+def _lock(item):
+    return WorkItem.objects.select_for_update().get(pk=item.pk)
+
+
+def _record(item, actor, action, state_before, old, new, note=""):
+    AuditEvent.objects.create(
+        item=item,
+        actor=actor if getattr(actor, "pk", None) else None,
+        action=action,
+        state_before=state_before or "",
+        state_after=item.state,
+        note=note,
+        old_value=old,
+        new_value=new,
+    )
+
+
+def _values(item):
+    return {
+        "title": item.title,
+        "state": item.state,
+        "revision": item.revision,
+        "reason": item.reason,
+        "publish_at": _iso(item.publish_at),
+        "edit_until": _iso(item.edit_until),
+        "due_at": _iso(item.due_at),
+        "superseded_at": _iso(item.superseded_at),
+        "supersedes_id": item.supersedes_id,
+    }
+
+
+def _iso(value):
+    if value is None:
+        return None
+    return timezone.localtime(value).strftime("%Y-%m-%d %H:%M")
+
+
+def _aware(value):
+    if value is None:
+        return None
+    if timezone.is_naive(value):
+        return timezone.make_aware(value, timezone.get_current_timezone())
+    return value
+
+
+def _clean_title(title):
+    title = " ".join(str(title or "").split())
+    if not title:
+        raise WorkflowError("Enter a title.")
+    return title

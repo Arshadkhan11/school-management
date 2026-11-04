@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block title %}Workflow sandbox · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Workflow sandbox" lede="Try a draft, a review, and a correction. This page does not mark attendance, build a timetable, or enter marks." only %}
+
+  {% if form %}
+    <section class="dash-section" aria-labelledby="new-item-heading">
+    <h2 id="new-item-heading" class="section-title">New test item</h2>
+    <form method="post" class="form-card" novalidate>
+      {% csrf_token %}
+      {% include "school/_form_errors.html" %}
+      <div class="form-stack">
+        {% for field in form %}
+          {% include "components/form_field.html" with field=field only %}
+        {% endfor %}
+        {% include "components/button.html" with label="Create test item" only %}
+      </div>
+    </form>
+    </section>
+  {% endif %}
+
+  {% if has_items %}
+    <section class="dash-section" aria-labelledby="items-heading">
+      <h2 id="items-heading" class="section-title">Items</h2>
+      {% include "components/data_table.html" with headers=headers rows=rows show_action=True caption="Work items" only %}
+    </section>
+  {% else %}
+    {% include "components/empty_state.html" with title="No test items yet" text="An admin can create one of each kind from this page." only %}
+  {% endif %}
+{% endblock %}

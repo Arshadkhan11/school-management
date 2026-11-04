@@ -1,6 +1,6 @@
 from django.core.management.base import BaseCommand
 
-from school.seed import demo_exists, reset_demo, seed_demo
+from school.seed import demo_exists, ensure_coordinator, reset_demo, seed_demo
 
 
 class Command(BaseCommand):
@@ -18,7 +18,10 @@ class Command(BaseCommand):
             reset_demo()
             self.stdout.write("Cleared existing school data.")
         elif demo_exists():
-            self.stdout.write("Sample School is already loaded. Use --reset to load it again.")
+            if ensure_coordinator():
+                self.stdout.write(self.style.SUCCESS("Added the sample coordinator login."))
+            else:
+                self.stdout.write("Sample School is already loaded. Use --reset to load it again.")
             return
         seed_demo()
         self.stdout.write(self.style.SUCCESS("Sample School is ready."))

@@ -2,6 +2,8 @@
 
 School office app for the daily roll: students, teachers, parents, sections, and today's attendance. Class teachers send a register. The office sees which classes have not sent it. Parents see only their own child's mark for today. Results, the timetable, substitutions, and reports are still in the menu as later work, and those pages do not show made-up numbers.
 
+The workflow sandbox (`/workflow/`) is shared machinery for later approval of attendance, timetables, marks, and report cards. It does not collect those records yet. An admin creates a test item. A teacher submits and edits their own. A coordinator approves and publishes. Parents cannot open it.
+
 The Django app package is `school`. That name is provisional until the product name for the app is settled.
 
 ## Run it
@@ -18,13 +20,16 @@ Open http://127.0.0.1:8741
 
 `seed` loads Sample School. Run it again and it leaves the existing school alone. `seed --reset` deletes every school, person, and login in this database, then loads the sample again.
 
+`publish_due_items` publishes approved marks and report cards whose release time has passed. It is not on a schedule. That wait is for a later phase.
+
 ## Sample logins
 
 Password for each one: `Demo-school-2026`
 
 | Role | Email | What you see |
 | --- | --- | --- |
-| Admin | aditi.sharma@sampleschool.edu.in | The whole school roll |
+| Admin | aditi.sharma@sampleschool.edu.in | The whole school roll, and the workflow sandbox |
+| Coordinator | neha.kapoor@sampleschool.edu.in | The workflow sandbox only |
 | Teacher | ananya.iyer@sampleschool.edu.in | Class 6 A only |
 | Parent | meera.kulkarni@sampleschool.edu.in | One child, Aisha Rahman |
 | Parent | rahul.gupta@sampleschool.edu.in | Two children, with a switcher |
@@ -49,5 +54,5 @@ That script downloads the Tailwind standalone CLI for your machine into `bin/` (
 ## Tests
 
 ```bash
-.venv/bin/python manage.py test school
+.venv/bin/python manage.py test
 ```

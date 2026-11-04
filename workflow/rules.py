@@ -1,0 +1,88 @@
+"""How each kind of work moves. Change this file when a kind should behave differently.
+
+Attendance goes live as soon as it is submitted. The author may still edit it
+until the cutoff time that same day. After that, the only change is a correction.
+
+A timetable is published by approving it. There is no separate publish step.
+
+Marks and report cards are approved first. Publishing is a later step, either
+immediately or at publish_at. Nothing here runs on a schedule.
+"""
+
+from datetime import time
+
+from django.utils import timezone
+
+ATTENDANCE = "attendance"
+TIMETABLE = "timetable"
+MARKS = "marks"
+REPORT_CARD = "report_card"
+
+DRAFT = "draft"
+SUBMITTED = "submitted"
+RETURNED = "returned"
+APPROVED = "approved"
+PUBLISHED = "published"
+
+# Author can still edit these. Submitted work waits for a reviewer.
+OPEN_FOR_AUTHOR = {DRAFT, RETURNED}
+
+# A correction that is not yet the live version.
+OPEN_CORRECTION = {DRAFT, SUBMITTED, RETURNED, APPROVED}
+
+LIVE_ON_SUBMIT = {ATTENDANCE}
+APPROVE_ALSO_PUBLISHES = {TIMETABLE}
+PUBLISH_SEPARATELY = {MARKS, REPORT_CARD}
+NEEDS_APPROVAL = APPROVE_ALSO_PUBLISHES | PUBLISH_SEPARATELY
+ALL_KINDS = LIVE_ON_SUBMIT | NEEDS_APPROVAL
+
+# Local time on the day the register is submitted. Not a separate setting screen.
+ATTENDANCE_EDIT_CUTOFF = time(11, 0)
+
+
+def attendance_edit_deadline(moment):
+    local = timezone.localtime(moment)
+    cutoff = ATTENDANCE_EDIT_CUTOFF
+    return local.replace(hour=cutoff.hour, minute=cutoff.minute, second=0, microsecond=0)
+
+
+def within_attendance_edit_window(item, now):
+    if item.kind != ATTENDANCE or item.edit_until is None:
+        return False
+    if item.state != PUBLISHED or item.superseded_at is not None:
+        return False
+    return now < item.edit_until
+
+
+def edit_is_open(item, now):
+    if item.superseded_at is not None:
+        return False
+    if item.state in OPEN_FOR_AUTHOR:
+        return True
+    return within_attendance_edit_window(item, now)
+
+
+def return_is_open(item):
+    return item.kind in NEEDS_APPROVAL and item.state == SUBMITTED and item.superseded_at is None
+
+
+def approve_is_open(item, user):
+    if item.kind not in NEEDS_APPROVAL or item.state != SUBMITTED or item.superseded_at is not None:
+        return False
+    # The person who submitted it cannot approve it.
+    if item.submitted_by_id is None or item.submitted_by_id == user.pk:
+        return False
+    return True
+
+
+def publish_is_open(item):
+    return item.kind in PUBLISH_SEPARATELY and item.state == APPROVED and item.superseded_at is None
+
+
+def correction_is_open(item, now):
+    if item.state != PUBLISHED or item.superseded_at is not None:
+        return False
+    # While the register can still be edited, a correction would be a second copy.
+    if within_attendance_edit_window(item, now):
+        return False
+    return True
