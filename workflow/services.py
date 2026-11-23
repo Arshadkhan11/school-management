@@ -97,6 +97,10 @@ def submit(item, actor):
         now = timezone.now()
         old = _values(item)
         before = item.state
+        mark_old = mark_new = None
+        if item.kind == rules.ATTENDANCE:
+            mark_old, mark_new = _attendance_submit_mark_payloads(item)
+            old = {**old, "marks": mark_old}
         item.submitted_by = actor
         item.submitted_at = now
         if rules.live_on_submit(item):
@@ -115,7 +119,10 @@ def submit(item, actor):
                 else ""
             )
         item.save()
-        _record(item, actor, AuditEvent.Action.SUBMIT, before, old, _values(item), note)
+        new = _values(item)
+        if mark_new is not None:
+            new = {**new, "marks": mark_new}
+        _record(item, actor, AuditEvent.Action.SUBMIT, before, old, new, note)
         return item
 
 
@@ -506,6 +513,26 @@ def _marks_payload(status_by_student, students):
         }
         for student in students
     ]
+
+
+def _attendance_submit_mark_payloads(item):
+    """Old = previous live marks, or Present defaults. New = marks on this item."""
+    from school.models import AttendanceMark, Student
+
+    students = list(
+        Student.objects.filter(school=item.school, section_id=item.section_id).order_by("pk")
+    )
+    submitted = {
+        mark.student_id: mark.status for mark in AttendanceMark.objects.filter(work_item=item)
+    }
+    if item.supersedes_id:
+        baseline = {
+            mark.student_id: mark.status
+            for mark in AttendanceMark.objects.filter(work_item_id=item.supersedes_id)
+        }
+    else:
+        baseline = {student.pk: AttendanceMark.Status.PRESENT for student in students}
+    return _marks_payload(baseline, students), _marks_payload(submitted, students)
 
 
 def _release_predecessor(item, actor, when):

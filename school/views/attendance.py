@@ -35,6 +35,7 @@ from ..attendance import (
     section_status,
     sections_for_day,
     start_correction,
+    submitted_after_cutoff,
     tally,
 )
 from ..models import Section, Student, User
@@ -196,6 +197,7 @@ def attendance_register(request, pk):
             "events": events,
             "history": history,
             "live": live,
+            "submitted_after_cutoff": submitted_after_cutoff(item),
             "return_form": ReturnForm(),
             "correction_form": CorrectionForm(),
         },
@@ -248,6 +250,7 @@ def _office_attendance(request):
                 "tone": status["tone"],
                 "counts": counts,
                 "missing_after_cutoff": status.get("missing_after_cutoff", False),
+                "submitted_after_cutoff": submitted_after_cutoff(item),
                 "submitted_by": item.submitted_by if item and item.submitted_at else None,
                 "submitted_at": item.submitted_at if item else None,
                 "url": reverse("attendance_section", args=[section.pk]),

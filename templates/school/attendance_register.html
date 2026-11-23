@@ -15,6 +15,9 @@
 
   <p class="result-count">
     {% include "components/chip.html" with tone=item.chip.tone label=item.chip.label only %}
+    {% if submitted_after_cutoff %}
+      {% include "components/chip.html" with tone="attention" label="Submitted after cutoff" only %}
+    {% endif %}
     {% if live and live.pk == item.pk %}Live version.{% elif live %}Live version is revision {{ live.revision }}.{% endif %}
     {{ counts.present }} present, {{ counts.absent }} absent, {{ counts.late }} late, {{ counts.on_leave }} on leave.
   </p>

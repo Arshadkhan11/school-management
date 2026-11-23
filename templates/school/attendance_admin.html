@@ -35,7 +35,12 @@
             <tr{% if row.missing_after_cutoff %} class="row-alert"{% endif %}>
               <td data-label="Section"><span class="cell-strong">{{ row.section.label }}</span></td>
               <td data-label="Class teacher">{% if row.section.class_teacher %}{{ row.section.class_teacher.user.full_name }}{% else %}Not assigned{% endif %}</td>
-              <td data-label="Status">{% include "components/chip.html" with tone=row.tone label=row.status only %}</td>
+              <td data-label="Status">
+                {% include "components/chip.html" with tone=row.tone label=row.status only %}
+                {% if row.submitted_after_cutoff %}
+                  {% include "components/chip.html" with tone="attention" label="Submitted after cutoff" only %}
+                {% endif %}
+              </td>
               <td data-label="Submitted">
                 {% if row.submitted_by %}
                   {{ row.submitted_by.full_name }} · {{ row.submitted_at|date:"g:i a" }}

@@ -282,6 +282,22 @@ def posted_statuses(students, data):
     return chosen, missing
 
 
+def submitted_after_cutoff(item):
+    """True when this register was submitted after the school cutoff on the same day.
+
+    Derived from submitted_at and the school's cutoff. Does not block edits or corrections.
+    """
+    if item is None or item.kind != WorkItem.Kind.ATTENDANCE:
+        return False
+    if item.submitted_at is None or item.day is None:
+        return False
+    local = timezone.localtime(item.submitted_at)
+    if local.date() != item.day:
+        return False
+    deadline = rules.attendance_edit_deadline(item.submitted_at, item.school)
+    return item.submitted_at >= deadline
+
+
 def section_status(section, day, live, open_item, now=None):
     """Office board label for one section today."""
     now = now or timezone.now()

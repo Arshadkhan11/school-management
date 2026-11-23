@@ -12,7 +12,7 @@ from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from school.attendance import child_mark, ensure_register, live_version
+from school.attendance import child_mark, ensure_register, live_version, submitted_after_cutoff
 from school.models import AttendanceMark, ParentLink, School, SchoolSettings, User
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import (
@@ -323,8 +323,72 @@ class AttendanceWorkflowTests(TestCase):
         self.assertNotIn("Vihaan", event.change_summary)
         submitted = submit(item, self.teacher.user)
         submit_event = submitted.events.filter(action=AuditEvent.Action.SUBMIT).latest("pk")
-        self.assertNotIn("marks", submit_event.old_value or {})
-        self.assertNotIn("marks", submit_event.new_value or {})
+        self.assertIn("marks", submit_event.new_value)
+        self.assertEqual(len(submit_event.new_value["marks"]), 2)
+
+    def test_submit_without_edits_audits_every_student_status(self):
+        self.client.force_login(self.teacher.user)
+        self.client.get(reverse("attendance_section", args=[self.section.pk]))
+        item = WorkItem.objects.get(section=self.section, day=self.day)
+        self.assertFalse(item.events.filter(action=AuditEvent.Action.EDIT).exists())
+        submitted = submit(item, self.teacher.user)
+        event = submitted.events.filter(action=AuditEvent.Action.SUBMIT).latest("pk")
+        old_rows = event.old_value["marks"]
+        new_rows = event.new_value["marks"]
+        self.assertEqual(len(old_rows), 2)
+        self.assertEqual(len(new_rows), 2)
+        self.assertEqual({row["student_id"] for row in new_rows}, {self.aisha.pk, self.vihaan.pk})
+        by_new = {row["student_id"]: row["status"] for row in new_rows}
+        self.assertEqual(by_new[self.aisha.pk], AttendanceMark.Status.PRESENT)
+        self.assertEqual(by_new[self.vihaan.pk], AttendanceMark.Status.PRESENT)
+        by_old = {row["student_id"]: row["status"] for row in old_rows}
+        self.assertEqual(by_old[self.aisha.pk], AttendanceMark.Status.PRESENT)
+        self.assertEqual(by_old[self.vihaan.pk], AttendanceMark.Status.PRESENT)
+
+    def test_coordinator_cannot_approve_own_attendance_correction(self):
+        self.client.force_login(self.teacher.user)
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 10, 0)):
+            self.client.post(
+                reverse("attendance_section", args=[self.section.pk]),
+                self._statuses(aisha="present", vihaan="present"),
+            )
+        original = live_version(self.section, self.day)
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 12, 0)):
+            correction = request_correction(original, self.coordinator, "Office spotted a mistake.")
+            edit_attendance_marks(
+                correction,
+                self.coordinator,
+                {self.aisha.pk: "absent", self.vihaan.pk: "present"},
+            )
+            correction = submit(correction, self.coordinator)
+            with self.assertRaises(WorkflowError) as refused:
+                approve(correction, self.coordinator)
+        self.assertIn("cannot approve", str(refused.exception).lower())
+        correction.refresh_from_db()
+        self.assertEqual(correction.state, WorkItem.State.SUBMITTED)
+        self.assertEqual(live_version(self.section, self.day).pk, original.pk)
+
+    def test_submitted_after_cutoff_label_on_office_and_detail(self):
+        self.client.force_login(self.teacher.user)
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 14, 0)):
+            self.client.post(
+                reverse("attendance_section", args=[self.section.pk]),
+                self._statuses(aisha="present", vihaan="absent"),
+            )
+        live = live_version(self.section, self.day)
+        self.assertTrue(submitted_after_cutoff(live))
+        self.client.force_login(self.admin)
+        office = self.client.get(reverse("attendance"))
+        self.assertContains(office, "Submitted after cutoff")
+        detail = self.client.get(reverse("attendance_register", args=[live.pk]))
+        self.assertContains(detail, "Submitted after cutoff")
+        # Before-cutoff submit must not show the label on that register's detail.
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 10, 0)):
+            early = ensure_register(self.other_teacher.user, self.other_section, self.day)
+            early = submit(early, self.other_teacher.user)
+        self.assertFalse(submitted_after_cutoff(early))
+        early_detail = self.client.get(reverse("attendance_register", args=[early.pk]))
+        self.assertNotContains(early_detail, "Submitted after cutoff")
 
     def test_ensure_register_reuses_open_item_and_same_revision_is_unique(self):
         first = ensure_register(self.teacher.user, self.section, self.day)
