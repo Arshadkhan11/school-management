@@ -1,5 +1,5 @@
 from .accounts import password_change, school_user_active, school_user_reset, school_users
-from .attendance import attendance_home, attendance_section
+from .attendance import attendance_corrections, attendance_home, attendance_register, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
 from .people import (
@@ -25,7 +25,9 @@ from .people import (
 
 __all__ = [
     "SignInView",
+    "attendance_corrections",
     "attendance_home",
+    "attendance_register",
     "attendance_section",
     "forbidden_page",
     "home",

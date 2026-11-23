@@ -18,7 +18,6 @@ from karobapaar.platform.services import create_api_token, mark_paid
 from school.accounts import generate_username
 from school.models import (
     AttendanceMark,
-    AttendanceSheet,
     ParentLink,
     School,
     SchoolSettings,
@@ -109,24 +108,28 @@ class IsolationTests(PhaseCase):
             section = make_section(school, "3", mark[:1].upper())
             return make_student(school, section, f"Pupil {mark}", f"ADM-{mark}", roll=mark)
 
-        def sheet_row(school, mark):
+        def attendance_row(school, mark):
             section = Section.objects.filter(school=school).first() or make_section(school, "2", "Z")
-            return AttendanceSheet.objects.create(
+            owner = self.admin if school == self.school else admin_b
+            return create_item(
+                actor=owner,
+                owner=owner,
                 school=school,
+                kind=WorkItem.Kind.ATTENDANCE,
+                title=f"Register {mark}",
                 section=section,
                 day=timezone.localdate(),
-                submitted_at=timezone.now(),
-                submitted_by=self.admin if school == self.school else admin_b,
             )
 
         def mark_row(school, mark):
-            sheet = AttendanceSheet.objects.filter(school=school).first()
-            if sheet is None:
-                sheet = sheet_row(school, mark)
+            item = (
+                WorkItem.objects.filter(school=school, kind=WorkItem.Kind.ATTENDANCE).first()
+                or attendance_row(school, mark)
+            )
             student = Student.objects.filter(school=school).first() or student_row(school, mark)
             return AttendanceMark.objects.create(
                 school=school,
-                sheet=sheet,
+                work_item=item,
                 student=student,
                 status=AttendanceMark.Status.PRESENT,
             )
@@ -173,7 +176,7 @@ class IsolationTests(PhaseCase):
             teacher_row,
             section_row,
             student_row,
-            sheet_row,
+            attendance_row,
             mark_row,
             parent_row,
             payment_row,

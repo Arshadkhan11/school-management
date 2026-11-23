@@ -15,11 +15,38 @@
     <p class="lede">Attendance for {{ day|date:"l, j F Y" }}.</p>
     <article class="summary-card">
       <h2>{{ child.section.label }}</h2>
-      <p class="stat-subtitle">Sent by the class teacher.</p>
+      <p class="stat-subtitle">From the live register only.</p>
       {% include "components/chip.html" with tone=today.tone label=today.word only %}
       {% if not today.mark %}
-        <p class="empty-text">Not marked yet. This updates after the class teacher sends the register.</p>
+        <p class="empty-text">Not marked yet. This updates after the class teacher submits the register.</p>
       {% endif %}
     </article>
+
+    <section class="dash-section" aria-labelledby="history-heading">
+      <h2 id="history-heading" class="section-title">Last 30 days</h2>
+      {% if history %}
+        <div class="data-table-wrap">
+          <table class="data-table">
+            <caption class="sr-only">Attendance history for {{ child.full_name }}</caption>
+            <thead>
+              <tr>
+                <th scope="col">Day</th>
+                <th scope="col">Mark</th>
+              </tr>
+            </thead>
+            <tbody>
+              {% for row in history %}
+                <tr>
+                  <td data-label="Day">{{ row.day|date:"D, j M Y" }}{% if row.late_entry %} · late entry{% endif %}</td>
+                  <td data-label="Mark">{% include "components/chip.html" with tone=row.tone label=row.word only %}</td>
+                </tr>
+              {% endfor %}
+            </tbody>
+          </table>
+        </div>
+      {% else %}
+        {% include "components/empty_state.html" with compact=True title="No live marks yet" text="Days appear here after a register is submitted." only %}
+      {% endif %}
+    </section>
   {% endif %}
 {% endblock %}

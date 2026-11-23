@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Attendance corrections · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Corrections inbox" lede="Approve or return attendance corrections after the cutoff." only %}
+  {% if not rows %}
+    {% include "components/empty_state.html" with title="Nothing waiting" text="When a teacher requests a correction, it will show up here." only %}
+  {% else %}
+    <div class="form-stack">
+      {% for row in rows %}
+        <article class="form-card">
+          <h2 class="section-title">{{ row.item.section.label }} · {{ row.item.day|date:"j M Y" }}</h2>
+          <p class="stat-subtitle">
+            Revision {{ row.item.revision }}
+            {% if row.who %} · {{ row.who.full_name }}{% endif %}
+            {% if row.when %} · {{ row.when|date:"j M Y, g:i a" }}{% endif %}
+          </p>
+          <p><strong>Reason:</strong> {{ row.reason }}</p>
+          {% if row.changes %}
+            <div class="data-table-wrap">
+              <table class="data-table">
+                <caption class="sr-only">What changed</caption>
+                <thead>
+                  <tr>
+                    <th scope="col">Student</th>
+                    <th scope="col">Was</th>
+                    <th scope="col">Now</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {% for change in row.changes %}
+                    <tr>
+                      <td data-label="Student">{{ change.name }}</td>
+                      <td data-label="Was">{{ change.old }}</td>
+                      <td data-label="Now">{{ change.new }}</td>
+                    </tr>
+                  {% endfor %}
+                </tbody>
+              </table>
+            </div>
+          {% else %}
+            <p class="empty-text">No status changes from the live version.</p>
+          {% endif %}
+          <div class="mark-actions">
+            <form method="post">
+              {% csrf_token %}
+              <input type="hidden" name="item" value="{{ row.item.pk }}">
+              <input type="hidden" name="action" value="approve">
+              {% include "components/button.html" with label="Approve" only %}
+            </form>
+            <form method="post" class="form-stack" novalidate>
+              {% csrf_token %}
+              <input type="hidden" name="item" value="{{ row.item.pk }}">
+              <input type="hidden" name="action" value="return">
+              {% include "components/form_field.html" with field=return_form.note only %}
+              {% include "components/button.html" with label="Return" variant="secondary" only %}
+            </form>
+          </div>
+          <p><a class="text-link" href="{{ row.url }}">Open full register</a></p>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

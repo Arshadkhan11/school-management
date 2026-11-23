@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ item.title }}</h1>
+      <p class="lede">
+        {{ item.section.label }} · {{ day|date:"l, j F Y" }} · Revision {{ item.revision }}
+        {% if item.late_entry %} · late entry{% endif %}
+      </p>
+    </div>
+    {% url 'attendance_section' item.section_id as section_url %}
+    {% include "components/button.html" with href=section_url label="Back to register" variant="secondary" only %}
+  </div>
+
+  <p class="result-count">
+    {% include "components/chip.html" with tone=item.chip.tone label=item.chip.label only %}
+    {% if live and live.pk == item.pk %}Live version.{% elif live %}Live version is revision {{ live.revision }}.{% endif %}
+    {{ counts.present }} present, {{ counts.absent }} absent, {{ counts.late }} late, {{ counts.on_leave }} on leave.
+  </p>
+
+  {% if mode.can_approve or mode.can_return or mode.can_correct %}
+    <section class="dash-section" aria-labelledby="actions-heading">
+      <h2 id="actions-heading" class="section-title">Actions</h2>
+      <div class="form-stack">
+        {% if mode.can_approve %}
+          <form method="post" class="form-card">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="approve">
+            <p class="stat-subtitle">Approving this correction publishes it. The previous live register is kept as superseded.</p>
+            {% include "components/button.html" with label="Approve" only %}
+          </form>
+        {% endif %}
+        {% if mode.can_return %}
+          <form method="post" class="form-card" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="return">
+            {% include "school/_form_errors.html" with form=return_form %}
+            {% include "components/form_field.html" with field=return_form.note only %}
+            {% include "components/button.html" with label="Return" variant="secondary" only %}
+          </form>
+        {% endif %}
+        {% if mode.can_correct %}
+          <form method="post" class="form-card" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="correct">
+            {% include "school/_form_errors.html" with form=correction_form %}
+            {% include "components/form_field.html" with field=correction_form.reason only %}
+            {% include "components/button.html" with label="Request correction" only %}
+          </form>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="dash-section" aria-labelledby="marks-heading">
+    <h2 id="marks-heading" class="section-title">Marks</h2>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <caption class="sr-only">Marks on this revision</caption>
+        <thead>
+          <tr>
+            <th scope="col">Roll</th>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="Roll">{{ row.student.roll_number }}</td>
+              <td data-label="Name">{{ row.student.full_name }}</td>
+              <td data-label="Status">{{ row.status|title }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dash-section" aria-labelledby="history-heading">
+    <h2 id="history-heading" class="section-title">Revision history</h2>
+    {% if history %}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <caption class="sr-only">Revisions for this day</caption>
+          <thead>
+            <tr>
+              <th scope="col">Revision</th>
+              <th scope="col">State</th>
+              <th scope="col">Submitted</th>
+              <th scope="col"><span class="sr-only">Open</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for rev in history %}
+              <tr>
+                <td data-label="Revision">{{ rev.revision }}{% if rev.pk == item.pk %} · this page{% endif %}</td>
+                <td data-label="State">{% include "components/chip.html" with tone=rev.chip.tone label=rev.chip.label only %}</td>
+                <td data-label="Submitted">{% if rev.submitted_at %}{{ rev.submitted_by.full_name }} · {{ rev.submitted_at|date:"j M Y, g:i a" }}{% else %}—{% endif %}</td>
+                <td class="table-action" data-label="Open"><a href="{% url 'attendance_register' rev.pk %}">Open</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% else %}
+      {% include "components/empty_state.html" with compact=True title="No other revisions" text="" only %}
+    {% endif %}
+  </section>
+
+  <section class="dash-section" aria-labelledby="audit-heading">
+    <h2 id="audit-heading" class="section-title">Audit trail</h2>
+    {% include "components/audit_trail.html" with events=events only %}
+  </section>
+{% endblock %}

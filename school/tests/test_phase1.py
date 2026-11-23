@@ -390,21 +390,28 @@ class AttendanceTests(OfficeCase):
         self.assertContains(page, "Aisha Rahman")
         self.assertContains(page, "Submit today's attendance")
         self.assertNotContains(page, "Kabir")
-        missing = self.client.post(reverse("attendance_section", args=[own.pk]), {})
-        self.assertContains(missing, "Choose Present, Absent, or Late for every student.")
+        missing = self.client.post(
+            reverse("attendance_section", args=[own.pk]),
+            {"action": "submit"},
+        )
+        self.assertContains(missing, "Choose Present, Absent, Late, or On leave for every student.")
         saved = self.client.post(
             reverse("attendance_section", args=[own.pk]),
-            {f"status-{aisha.pk}": "present", f"status-{vihaan.pk}": "absent"},
+            {
+                "action": "submit",
+                f"status-{aisha.pk}": "present",
+                f"status-{vihaan.pk}": "absent",
+            },
             follow=True,
         )
         self.assertContains(saved, "Attendance for Class 6 A is saved.")
-        self.assertContains(saved, "1 present, 1 absent, 0 late.")
+        self.assertContains(saved, "1 present, 1 absent, 0 late")
         self.assertEqual(self.client.get(reverse("attendance_section", args=[other.pk])).status_code, 404)
 
         self.client.force_login(self.admin)
         office = self.client.get(reverse("attendance"))
-        self.assertContains(office, "Sent")
-        self.assertContains(office, "Not yet")
+        self.assertContains(office, "Submitted (live)")
+        self.assertContains(office, "Not started")
         home = self.client.get(reverse("home"))
         self.assertEqual(home.context["pending_count"], 1)
 
@@ -416,22 +423,27 @@ class AttendanceTests(OfficeCase):
         self.assertEqual(self.client.post(reverse("attendance_section", args=[own.pk])).status_code, 403)
 
     def test_admin_cannot_overwrite_a_class_teacher_register(self):
+        from workflow.models import WorkItem
+
         ananya = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
         section = self.section(teacher=ananya)
         student = make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
         response = self.client.post(
             reverse("attendance_section", args=[section.pk]),
-            {f"status-{student.pk}": "present"},
+            {"action": "submit", f"status-{student.pk}": "present"},
         )
         self.assertEqual(response.status_code, 403)
-        self.assertEqual(section.attendance_sheets.count(), 0)
+        self.assertEqual(
+            WorkItem.objects.filter(kind=WorkItem.Kind.ATTENDANCE, section=section).count(),
+            0,
+        )
 
     def test_admin_can_send_attendance_when_no_class_teacher_is_assigned(self):
         section = self.section()
         student = make_student(self.school, section, "Aisha Rahman", "SS-1", "1")
         response = self.client.post(
             reverse("attendance_section", args=[section.pk]),
-            {f"status-{student.pk}": "late"},
+            {"action": "submit", f"status-{student.pk}": "late"},
             follow=True,
         )
         self.assertContains(response, "Attendance for Class 6 A is saved.")

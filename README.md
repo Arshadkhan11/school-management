@@ -4,7 +4,7 @@ School office app. Many schools share one database. Each school is a subdomain a
 
 The Django app package is `school`. That name is provisional until the product name is settled. The platform app lives at `karobapaar/platform` (app label `platform`) so it does not shadow Python's standard-library `platform` module.
 
-The workflow sandbox (`/workflow/`) is shared machinery for later approval of attendance, timetables, marks, and report cards. It does not collect those records yet. Today's attendance register is a separate page and is not wired to a work item.
+Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers save a draft and submit; the first submit publishes and goes live. Edits are allowed until the school's cutoff (default 11:00 Asia/Kolkata). After that, a correction needs coordinator or admin approval. Parents see only the live published version. The workflow sandbox (`/workflow/`) remains available for timetables, marks, and report cards.
 
 ## Run it locally
 

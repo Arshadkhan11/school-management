@@ -374,58 +374,33 @@ class Student(TenantModel):
         return self.full_name
 
 
-class AttendanceSheet(TenantModel):
-    """One class register for one school day. Saving it means the class has sent attendance."""
-
-    section = models.ForeignKey(Section, on_delete=models.CASCADE, related_name="attendance_sheets")
-    day = models.DateField()
-    submitted_at = models.DateTimeField()
-    submitted_by = models.ForeignKey(
-        User,
-        null=True,
-        blank=True,
-        on_delete=models.SET_NULL,
-        related_name="attendance_sheets",
-    )
-
-    class Meta:
-        constraints = [
-            models.UniqueConstraint(
-                fields=["school", "section", "day"],
-                name="one_attendance_sheet_per_section_per_day",
-            )
-        ]
-        indexes = [models.Index(fields=["school", "day"])]
-        ordering = ["-day", "section__grade_sort", "section__name"]
-
-    def check_same_school(self):
-        _same(self.school_id, self.section, "The section")
-        _same(self.school_id, self.submitted_by, "The person who sent the register")
-
-    def __str__(self):
-        return f"{self.section} on {self.day}"
-
-
 class AttendanceMark(TenantModel):
+    """One student's mark on an attendance WorkItem (kind=attendance)."""
+
     class Status(models.TextChoices):
         PRESENT = "present", "Present"
         ABSENT = "absent", "Absent"
         LATE = "late", "Late"
+        ON_LEAVE = "on_leave", "On leave"
 
-    sheet = models.ForeignKey(AttendanceSheet, on_delete=models.CASCADE, related_name="marks")
+    work_item = models.ForeignKey(
+        "workflow.WorkItem",
+        on_delete=models.CASCADE,
+        related_name="attendance_marks",
+    )
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="attendance_marks")
     status = models.CharField(max_length=16, choices=Status.choices)
 
     class Meta:
         constraints = [
             models.UniqueConstraint(
-                fields=["school", "sheet", "student"],
-                name="one_attendance_mark_per_student",
+                fields=["school", "work_item", "student"],
+                name="one_attendance_mark_per_student_on_item",
             )
         ]
 
     def check_same_school(self):
-        _same(self.school_id, self.sheet, "The register")
+        _same(self.school_id, self.work_item, "The register")
         _same(self.school_id, self.student, "The student")
 
     def __str__(self):

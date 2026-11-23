@@ -73,10 +73,9 @@ def reset_demo():
     with transaction.atomic():
         _sql_delete(_APPEND_ONLY_TABLES + ("workflow_workitem",))
         ParentLink.unscoped.all().delete()
-        from .models import AttendanceMark, AttendanceSheet
+        from .models import AttendanceMark
 
         AttendanceMark.unscoped.all().delete()
-        AttendanceSheet.unscoped.all().delete()
         Student.unscoped.all().delete()
         Section.unscoped.update(class_teacher=None)
         Section.unscoped.all().delete()

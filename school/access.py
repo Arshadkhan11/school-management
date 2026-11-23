@@ -49,7 +49,8 @@ def can_create_work_item(user, owner):
         return False
     if owner.role not in (User.Role.ADMIN, User.Role.TEACHER):
         return False
-    if user.role == User.Role.ADMIN:
+    # Admin and coordinator open office items (including late attendance). Teachers own their own.
+    if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
         return True
     if user.role == User.Role.TEACHER:
         return owner.pk == user.pk
@@ -63,7 +64,7 @@ def _owns_work_item(user, item):
 def can_submit_work_item(user, item):
     if not can_use_workflow(user) or not _same_school(user, item.school_id):
         return False
-    if user.role == User.Role.ADMIN:
+    if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
         return True
     if user.role == User.Role.TEACHER:
         return _owns_work_item(user, item)

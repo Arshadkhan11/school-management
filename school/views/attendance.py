@@ -1,40 +1,63 @@
+"""Attendance screens. State changes go through workflow.services only."""
+
+from datetime import date, datetime
+
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
-from django.db import transaction
 from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.utils import timezone
 
+from workflow.forms import CorrectionForm, ReturnForm
+from workflow.models import WorkItem
+from workflow.services import WorkflowError, approve, return_to_author
+
 from ..access import role_required
 from ..attendance import (
     can_mark,
+    can_open_late_entry,
+    can_view_section,
+    child_history,
     child_mark,
+    editor_mode,
+    ensure_register,
+    live_version,
+    mark_diff,
     mark_rows,
+    open_item_for,
+    pending_corrections,
     posted_statuses,
+    register_for_editor,
+    revisions_for,
+    save_and_maybe_submit,
     school_today,
+    section_status,
     sections_for_day,
-    sheet_for,
+    start_correction,
     tally,
 )
-from ..models import AttendanceMark, AttendanceSheet, Section, Student, User
+from ..models import Section, Student, User
 
 
 def attendance_home(request):
     role = request.user.role
-    if role == User.Role.ADMIN:
-        return _admin_attendance(request)
     if role == User.Role.TEACHER:
         return _teacher_attendance(request)
     if role == User.Role.PARENT:
         return _parent_attendance(request)
-    return _admin_attendance(request)
+    return _office_attendance(request)
 
 
-attendance_home = role_required(User.Role.ADMIN, User.Role.TEACHER, User.Role.PARENT)(attendance_home)
+attendance_home = role_required(
+    User.Role.ADMIN,
+    User.Role.COORDINATOR,
+    User.Role.TEACHER,
+    User.Role.PARENT,
+)(attendance_home)
 
 
-def attendance_section(request, pk):
+def attendance_section(request, pk, day=None):
     user = request.user
     if user.role == User.Role.PARENT:
         return HttpResponseNotAllowed(["GET"])
@@ -43,55 +66,204 @@ def attendance_section(request, pk):
         pk=pk,
         school=user.school,
     )
-    if user.role == User.Role.TEACHER and (
-        section.class_teacher is None or section.class_teacher.user_id != user.id
-    ):
+    if not can_view_section(user, section):
         raise Http404
+    target_day = _parse_day(day) if day else school_today()
+    if target_day > school_today():
+        messages.error(request, "You cannot take attendance for a future day.")
+        return redirect("attendance")
     if request.method == "POST":
-        if not can_mark(user, section):
-            raise PermissionDenied
-        return _save_sheet(request, section)
-    return _show_sheet(request, section)
+        return _handle_section_post(request, section, target_day)
+    return _show_register(request, section, target_day)
 
 
-attendance_section = role_required(User.Role.ADMIN, User.Role.TEACHER)(attendance_section)
+attendance_section = role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)(
+    attendance_section
+)
 
 
-def _admin_attendance(request):
+def attendance_corrections(request):
+    school = request.user.school
+    if request.method == "POST":
+        item = get_object_or_404(
+            WorkItem.objects.filter(
+                school=school,
+                kind=WorkItem.Kind.ATTENDANCE,
+                supersedes__isnull=False,
+                state=WorkItem.State.SUBMITTED,
+            ),
+            pk=request.POST.get("item"),
+        )
+        action = (request.POST.get("action") or "").strip()
+        try:
+            if action == "approve":
+                approve(item, request.user)
+                messages.success(request, "Correction approved and published.")
+            elif action == "return":
+                form = ReturnForm(request.POST)
+                if not form.is_valid():
+                    messages.error(request, "Say why you are returning this.")
+                else:
+                    return_to_author(item, request.user, form.cleaned_data["note"])
+                    messages.success(request, "Returned to the author.")
+            else:
+                messages.error(request, "That action is not available.")
+        except PermissionDenied:
+            raise
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+        return redirect("attendance_corrections")
+    rows = []
+    for item in pending_corrections(school):
+        live = item.supersedes
+        live_marks = {
+            mark.student_id: mark.status for mark in (live.attendance_marks.all() if live else [])
+        }
+        new_marks = {mark.student_id: mark.status for mark in item.attendance_marks.all()}
+        students = {
+            mark.student_id: mark.student
+            for mark in item.attendance_marks.select_related("student")
+        }
+        old_payload = [
+            {
+                "student_id": sid,
+                "name": students[sid].full_name if sid in students else str(sid),
+                "status": status,
+            }
+            for sid, status in live_marks.items()
+        ]
+        new_payload = [
+            {
+                "student_id": sid,
+                "name": students[sid].full_name if sid in students else str(sid),
+                "status": status,
+            }
+            for sid, status in new_marks.items()
+        ]
+        rows.append(
+            {
+                "item": item,
+                "reason": item.reason,
+                "who": item.submitted_by or item.created_by,
+                "when": item.submitted_at,
+                "changes": mark_diff(old_payload, new_payload),
+                "url": reverse("attendance_register", args=[item.pk]),
+            }
+        )
+    return render(
+        request,
+        "school/attendance_corrections.html",
+        {"rows": rows, "return_form": ReturnForm()},
+    )
+
+
+attendance_corrections = role_required(User.Role.ADMIN, User.Role.COORDINATOR)(attendance_corrections)
+
+
+def attendance_register(request, pk):
+    """Register detail: marks, revision history, audit trail, approve/return."""
+    item = get_object_or_404(
+        WorkItem.objects.select_related(
+            "section",
+            "created_by",
+            "submitted_by",
+            "approved_by",
+            "published_by",
+            "supersedes",
+        ).prefetch_related("attendance_marks__student"),
+        pk=pk,
+        school=request.user.school,
+        kind=WorkItem.Kind.ATTENDANCE,
+    )
+    if not can_view_section(request.user, item.section):
+        raise Http404
+    mode = editor_mode(request.user, item)
+    if request.method == "POST":
+        return _handle_register_post(request, item, mode)
+    events = item.events.select_related("actor")
+    history = revisions_for(item.section, item.day) if item.day else []
+    live = live_version(item.section, item.day) if item.day else None
+    return render(
+        request,
+        "school/attendance_register.html",
+        {
+            "item": item,
+            "section": item.section,
+            "day": item.day,
+            "rows": mark_rows(item.section, item),
+            "counts": tally(item),
+            "mode": mode,
+            "events": events,
+            "history": history,
+            "live": live,
+            "return_form": ReturnForm(),
+            "correction_form": CorrectionForm(),
+        },
+    )
+
+
+attendance_register = role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)(
+    attendance_register
+)
+
+
+def _office_attendance(request):
     day = school_today()
     sections = list(sections_for_day(request.user.school))
-    sheets = {
-        sheet.section_id: sheet
-        for sheet in AttendanceSheet.objects.filter(day=day, section__in=sections).prefetch_related("marks")
+    live_map = {
+        item.section_id: item
+        for item in WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            day=day,
+            state=WorkItem.State.PUBLISHED,
+            superseded_at__isnull=True,
+            section__in=sections,
+        ).select_related("submitted_by")
     }
+    open_map = {}
+    for item in WorkItem.objects.filter(
+        kind=WorkItem.Kind.ATTENDANCE,
+        day=day,
+        superseded_at__isnull=True,
+        section__in=sections,
+    ).exclude(state=WorkItem.State.PUBLISHED).select_related("submitted_by", "created_by"):
+        open_map[item.section_id] = item
     rows = []
     waiting = 0
+    missing_after = 0
     for section in sections:
-        sheet = sheets.get(section.pk)
-        counts = tally(sheet)
-        if section.student_count == 0:
-            status = "No students"
-            tone = "info"
-        elif sheet is None:
-            status = "Not yet"
-            tone = "attention"
+        live = live_map.get(section.pk)
+        open_item = open_map.get(section.pk)
+        status = section_status(section, day, live, open_item)
+        item = status.get("item")
+        counts = tally(live or open_item)
+        if status["label"] == "Not started" and section.student_count:
             waiting += 1
-        else:
-            status = "Sent"
-            tone = "ready"
+        if status.get("missing_after_cutoff"):
+            missing_after += 1
         rows.append(
             {
                 "section": section,
-                "status": status,
-                "tone": tone,
+                "status": status["label"],
+                "tone": status["tone"],
                 "counts": counts,
+                "missing_after_cutoff": status.get("missing_after_cutoff", False),
+                "submitted_by": item.submitted_by if item and item.submitted_at else None,
+                "submitted_at": item.submitted_at if item else None,
                 "url": reverse("attendance_section", args=[section.pk]),
             }
         )
     return render(
         request,
         "school/attendance_admin.html",
-        {"day": day, "rows": rows, "waiting": waiting},
+        {
+            "day": day,
+            "rows": rows,
+            "waiting": waiting,
+            "missing_after": missing_after,
+            "corrections_url": reverse("attendance_corrections"),
+            "pending_corrections": pending_corrections(request.user.school).count(),
+        },
     )
 
 
@@ -101,16 +273,17 @@ def _teacher_attendance(request):
         sections_for_day(request.user.school).filter(class_teacher__user=request.user)
     )
     if len(sections) == 1:
-        return _show_sheet(request, sections[0])
-    sheets = set(
-        AttendanceSheet.objects.filter(day=day, section__in=sections).values_list("section_id", flat=True)
-    )
+        return _show_register(request, sections[0], day)
     rows = []
     for section in sections:
+        live = live_version(section, day)
+        open_item = open_item_for(section, day)
+        status = section_status(section, day, live, open_item)
         rows.append(
             {
                 "section": section,
-                "sent": section.pk in sheets,
+                "status": status["label"],
+                "tone": status["tone"],
                 "url": reverse("attendance_section", args=[section.pk]),
             }
         )
@@ -129,7 +302,11 @@ def _parent_attendance(request):
         .order_by("full_name")
     )
     if not children:
-        return render(request, "school/attendance_parent.html", {"children": [], "child": None, "day": day})
+        return render(
+            request,
+            "school/attendance_parent.html",
+            {"children": [], "child": None, "day": day},
+        )
     requested = request.GET.get("child", "")
     if requested:
         child = next((item for item in children if str(item.pk) == requested), None)
@@ -138,57 +315,176 @@ def _parent_attendance(request):
     else:
         child = children[0]
     today = child_mark(child, day)
+    history = child_history(child, days=30)
     return render(
         request,
         "school/attendance_parent.html",
-        {"children": children, "child": child, "day": day, "today": today},
+        {
+            "children": children,
+            "child": child,
+            "day": day,
+            "today": today,
+            "history": history,
+        },
     )
 
 
-def _show_sheet(request, section, missing_ids=(), chosen=None):
-    day = school_today()
-    sheet = sheet_for(section, day)
+def _show_register(request, section, day, missing_ids=(), chosen=None, form_error=""):
+    item = register_for_editor(section, day)
+    live = live_version(section, day)
     students = list(section.students.order_by("roll_number", "full_name"))
+    # Today: opening the page creates the draft for someone who may mark it.
+    # Past days: only an explicit late-entry action creates a register.
+    if item is None and day == school_today() and can_mark(request.user, section, day) and students:
+        try:
+            item = ensure_register(request.user, section, day)
+        except (WorkflowError, PermissionDenied) as exc:
+            messages.error(request, str(exc) if isinstance(exc, WorkflowError) else "Not allowed.")
+            return redirect("attendance")
+    mode = editor_mode(request.user, item)
+    can_edit = bool(students) and mode["can_edit"]
     return render(
         request,
         "school/attendance_sheet.html",
         {
             "section": section,
             "day": day,
-            "sheet": sheet,
-            "rows": mark_rows(section, sheet, missing_ids, chosen),
-            "counts": tally(sheet),
-            "can_mark": can_mark(request.user, section) and bool(students),
+            "item": item,
+            "live": live,
+            "rows": mark_rows(section, item or live, missing_ids, chosen),
+            "counts": tally(item or live),
+            "can_mark": can_edit,
+            "mode": mode,
             "missing": bool(missing_ids),
+            "form_error": form_error,
+            "is_today": day == school_today(),
+            "late_entry": bool(item and item.late_entry),
+            "can_open_late": can_open_late_entry(request.user, section, day),
+            "correction_form": CorrectionForm(),
+            "detail_url": reverse("attendance_register", args=[item.pk]) if item else (
+                reverse("attendance_register", args=[live.pk]) if live else ""
+            ),
         },
     )
 
 
-def _save_sheet(request, section):
+def _section_redirect(section, day):
+    if day == school_today():
+        return redirect("attendance_section", pk=section.pk)
+    return redirect("attendance_section_day", pk=section.pk, day=day.isoformat())
+
+
+def _handle_section_post(request, section, day):
+    action = (request.POST.get("action") or "submit").strip()
+    if action == "open_late":
+        if not can_open_late_entry(request.user, section, day):
+            raise PermissionDenied
+        try:
+            ensure_register(request.user, section, day)
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+        else:
+            messages.success(request, "Late-entry register opened.")
+        return _section_redirect(section, day)
+
+    if action == "correct":
+        item = live_version(section, day)
+        if item is None:
+            raise Http404
+        form = CorrectionForm(request.POST)
+        if not form.is_valid():
+            return _show_register(request, section, day, form_error="A correction needs a reason.")
+        try:
+            start_correction(request.user, item, form.cleaned_data["reason"])
+        except PermissionDenied:
+            raise
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+            return _section_redirect(section, day)
+        messages.success(
+            request,
+            "Correction started. The original stays live until this one is approved.",
+        )
+        return _section_redirect(section, day)
+
+    item = register_for_editor(section, day)
+    if item is None:
+        try:
+            item = ensure_register(request.user, section, day)
+        except PermissionDenied:
+            raise
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+            return redirect("attendance")
+
+    mode = editor_mode(request.user, item)
+    if action in ("draft", "submit", "save") and not mode["can_edit"]:
+        raise PermissionDenied
+
     students = list(section.students.order_by("roll_number", "full_name"))
     if not students:
-        return _show_sheet(request, section)
+        return _show_register(request, section, day)
+
     chosen, missing = posted_statuses(students, request.POST)
-    if missing:
-        return _show_sheet(request, section, missing, chosen)
-    day = school_today()
-    with transaction.atomic():
-        sheet, _created = AttendanceSheet.objects.get_or_create(
-            school=section.school,
-            section=section,
-            day=day,
-            defaults={"submitted_at": timezone.now(), "submitted_by": request.user},
-        )
-        for student in students:
-            AttendanceMark.objects.update_or_create(
-                school=section.school,
-                sheet=sheet,
-                student=student,
-                defaults={"status": chosen[student.pk]},
-            )
-        sheet.marks.exclude(student__in=students).delete()
-        sheet.submitted_at = timezone.now()
-        sheet.submitted_by = request.user
-        sheet.save(update_fields=["submitted_at", "submitted_by"])
-    messages.success(request, f"Attendance for {section.label} is saved.")
-    return redirect("attendance_section", pk=section.pk)
+    if missing and action in ("draft", "submit", "save"):
+        return _show_register(request, section, day, missing, chosen)
+
+    do_submit = action == "submit"
+    try:
+        item = save_and_maybe_submit(request.user, item, chosen, do_submit=do_submit)
+    except PermissionDenied:
+        raise
+    except WorkflowError as exc:
+        messages.error(request, str(exc))
+        return _show_register(request, section, day, chosen=chosen, form_error=str(exc))
+
+    if do_submit and item.state == WorkItem.State.PUBLISHED:
+        messages.success(request, f"Attendance for {section.label} is saved.")
+    elif do_submit:
+        messages.success(request, "Correction submitted for approval.")
+    else:
+        messages.success(request, f"Draft saved for {section.label}.")
+    return _section_redirect(section, day)
+
+
+def _handle_register_post(request, item, mode):
+    action = (request.POST.get("action") or "").strip()
+    try:
+        if action == "approve":
+            if not mode["can_approve"]:
+                raise PermissionDenied
+            approve(item, request.user)
+            messages.success(request, "Correction approved and published.")
+        elif action == "return":
+            if not mode["can_return"]:
+                raise PermissionDenied
+            form = ReturnForm(request.POST)
+            if not form.is_valid():
+                messages.error(request, "Say why you are returning this.")
+                return redirect("attendance_register", pk=item.pk)
+            return_to_author(item, request.user, form.cleaned_data["note"])
+            messages.success(request, "Returned to the author.")
+        elif action == "correct":
+            form = CorrectionForm(request.POST)
+            if not form.is_valid():
+                messages.error(request, "A correction needs a reason.")
+                return redirect("attendance_register", pk=item.pk)
+            correction = start_correction(request.user, item, form.cleaned_data["reason"])
+            messages.success(request, "Correction started.")
+            return redirect("attendance_register", pk=correction.pk)
+        else:
+            raise WorkflowError("That action is not available.")
+    except PermissionDenied:
+        raise
+    except WorkflowError as exc:
+        messages.error(request, str(exc))
+    return redirect("attendance_register", pk=item.pk)
+
+
+def _parse_day(value):
+    if isinstance(value, date) and not isinstance(value, datetime):
+        return value
+    try:
+        return date.fromisoformat(str(value))
+    except ValueError as exc:
+        raise Http404 from exc

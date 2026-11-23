@@ -85,12 +85,30 @@ def edit_is_open(item, now):
     return within_attendance_edit_window(item, now)
 
 
+def attendance_correction(item):
+    """A correction of a live register waits for a reviewer. The first submit does not."""
+    return item.kind == ATTENDANCE and item.supersedes_id is not None
+
+
+def live_on_submit(item):
+    """First attendance submit goes live. A correction does not."""
+    return item.kind in LIVE_ON_SUBMIT and item.supersedes_id is None
+
+
+def needs_review(item):
+    return item.kind in NEEDS_APPROVAL or attendance_correction(item)
+
+
+def approve_also_publishes(item):
+    return item.kind in APPROVE_ALSO_PUBLISHES or attendance_correction(item)
+
+
 def return_is_open(item):
-    return item.kind in NEEDS_APPROVAL and item.state == SUBMITTED and item.superseded_at is None
+    return needs_review(item) and item.state == SUBMITTED and item.superseded_at is None
 
 
 def approve_is_open(item, user):
-    if item.kind not in NEEDS_APPROVAL or item.state != SUBMITTED or item.superseded_at is not None:
+    if not needs_review(item) or item.state != SUBMITTED or item.superseded_at is not None:
         return False
     # The person who submitted it cannot approve it.
     if item.submitted_by_id is None or item.submitted_by_id == user.pk:

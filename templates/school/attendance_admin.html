@@ -2,10 +2,17 @@
 {% load school_tags %}
 {% block title %}Attendance · KaroBapaar{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Attendance" lede="Classes that still need to send today's attendance." only %}
+  {% include "components/page_header.html" with title="Attendance" lede="Today's register for every section." only %}
   <p class="today">{{ day|date:"l, j F Y" }}</p>
+  {% if pending_corrections %}
+    {% include "components/banner.html" with tone="attention" heading="Corrections waiting" text="A coordinator needs to approve or return a correction." only %}
+    <p><a class="text-link" href="{{ corrections_url }}">Open corrections inbox ({{ pending_corrections }})</a></p>
+  {% endif %}
   {% if waiting == 0 and rows %}
-    {% include "components/banner.html" with tone="success" heading="Done" text="Every class with students has sent today's attendance." only %}
+    {% include "components/banner.html" with tone="success" heading="Done" text="Every class with students has a live register today." only %}
+  {% endif %}
+  {% if missing_after %}
+    {% include "components/banner.html" with tone="error" heading="Past the cutoff" text="Some sections still have no live register after the edit cutoff." only %}
   {% endif %}
   {% if rows %}
     <div class="data-table-wrap">
@@ -16,6 +23,7 @@
             <th scope="col">Section</th>
             <th scope="col">Class teacher</th>
             <th scope="col">Status</th>
+            <th scope="col">Submitted</th>
             <th scope="col">Present</th>
             <th scope="col">Absent</th>
             <th scope="col">Late</th>
@@ -24,10 +32,17 @@
         </thead>
         <tbody>
           {% for row in rows %}
-            <tr>
+            <tr{% if row.missing_after_cutoff %} class="row-alert"{% endif %}>
               <td data-label="Section"><span class="cell-strong">{{ row.section.label }}</span></td>
               <td data-label="Class teacher">{% if row.section.class_teacher %}{{ row.section.class_teacher.user.full_name }}{% else %}Not assigned{% endif %}</td>
               <td data-label="Status">{% include "components/chip.html" with tone=row.tone label=row.status only %}</td>
+              <td data-label="Submitted">
+                {% if row.submitted_by %}
+                  {{ row.submitted_by.full_name }} · {{ row.submitted_at|date:"g:i a" }}
+                {% else %}
+                  —
+                {% endif %}
+              </td>
               <td data-label="Present">{{ row.counts.present }}</td>
               <td data-label="Absent">{{ row.counts.absent }}</td>
               <td data-label="Late">{{ row.counts.late }}</td>

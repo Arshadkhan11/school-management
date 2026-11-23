@@ -20,6 +20,9 @@ VALUE_LABELS = {
     "title": "Title",
     "reason": "Reason",
     "revision": "Revision",
+    "day": "Day",
+    "late_entry": "Late entry",
+    "marks": "Marks",
     "publish_at": "Release time",
     "edit_until": "Edit until",
     "due_at": "Due",
@@ -92,6 +95,10 @@ class WorkItem(TenantModel):
         on_delete=models.PROTECT,
         related_name="work_items",
     )
+    # Attendance registers only. The school day this register covers.
+    day = models.DateField(null=True, blank=True)
+    # Set when an admin or coordinator opens a register for a past day.
+    late_entry = models.BooleanField(default=False)
     state = models.CharField(max_length=20, choices=State.choices, default=State.DRAFT)
     revision = models.PositiveIntegerField(default=1)
     # Incremented on every action. SQLite ignores SELECT FOR UPDATE, so this
@@ -146,6 +153,14 @@ class WorkItem(TenantModel):
         ordering = ["-created_at", "-pk"]
         indexes = [
             models.Index(fields=["school", "state", "publish_at"], name="workflow_due_publish"),
+            models.Index(fields=["school", "section", "day", "kind"], name="workflow_attendance_day"),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "section", "day", "revision"],
+                condition=models.Q(kind="attendance", day__isnull=False),
+                name="one_attendance_revision_per_section_day",
+            ),
         ]
 
     def check_same_school(self):
@@ -250,6 +265,11 @@ class AuditEvent(TenantModel):
             if before == after or (before in (None, "") and after in (None, "")):
                 continue
             label = VALUE_LABELS.get(key, key)
+            if key == "marks":
+                diff = _marks_summary(before, after)
+                if diff:
+                    parts.append(diff)
+                continue
             parts.append(f"{label}: {_show(before)} → {_show(after)}")
         if self.note and not parts:
             return self.note
@@ -261,4 +281,22 @@ class AuditEvent(TenantModel):
 def _show(value):
     if value in (None, ""):
         return "—"
+    if isinstance(value, bool):
+        return "yes" if value else "no"
     return str(value)
+
+
+def _marks_summary(old_rows, new_rows):
+    old_map = {row.get("student_id"): row for row in (old_rows or [])}
+    new_map = {row.get("student_id"): row for row in (new_rows or [])}
+    bits = []
+    for student_id in list(old_map) + [sid for sid in new_map if sid not in old_map]:
+        before = old_map.get(student_id) or {}
+        after = new_map.get(student_id) or {}
+        if before.get("status") == after.get("status"):
+            continue
+        name = after.get("name") or before.get("name") or f"Student {student_id}"
+        bits.append(f"{name}: {_show(before.get('status'))} → {_show(after.get('status'))}")
+    if not bits:
+        return ""
+    return "Marks: " + "; ".join(bits)

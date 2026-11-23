@@ -1,19 +1,82 @@
-"""Today's class register. A section counts as sent only after the teacher saves it."""
+"""Daily attendance on top of the Phase 2 workflow.
 
-from django.db.models import Count
+One WorkItem (kind=attendance) per section per day per revision. Marks hang off
+that item. Parents and the office read the live version only through
+`live_version`.
+"""
+
+from datetime import timedelta
+
+from django.core.exceptions import PermissionDenied
+from django.db.models import Count, Prefetch
 from django.utils import timezone
 
-from .models import AttendanceMark, AttendanceSheet, Section
+from workflow import rules
+from workflow.models import WorkItem
+from workflow.services import (
+    WorkflowError,
+    create_item,
+    edit_attendance_marks,
+    request_correction,
+    submit,
+)
+
+from .models import AttendanceMark, Section, Student, User
 
 STATUS_TONE = {
     AttendanceMark.Status.PRESENT: "ready",
     AttendanceMark.Status.ABSENT: "problem",
     AttendanceMark.Status.LATE: "attention",
+    AttendanceMark.Status.ON_LEAVE: "info",
 }
+
+STATUS_LABEL = dict(AttendanceMark.Status.choices)
 
 
 def school_today():
     return timezone.localdate()
+
+
+def live_version(section, day):
+    """The live published register for this section and day. One place for everyone."""
+    return (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            section=section,
+            day=day,
+            state=WorkItem.State.PUBLISHED,
+            superseded_at__isnull=True,
+        )
+        .select_related("submitted_by", "created_by", "section")
+        .prefetch_related("attendance_marks")
+        .order_by("-revision", "-pk")
+        .first()
+    )
+
+
+def open_item_for(section, day):
+    """Draft, returned, or submitted correction still in flight for this day."""
+    return (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            section=section,
+            day=day,
+            superseded_at__isnull=True,
+        )
+        .exclude(state=WorkItem.State.PUBLISHED)
+        .select_related("submitted_by", "created_by", "supersedes")
+        .prefetch_related("attendance_marks")
+        .order_by("-revision", "-pk")
+        .first()
+    )
+
+
+def register_for_editor(section, day):
+    """Item the teacher or office is working on: open draft/correction, else live."""
+    open_item = open_item_for(section, day)
+    if open_item is not None:
+        return open_item
+    return live_version(section, day)
 
 
 def sections_for_day(school):
@@ -25,33 +88,112 @@ def sections_for_day(school):
     )
 
 
-def sheet_for(section, day):
-    return (
-        AttendanceSheet.objects.filter(section=section, day=day)
-        .select_related("submitted_by")
-        .first()
-    )
-
-
 def waiting_count(school, day, teacher=None):
     sections = Section.objects.filter(school=school).filter(students__isnull=False)
     if teacher is not None:
         sections = sections.filter(class_teacher=teacher)
-    sent = AttendanceSheet.objects.filter(day=day, section__in=sections).values("section_id")
-    return sections.exclude(pk__in=sent).distinct().count()
+    live_ids = WorkItem.objects.filter(
+        kind=WorkItem.Kind.ATTENDANCE,
+        day=day,
+        state=WorkItem.State.PUBLISHED,
+        superseded_at__isnull=True,
+        section__in=sections,
+    ).values_list("section_id", flat=True)
+    return sections.exclude(pk__in=live_ids).distinct().count()
 
 
-def can_mark(user, section):
-    teacher = section.class_teacher
-    if teacher is not None and teacher.user_id == user.id:
+def can_view_section(user, section):
+    if not user.is_authenticated or user.school_id != section.school_id:
+        return False
+    if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
         return True
-    return user.role == user.Role.ADMIN and teacher is None
+    if user.role == User.Role.TEACHER:
+        return section.class_teacher_id is not None and section.class_teacher.user_id == user.id
+    return False
 
 
-def mark_rows(section, sheet, missing_ids=(), chosen=None):
+def can_mark(user, section, day=None):
+    """Who may take or change marks on this section's register for `day`."""
+    day = day or school_today()
+    if not can_view_section(user, section):
+        return False
+    if user.role == User.Role.TEACHER:
+        return section.class_teacher_id is not None and section.class_teacher.user_id == user.id
+    if day < school_today():
+        return user.role in (User.Role.ADMIN, User.Role.COORDINATOR)
+    if user.role == User.Role.ADMIN:
+        # Today: admin only fills in when no class teacher is assigned.
+        return section.class_teacher_id is None
+    return False
+
+
+def can_open_late_entry(user, section, day):
+    if day >= school_today():
+        return False
+    if live_version(section, day) is not None or open_item_for(section, day) is not None:
+        return False
+    return user.role in (User.Role.ADMIN, User.Role.COORDINATOR) and user.school_id == section.school_id
+
+
+def ensure_register(actor, section, day):
+    """Open today's draft (or a late-entry draft) with every student Present."""
+    if day > school_today():
+        raise WorkflowError("You cannot take attendance for a future day.")
+    existing = register_for_editor(section, day)
+    if existing is not None:
+        return existing
+    late_entry = day < school_today()
+    if late_entry:
+        if not can_open_late_entry(actor, section, day):
+            raise WorkflowError("Only the office can open a register for a past day.")
+    elif not can_mark(actor, section, day):
+        raise PermissionDenied
+    # Owner is the class teacher when there is one, otherwise an admin (workflow owner roles).
+    if actor.role == User.Role.TEACHER:
+        owner = actor
+    elif section.class_teacher_id and section.class_teacher.user_id:
+        owner = section.class_teacher.user
+    elif actor.role == User.Role.ADMIN:
+        owner = actor
+    else:
+        owner = (
+            User.objects.filter(school=section.school, role=User.Role.ADMIN, is_active=True)
+            .order_by("pk")
+            .first()
+        )
+        if owner is None:
+            raise WorkflowError("This school needs an admin before a late register can be opened.")
+    title = f"{section.label} · {day.isoformat()}"
+    item = create_item(
+        actor=actor,
+        owner=owner,
+        school=section.school,
+        kind=WorkItem.Kind.ATTENDANCE,
+        title=title,
+        section=section,
+        day=day,
+        late_entry=late_entry,
+    )
+    students = list(section.students.order_by("roll_number", "full_name"))
+    if students:
+        AttendanceMark.objects.bulk_create(
+            [
+                AttendanceMark(
+                    school=section.school,
+                    work_item=item,
+                    student=student,
+                    status=AttendanceMark.Status.PRESENT,
+                )
+                for student in students
+            ]
+        )
+    return item
+
+
+def mark_rows(section, item, missing_ids=(), chosen=None):
     saved = {}
-    if sheet is not None:
-        saved = {mark.student_id: mark.status for mark in sheet.marks.all()}
+    if item is not None:
+        saved = {mark.student_id: mark.status for mark in item.attendance_marks.all()}
     if chosen:
         saved.update(chosen)
     rows = []
@@ -59,35 +201,72 @@ def mark_rows(section, sheet, missing_ids=(), chosen=None):
         rows.append(
             {
                 "student": student,
-                "status": saved.get(student.pk, ""),
+                "status": saved.get(student.pk, AttendanceMark.Status.PRESENT),
                 "missing": student.pk in missing_ids,
             }
         )
     return rows
 
 
-def tally(sheet):
+def tally(item):
     counts = {status: 0 for status in AttendanceMark.Status.values}
-    if sheet is None:
+    if item is None:
         return counts
-    for row in sheet.marks.values("status").annotate(total=Count("pk")):
+    for row in item.attendance_marks.values("status").annotate(total=Count("pk")):
         counts[row["status"]] = row["total"]
     return counts
 
 
 def child_mark(student, day):
-    mark = (
-        AttendanceMark.objects.filter(student=student, sheet__day=day)
-        .select_related("sheet")
-        .first()
-    )
+    item = live_version(student.section, day)
+    if item is None:
+        return {"word": "Not marked yet", "tone": "later", "mark": None, "item": None}
+    mark = next((m for m in item.attendance_marks.all() if m.student_id == student.pk), None)
     if mark is None:
-        return {"word": "Not yet", "tone": "later", "mark": None}
+        mark = AttendanceMark.objects.filter(work_item=item, student=student).first()
+    if mark is None:
+        return {"word": "Not marked yet", "tone": "later", "mark": None, "item": item}
     return {
         "word": mark.get_status_display(),
         "tone": STATUS_TONE[mark.status],
         "mark": mark,
+        "item": item,
     }
+
+
+def child_history(student, days=30):
+    """Live marks for the last `days`, newest first. Drafts and corrections are skipped."""
+    today = school_today()
+    start = today - timedelta(days=days - 1)
+    items = (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            section_id=student.section_id,
+            day__gte=start,
+            day__lte=today,
+            state=WorkItem.State.PUBLISHED,
+            superseded_at__isnull=True,
+        )
+        .prefetch_related(
+            Prefetch(
+                "attendance_marks",
+                queryset=AttendanceMark.objects.filter(student=student),
+            )
+        )
+        .order_by("-day")
+    )
+    rows = []
+    for item in items:
+        mark = item.attendance_marks.all()[0] if item.attendance_marks.all() else None
+        rows.append(
+            {
+                "day": item.day,
+                "word": mark.get_status_display() if mark else "Not marked yet",
+                "tone": STATUS_TONE[mark.status] if mark else "later",
+                "late_entry": item.late_entry,
+            }
+        )
+    return rows
 
 
 def posted_statuses(students, data):
@@ -101,3 +280,141 @@ def posted_statuses(students, data):
         else:
             chosen[student.pk] = value
     return chosen, missing
+
+
+def section_status(section, day, live, open_item, now=None):
+    """Office board label for one section today."""
+    now = now or timezone.now()
+    cutoff = rules.attendance_edit_deadline(now, section.school)
+    after_cutoff = now >= cutoff
+    if section.student_count == 0:
+        return {"label": "No students", "tone": "info", "missing_after_cutoff": False}
+    if open_item is not None and open_item.supersedes_id:
+        return {
+            "label": "Correction pending",
+            "tone": "attention",
+            "missing_after_cutoff": False,
+            "item": open_item,
+        }
+    if open_item is not None and open_item.state in rules.OPEN_FOR_AUTHOR:
+        return {
+            "label": "Draft",
+            "tone": "later",
+            "missing_after_cutoff": False,
+            "item": open_item,
+        }
+    if live is not None:
+        return {
+            "label": "Submitted (live)",
+            "tone": "ready",
+            "missing_after_cutoff": False,
+            "item": live,
+        }
+    return {
+        "label": "Not started",
+        "tone": "attention",
+        "missing_after_cutoff": after_cutoff,
+        "item": None,
+    }
+
+
+def save_and_maybe_submit(actor, item, statuses, *, do_submit):
+    """Persist marks through the workflow service, then optionally submit."""
+    try:
+        item = edit_attendance_marks(item, actor, statuses)
+    except WorkflowError as exc:
+        if "nothing to change" not in str(exc):
+            raise
+        item = WorkItem.objects.get(pk=item.pk)
+    if do_submit:
+        item = submit(item, actor)
+    return item
+
+
+def start_correction(actor, item, reason):
+    return request_correction(item, actor, reason)
+
+
+def editor_mode(user, item, now=None):
+    """What the signed-in person may do on this register right now."""
+    now = now or timezone.now()
+    if item is None:
+        return {
+            "can_edit": False,
+            "can_submit": False,
+            "can_correct": False,
+            "can_approve": False,
+            "can_return": False,
+            "read_only": True,
+            "within_cutoff": False,
+            "keys": [],
+        }
+    from school import access
+    from workflow.services import actions_for
+
+    keys = actions_for(user, item, now=now)
+    can_edit_marks = False
+    if access.can_edit_work_item(user, item) and item.school.access_state() == item.school.Access.FULL:
+        if item.state in rules.OPEN_FOR_AUTHOR and item.superseded_at is None:
+            can_edit_marks = True
+        elif rules.within_attendance_edit_window(item, now):
+            can_edit_marks = True
+    return {
+        "can_edit": can_edit_marks,
+        "can_submit": "submit" in keys,
+        "can_correct": "correct" in keys,
+        "can_approve": "approve" in keys,
+        "can_return": "return" in keys,
+        "read_only": not can_edit_marks,
+        "within_cutoff": rules.within_attendance_edit_window(item, now),
+        "keys": keys,
+    }
+
+
+def mark_diff(old_marks, new_marks):
+    """Human lines of status changes for the corrections inbox."""
+    by_id = {}
+    for row in old_marks or []:
+        by_id[row.get("student_id")] = {"name": row.get("name", ""), "old": row.get("status", ""), "new": ""}
+    for row in new_marks or []:
+        entry = by_id.setdefault(
+            row.get("student_id"),
+            {"name": row.get("name", ""), "old": "", "new": ""},
+        )
+        entry["name"] = row.get("name", entry["name"])
+        entry["new"] = row.get("status", "")
+    rows = []
+    for entry in by_id.values():
+        if entry["old"] == entry["new"]:
+            continue
+        old_label = STATUS_LABEL.get(entry["old"], entry["old"] or "—")
+        new_label = STATUS_LABEL.get(entry["new"], entry["new"] or "—")
+        rows.append({"name": entry["name"], "old": old_label, "new": new_label})
+    return rows
+
+
+def pending_corrections(school):
+    return (
+        WorkItem.objects.filter(
+            school=school,
+            kind=WorkItem.Kind.ATTENDANCE,
+            supersedes__isnull=False,
+            state=WorkItem.State.SUBMITTED,
+            superseded_at__isnull=True,
+        )
+        .select_related("section", "submitted_by", "created_by", "supersedes")
+        .prefetch_related("attendance_marks", "events")
+        .order_by("submitted_at", "pk")
+    )
+
+
+def revisions_for(section, day):
+    return (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            section=section,
+            day=day,
+        )
+        .select_related("submitted_by", "created_by", "published_by")
+        .order_by("-revision", "-pk")
+    )

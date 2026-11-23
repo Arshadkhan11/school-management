@@ -24,7 +24,14 @@ ACTIVE_GROUPS = {
     "teachers": {"teachers", "teacher_create", "teacher_edit", "teacher_delete"},
     "sections": {"sections", "section_create", "section_edit", "section_delete"},
     "my_classes": {"my_classes", "my_class"},
-    "attendance": {"attendance", "attendance_section"},
+    "attendance": {
+        "attendance",
+        "attendance_section",
+        "attendance_section_day",
+        "attendance_register",
+        "attendance_corrections",
+    },
+    "attendance_corrections": {"attendance_corrections"},
     "results": {"results"},
     "timetable": {"timetable"},
     "substitutions": {"substitutions"},
@@ -74,6 +81,8 @@ TEACHER = (
 
 COORDINATOR = (
     NavItem("Dashboard", "home", "layout-dashboard", "Home"),
+    NavItem("Attendance", "attendance", "clipboard-check"),
+    NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
     NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
 )
@@ -109,7 +118,7 @@ CATALOG = {
 
 BOTTOM = {
     User.Role.ADMIN: ("home", "students", "school_users"),
-    User.Role.COORDINATOR: ("home", "workflow_sandbox", "settings"),
+    User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "settings"),
     User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
     User.Role.MANAGEMENT: ("home", "settings"),
@@ -131,7 +140,7 @@ MORE = {
         "settings",
         "styleguide",
     ),
-    User.Role.COORDINATOR: (),
+    User.Role.COORDINATOR: ("workflow_sandbox",),
     User.Role.TEACHER: ("substitutions", "workflow_sandbox", "settings"),
     User.Role.PARENT: ("settings",),
     User.Role.MANAGEMENT: ("settings",),

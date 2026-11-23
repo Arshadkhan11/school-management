@@ -25,7 +25,18 @@ def _require_full(school):
         )
 
 
-def create_item(*, actor, owner, school, kind, title, section=None, due_at=None):
+def create_item(
+    *,
+    actor,
+    owner,
+    school,
+    kind,
+    title,
+    section=None,
+    due_at=None,
+    day=None,
+    late_entry=False,
+):
     _require_full(school)
     if not access.can_create_work_item(actor, owner):
         raise PermissionDenied
@@ -36,18 +47,38 @@ def create_item(*, actor, owner, school, kind, title, section=None, due_at=None)
         raise WorkflowError("Choose a person from this school.")
     if section is not None and section.school_id != school.id:
         raise WorkflowError("Choose a section from this school.")
+    if kind == rules.ATTENDANCE and section is None:
+        raise WorkflowError("An attendance register needs a section.")
+    revision = 1
+    if kind == rules.ATTENDANCE and day is not None and section is not None:
+        latest = (
+            WorkItem.objects.filter(
+                school=school,
+                kind=rules.ATTENDANCE,
+                section=section,
+                day=day,
+            )
+            .order_by("-revision")
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if latest:
+            revision = latest + 1
     with transaction.atomic():
         item = WorkItem.objects.create(
             school=school,
             kind=kind,
             title=title,
             section=section,
+            day=day,
+            late_entry=bool(late_entry),
             state=WorkItem.State.DRAFT,
-            revision=1,
+            revision=revision,
             created_by=owner,
             due_at=due_at,
         )
-        _record(item, actor, AuditEvent.Action.CREATE, "", None, _values(item), "")
+        note = "Late entry." if late_entry else ""
+        _record(item, actor, AuditEvent.Action.CREATE, "", None, _values(item), note)
         return item
 
 
@@ -68,16 +99,21 @@ def submit(item, actor):
         before = item.state
         item.submitted_by = actor
         item.submitted_at = now
-        if item.kind in rules.LIVE_ON_SUBMIT:
-            # No reviewer. Submitting is what makes the register the live one.
+        if rules.live_on_submit(item):
+            # First register submit. No reviewer. This is the live version.
             item.state = WorkItem.State.PUBLISHED
             item.published_by = actor
             item.published_at = now
             item.edit_until = rules.attendance_edit_deadline(now, item.school)
             note = "Attendance goes live when it is submitted."
         else:
+            # Timetable/marks/report card, or an attendance correction.
             item.state = WorkItem.State.SUBMITTED
-            note = ""
+            note = (
+                "Attendance correction waiting for approval."
+                if rules.attendance_correction(item)
+                else ""
+            )
         item.save()
         _record(item, actor, AuditEvent.Action.SUBMIT, before, old, _values(item), note)
         return item
@@ -128,7 +164,7 @@ def return_to_author(item, actor, note):
             raise PermissionDenied
         if not note:
             raise WorkflowError("Say why you are returning this, so the author knows what to fix.")
-        if item.kind == rules.ATTENDANCE:
+        if item.kind == rules.ATTENDANCE and not rules.attendance_correction(item):
             raise WorkflowError("Attendance is not reviewed. It goes live when the teacher submits it.")
         if not rules.return_is_open(item):
             raise WorkflowError(
@@ -150,7 +186,7 @@ def approve(item, actor, note=""):
             raise PermissionDenied
         if item.submitted_by_id == actor.pk:
             raise WorkflowError("You submitted this item, so you cannot approve it.")
-        if item.kind not in rules.NEEDS_APPROVAL:
+        if not rules.needs_review(item):
             raise WorkflowError("Attendance is published when it is submitted. It does not need approval.")
         if item.state != WorkItem.State.SUBMITTED or item.superseded_at is not None:
             raise WorkflowError(
@@ -161,12 +197,15 @@ def approve(item, actor, note=""):
         before = item.state
         item.approved_by = actor
         item.approved_at = now
-        if item.kind in rules.APPROVE_ALSO_PUBLISHES:
-            # One step. A timetable has no separate publish action.
+        if rules.approve_also_publishes(item):
+            # Timetable, or an attendance correction: approving publishes it.
             item.state = WorkItem.State.PUBLISHED
             item.published_by = actor
             item.published_at = now
-            extra = "Approving a timetable publishes it."
+            if rules.attendance_correction(item):
+                extra = "Approving this correction publishes it."
+            else:
+                extra = "Approving a timetable publishes it."
         else:
             item.state = WorkItem.State.APPROVED
             extra = "Approved. Publishing is a separate step."
@@ -248,6 +287,8 @@ def request_correction(item, actor, reason):
             kind=item.kind,
             title=item.title,
             section=item.section,
+            day=item.day,
+            late_entry=item.late_entry,
             state=WorkItem.State.DRAFT,
             revision=item.revision + 1,
             supersedes=item,
@@ -257,6 +298,8 @@ def request_correction(item, actor, reason):
             content_type=item.content_type,
             object_id=item.object_id,
         )
+        if item.kind == rules.ATTENDANCE:
+            _copy_attendance_marks(item, correction)
         _record(
             correction,
             actor,
@@ -356,6 +399,7 @@ def actions_for(user, item, now=None):
     if access.can_edit_work_item(user, item) and rules.edit_is_open(item, now):
         keys.append("edit")
     if access.can_submit_work_item(user, item) and item.state in rules.OPEN_FOR_AUTHOR:
+        # Draft and returned items, including an open attendance correction.
         if item.superseded_at is None:
             keys.append("submit")
     if access.can_review_work_item(user, item) and rules.return_is_open(item):
@@ -368,6 +412,100 @@ def actions_for(user, item, now=None):
         if not item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
             keys.append("correct")
     return keys
+
+
+def edit_attendance_marks(item, actor, statuses):
+    """Save student statuses on an attendance work item. Audits old and new per student."""
+    from school.models import AttendanceMark, Student
+
+    with transaction.atomic():
+        item = _lock(item)
+        _require_full(item.school)
+        if item.kind != rules.ATTENDANCE:
+            raise WorkflowError("Only an attendance register has student marks.")
+        if not access.can_edit_work_item(actor, item):
+            raise PermissionDenied
+        now = timezone.now()
+        if not rules.edit_is_open(item, now):
+            if item.state == WorkItem.State.PUBLISHED and item.superseded_at is None:
+                cutoff = rules.attendance_cutoff_for(item.school).strftime("%H:%M")
+                raise WorkflowError(
+                    f"The {cutoff} edit cutoff has passed. Send a correction request instead of editing this register."
+                )
+            raise WorkflowError(
+                f"You cannot edit this register while it is {item.get_state_display().lower()}."
+            )
+        allowed = set(AttendanceMark.Status.values)
+        cleaned = {}
+        for student_id, status in (statuses or {}).items():
+            status = (status or "").strip()
+            if status not in allowed:
+                raise WorkflowError("Choose Present, Absent, Late, or On leave for every student.")
+            cleaned[int(student_id)] = status
+        students = list(
+            Student.objects.filter(school=item.school, section_id=item.section_id).order_by("pk")
+        )
+        if not students:
+            raise WorkflowError("This section has no students yet.")
+        missing = [s.pk for s in students if s.pk not in cleaned]
+        if missing:
+            raise WorkflowError("Choose a status for every student.")
+        old_marks = {
+            mark.student_id: mark.status
+            for mark in AttendanceMark.objects.filter(work_item=item)
+        }
+        new_marks = {student.pk: cleaned[student.pk] for student in students}
+        if old_marks == new_marks:
+            raise WorkflowError("There is nothing to change.")
+        for student in students:
+            AttendanceMark.objects.update_or_create(
+                school=item.school,
+                work_item=item,
+                student=student,
+                defaults={"status": cleaned[student.pk]},
+            )
+        AttendanceMark.objects.filter(work_item=item).exclude(
+            student_id__in=[s.pk for s in students]
+        ).delete()
+        before = item.state
+        item.save(update_fields=["updated_at", "lock_version"])
+        _record(
+            item,
+            actor,
+            AuditEvent.Action.EDIT,
+            before,
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            "Attendance marks updated.",
+        )
+        return item
+
+
+def _copy_attendance_marks(source, target):
+    from school.models import AttendanceMark
+
+    rows = [
+        AttendanceMark(
+            school=target.school,
+            work_item=target,
+            student_id=mark.student_id,
+            status=mark.status,
+        )
+        for mark in AttendanceMark.objects.filter(work_item=source)
+    ]
+    if rows:
+        AttendanceMark.objects.bulk_create(rows)
+
+
+def _marks_payload(status_by_student, students):
+    return [
+        {
+            "student_id": student.pk,
+            "name": student.full_name,
+            "status": status_by_student.get(student.pk, ""),
+        }
+        for student in students
+    ]
 
 
 def _release_predecessor(item, actor, when):
@@ -433,6 +571,8 @@ def _values(item):
         "state": item.state,
         "revision": item.revision,
         "reason": item.reason,
+        "day": item.day.isoformat() if item.day else None,
+        "late_entry": item.late_entry,
         "publish_at": _iso(item.publish_at),
         "edit_until": _iso(item.edit_until),
         "due_at": _iso(item.due_at),
