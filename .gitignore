@@ -9,3 +9,7 @@ staticfiles/
 .env.local
 *.pem
 .gitleaks.toml.bak
+/tmp/
+node_modules/
+package-lock.json
+package.json

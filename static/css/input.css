@@ -88,6 +88,9 @@
     left: 1rem;
     top: -4rem;
     z-index: 50;
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
     background: #fff;
     color: #0a233f;
     padding: 0.6rem 1rem;
@@ -811,7 +814,7 @@
   .mark-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.75rem;
     margin: 0 0 0.75rem;
     max-width: 42rem;
   }
@@ -867,7 +870,7 @@
   .mark-choices {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.75rem;
     margin-top: 0.75rem;
   }
 
@@ -934,6 +937,8 @@
   .data-table-wrap {
     max-height: 70vh;
     overflow: auto;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
     background: #fff;
     border: 1px solid #8a7560;
     border-radius: 1rem;
@@ -965,6 +970,7 @@
     padding: 0.35rem 1rem;
     border-bottom: 1px solid #e4d9c8;
     vertical-align: middle;
+    overflow-wrap: anywhere;
   }
 
   .cell-strong {
@@ -1202,7 +1208,10 @@
   .user-short {
     display: none;
   }
+}
 
+/* Stacked table cards through tablet+sidebar widths where columns otherwise clip */
+@media (max-width: 1023px) {
   .data-table-wrap,
   .data-table-wrap.is-short {
     max-height: none;
@@ -1213,12 +1222,15 @@
 
   .data-table thead {
     position: absolute;
+    left: -10000px;
+    top: auto;
     width: 1px;
     height: 1px;
     padding: 0;
     margin: -1px;
     overflow: hidden;
     clip: rect(0, 0, 0, 0);
+    clip-path: inset(50%);
     white-space: nowrap;
     border: 0;
   }
@@ -1229,6 +1241,7 @@
   .data-table td {
     display: block;
     width: 100%;
+    max-width: 100%;
   }
 
   .data-table tr {
@@ -1251,6 +1264,7 @@
 
   .data-table td::before {
     content: attr(data-label);
+    flex: 0 1 auto;
     color: #3e5166;
     font-weight: 700;
     font-size: 0.9rem;

@@ -1,0 +1,149 @@
+{
+  "findings": [],
+  "focus": [
+    {
+      "screen": "login",
+      "tabs": [
+        {
+          "tag": "INPUT",
+          "id": "id_password",
+          "className": "field-input",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false,
+          "outline": "solid 2px rgb(10, 35, 63)"
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "className": "btn btn-primary",
+          "text": "Sign in",
+          "outlineVisible": true,
+          "ring": false,
+          "outline": "solid 2px rgb(10, 35, 63)"
+        },
+        {
+          "tag": "BODY",
+          "id": "",
+          "className": "auth-page",
+          "text": "Skip to content\n  \n      \n    ",
+          "outlineVisible": false,
+          "ring": false,
+          "outline": "none 3px rgb(10, 35, 63)"
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "className": "skip-link",
+          "text": "Skip to content",
+          "outlineVisible": true,
+          "ring": false,
+          "outline": "solid 2px rgb(10, 35, 63)"
+        },
+        {
+          "tag": "INPUT",
+          "id": "id_username",
+          "className": "field-input",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false,
+          "outline": "solid 2px rgb(10, 35, 63)"
+        },
+        {
+          "tag": "INPUT",
+          "id": "id_password",
+          "className": "field-input",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false,
+          "outline": "solid 2px rgb(10, 35, 63)"
+        }
+      ]
+    },
+    {
+      "screen": "register",
+      "tabs": [
+        {
+          "tag": "A",
+          "id": "",
+          "className": "skip-link",
+          "text": "Skip to content",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "SUMMARY",
+          "id": "",
+          "className": "",
+          "text": "A\n              Ananya\n              \n  ",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "A",
+          "id": "",
+          "className": "btn btn-secondary",
+          "text": "Audit and history",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "className": "btn btn-secondary",
+          "text": "Mark all present",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "className": "btn btn-secondary",
+          "text": "Mark rest present",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "className": "",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "className": "",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "className": "",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "INPUT",
+          "id": "",
+          "className": "",
+          "text": "",
+          "outlineVisible": true,
+          "ring": false
+        },
+        {
+          "tag": "BUTTON",
+          "id": "",
+          "className": "btn btn-secondary",
+          "text": "Save draft",
+          "outlineVisible": true,
+          "ring": false
+        }
+      ]
+    }
+  ]
+}
