@@ -444,8 +444,11 @@ class SeedAttendanceCheck(TestCase):
         with tenant_context(sunrise):
             self.assertEqual(WorkItem.objects.filter(kind=WorkItem.Kind.ATTENDANCE).count(), 0)
             self.assertEqual(AttendanceMark.objects.count(), 0)
+            teacher = User.objects.get(
+                username="T184220", role=User.Role.TEACHER, school=sunrise
+            )
         client = Client(HTTP_HOST="sunrise.localhost")
-        client.post(reverse("login"), {"username": "T184220", "password": PASSWORD})
+        client.force_login(teacher)
         page = client.get(reverse("attendance"))
         self.assertEqual(page.status_code, 200)
 

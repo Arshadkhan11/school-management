@@ -6,8 +6,8 @@ Panel pages and these endpoints call the same functions in `karobapaar/platform/
 
 ## 1. Create a token
 
-1. Open http://admin.localhost:8741/ and sign in as `super` with password `Demo-school-2026`.
-2. Enter the authenticator code printed by `python manage.py seed` (or a backup code).
+1. Open http://admin.localhost:8741/ and sign in as `super` with the password printed by `python manage.py seed` (shown once).
+2. Enter the authenticator code printed by the same seed run (or a backup code).
 3. Open **API tokens** and create a token. Copy it immediately. It is not shown again, and only its hash is stored.
 4. A token lasts 90 days unless you revoke it. Creating one needs a session that has passed the authenticator step. The API itself cannot mint tokens.
 

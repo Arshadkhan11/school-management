@@ -6,17 +6,54 @@ The Django app package is `school`. That name is provisional until the product n
 
 Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers save a draft and submit; the first submit publishes and goes live. Edits are allowed until the school's cutoff (default 11:00 Asia/Kolkata). After that, a correction needs coordinator or admin approval (the requester cannot approve their own). Parents see only the live published version. Admins and coordinators can **Mark as cover** when a class teacher is absent. Students, parents, teachers, and sections are **archived** (not hard-deleted) from the office UI. Management has a read-only attendance board. The workflow sandbox and styleguide show only when `DEBUG` is on (or to platform staff); teachers and coordinators never see them.
 
+## Configuration
+
+Every secret and host-specific value comes from the environment (or a local `.env` file, which is gitignored). Nothing secret is committed.
+
+| Variable | Required in production | What it does |
+| --- | --- | --- |
+| `DJANGO_SECRET_KEY` | Yes | Django signing key for sessions and cookies. |
+| `DJANGO_DEBUG` | Yes (set `0`) | `1` for local development. Defaults to `0`. |
+| `ALLOWED_HOSTS` | Yes | Comma-separated hosts, e.g. `school.example.com,.example.com`. |
+| `BASE_DOMAIN` | Yes | Parent domain for school subdomains, e.g. `example.com`. |
+| `DATABASE_URL` | Yes | Database connection. `postgres://USER:PASSWORD@HOST:5432/DBNAME` or `sqlite:///…`. |
+| `DJANGO_SECURE_COOKIES` | No | Defaults to `1` when DEBUG is off, `0` when on. |
+| `CSRF_TRUSTED_ORIGINS` | Often | Comma-separated origins for CSRF, e.g. `https://school.example.com`. |
+| `SHOW_DEMO_LOGINS` | No | `1` only with DEBUG to show sample usernames on sign-in (never passwords). |
+| `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. |
+
+Copy `.env.example` to `.env` and generate a secret key:
+
+```bash
+cp .env.example .env
+python3 scripts/generate_secret_key.py
+```
+
+That writes a random `DJANGO_SECRET_KEY` into `.env` without printing it. The app refuses to start when DEBUG is off and `DJANGO_SECRET_KEY` (or another required value) is missing or still a placeholder.
+
+### Secret scanning
+
+```bash
+./scripts/check-secrets.sh
+```
+
+That fails if known-bad strings reappear in the working tree. For full history and broader patterns, use [gitleaks](https://github.com/gitleaks/gitleaks) in CI (`gitleaks detect --source . --verbose`). Ask before adding it as a required CI dependency.
+
 ## Run it locally
 
 ```bash
 python3 -m venv .venv
 .venv/bin/pip install -r requirements.txt
+cp .env.example .env
+python3 scripts/generate_secret_key.py
 .venv/bin/python manage.py migrate
 .venv/bin/python manage.py seed
 .venv/bin/python manage.py runserver 0.0.0.0:8741
 ```
 
-`BASE_DOMAIN` defaults to `localhost`. The host decides the school. The port is ignored, so `8000` works the same way if you prefer it. Do not open the bare host (`http://127.0.0.1:8741` or `http://localhost:8741`): there is no school there, and the app returns 404.
+`seed` prints each sample username and a one-time random password to the terminal. Copy them then; they are not stored in plain text and are not shown on the sign-in page. `seed` refuses to run when `DJANGO_DEBUG` is off unless you pass `--allow-production` and set `ALLOW_DEMO_SEED=1`.
+
+`BASE_DOMAIN` defaults to `localhost` in DEBUG. The host decides the school. The port is ignored, so `8000` works the same way if you prefer it. Do not open the bare host (`http://127.0.0.1:8741` or `http://localhost:8741`): there is no school there, and the app returns 404.
 
 | Host | What it is |
 | --- | --- |
@@ -26,15 +63,13 @@ python3 -m venv .venv
 
 `*.localhost` resolves to this machine in current browsers. No hosts-file edit is required.
 
-`seed` loads both schools and the platform logins. Run it again and it leaves them alone. `seed --reset` deletes every school, person, and login in this database, then loads the sample again. The command prints the current authenticator secrets and backup codes. Those values are not stored in this repository.
+`seed` loads both schools and the platform logins. Run it again and it leaves them alone. `seed --reset` deletes every school, person, and login in this database, then loads the sample again. The command prints the current authenticator secrets and backup codes to the terminal only. Those values are not stored in this repository.
 
 `publish_due_items` publishes approved marks and report cards whose release time has passed, one school at a time, and skips a school that is not in the full state. It is not on a schedule.
 
 ## Sample logins
 
-Password for every sample login: `Demo-school-2026`
-
-Sign in with the username, not the email. The same username can exist in two schools. The host decides which person it is.
+Sign in with the username, not the email. The same username can exist in two schools. The host decides which person it is. Passwords are generated by `seed` and printed once.
 
 | School | Role | Username | Person |
 | --- | --- | --- | --- |
@@ -53,7 +88,7 @@ Other Lakeview teachers and parents use the same usernames as Sunrise (`T184220`
 
 Platform sign-in asks for an authenticator code. `seed` prints a current code, the secret, three backup codes, and the authenticator link. A superuser can record a payment. Support can manage schools and users, and can record a payment only when `can_record_payment` is turned on.
 
-School admins open Users on their own host to reset, deactivate, or reactivate a teacher, parent, coordinator, or management login. They cannot change another admin. New school logins are created by the tech team.
+School admins open Users on their own host to reset, deactivate, or reactivate a teacher, parent, coordinator, or management login. They cannot change another admin. New teacher and parent logins can also be created by a school admin (username and temporary password shown once).
 
 ## Platform API
 
@@ -79,3 +114,5 @@ That script downloads the Tailwind standalone CLI for your machine into `bin/` (
 ```bash
 .venv/bin/python manage.py test
 ```
+
+Tests use `karobapaar.test_settings` with a throwaway secret key.

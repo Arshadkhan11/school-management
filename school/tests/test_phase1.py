@@ -7,12 +7,12 @@ from django.test import TestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from school.demo import DEMO_PASSWORD
 from school.models import ParentLink, School, Section, Student, Teacher, User
 from school.seed import reset_demo, seed_demo
 from school.tenancy import tenant_context
 
-PASSWORD = "Demo-school-2026"
+# Throwaway password for tests only. Never used as a shared demo credential.
+PASSWORD = "Test-password-only-99"
 
 
 def open_school(name="Sample School", slug="sample"):
@@ -101,14 +101,14 @@ class AccessTests(OfficeCase):
         self.assertContains(response, "Enter your username.")
         self.assertContains(response, "Enter your password.")
 
-    def test_sign_in_page_lists_sample_logins(self):
+    def test_sign_in_page_hides_demo_credentials_by_default(self):
         self.client.logout()
         response = self.client.get(reverse("login"))
-        self.assertContains(response, "A184220")
-        self.assertContains(response, "T184220")
-        self.assertContains(response, "P184220")
-        self.assertContains(response, "sunrise.localhost")
-        self.assertContains(response, DEMO_PASSWORD)
+        self.assertNotContains(response, "A184220")
+        self.assertNotContains(response, "T184220")
+        self.assertNotContains(response, "Sample school logins")
+        self.assertNotContains(response, PASSWORD)
+        self.assertNotIn("".join(("Demo-", "school-", "2026")), response.content.decode())
 
     def test_logout_is_post_only(self):
         self.assertEqual(self.client.get(reverse("logout")).status_code, 405)

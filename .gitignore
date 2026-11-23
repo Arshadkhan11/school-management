@@ -5,3 +5,7 @@ db.sqlite3
 bin/
 staticfiles/
 .DS_Store
+.env
+.env.local
+*.pem
+.gitleaks.toml.bak

@@ -16,17 +16,19 @@
       {% endfor %}
       {% include "components/button.html" with label="Sign in" only %}
     </form>
-    <div class="demo-box">
-      <p class="demo-title">Sample school logins</p>
-      <p>Password for each one: <strong>{{ demo_password }}</strong></p>
-      <dl>
-        {% for role, host, username in demo_logins %}
-          <div>
-            <dt>{{ role }}</dt>
-            <dd>{{ username }} at {{ host }}</dd>
-          </div>
-        {% endfor %}
-      </dl>
-    </div>
+    {% if show_demo_logins %}
+      <div class="demo-box">
+        <p class="demo-title">Sample school logins (DEBUG)</p>
+        <p>Passwords were printed once when you ran <code>manage.py seed</code>. They are not shown here.</p>
+        <dl>
+          {% for role, host, username in demo_logins %}
+            <div>
+              <dt>{{ role }}</dt>
+              <dd>{{ username }} at {{ host }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </div>
+    {% endif %}
   </div>
 {% endblock %}

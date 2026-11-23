@@ -1,14 +1,21 @@
-"""Two sample schools and the tech-team logins. Passwords are hashed, never printed from the database."""
+"""Two sample schools and the tech-team logins.
+
+Passwords are generated at run time, hashed, and printed once to the terminal.
+Nothing secret is written to files or stored in plain text.
+"""
 
 from datetime import timedelta
 
+from django.conf import settings
+from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
 from django.utils import timezone
 from django_otp.oath import TOTP
 from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
-from .demo import DEMO_PASSWORD, SECOND_PARENT_EMAIL
+from .accounts import apply_temporary_password
+from .demo import SECOND_PARENT_EMAIL
 from .models import ParentLink, School, SchoolSettings, Section, Student, Teacher, User
 from .tenancy import tenant_context
 
@@ -61,6 +68,21 @@ def demo_exists():
     return School.objects.filter(slug="sunrise").exists()
 
 
+def assert_seed_allowed(*, allow_production=False):
+    """Refuse outside DEBUG unless both the CLI flag and ALLOW_DEMO_SEED=1 are set."""
+    import os
+
+    if settings.DEBUG or getattr(settings, "RUNNING_TESTS", False):
+        return
+    env_ok = os.environ.get("ALLOW_DEMO_SEED", "") == "1"
+    if allow_production and env_ok:
+        return
+    raise ImproperlyConfigured(
+        "seed_demo refuses to run when DEBUG is off. "
+        "For an emergency on a non-DEBUG host, pass --allow-production and set ALLOW_DEMO_SEED=1."
+    )
+
+
 def _sql_delete(names):
     tables = set(connection.introspection.table_names())
     with connection.cursor() as cursor:
@@ -85,7 +107,7 @@ def reset_demo():
         School.objects.all().delete()
 
 
-def _user(school, username, email, full_name, role):
+def _user(school, username, email, full_name, role, credentials):
     user = User(
         school=school,
         username=username,
@@ -94,19 +116,43 @@ def _user(school, username, email, full_name, role):
         role=role,
         must_change_password=False,
     )
-    user.set_password(DEMO_PASSWORD)
+    password = apply_temporary_password(user)
+    user.must_change_password = False
     user.save()
+    host = f"{school.slug}.localhost" if school is not None else "admin.localhost"
+    credentials.append(
+        {
+            "label": f"{full_name} ({role})",
+            "host": host,
+            "username": username,
+            "password": password,
+        }
+    )
     return user
 
 
-def _load_people(school, email_domain, admission_prefix, admin, coordinator, parent, parent_two):
-    _user(school, admin[0], admin[1], admin[2], User.Role.ADMIN)
-    _user(school, coordinator[0], coordinator[1], coordinator[2], User.Role.COORDINATOR)
-    _user(school, "M441908", f"management@{email_domain}", "Office Management", User.Role.MANAGEMENT)
+def _load_people(school, email_domain, admission_prefix, admin, coordinator, parent, parent_two, credentials):
+    _user(school, admin[0], admin[1], admin[2], User.Role.ADMIN, credentials)
+    _user(school, coordinator[0], coordinator[1], coordinator[2], User.Role.COORDINATOR, credentials)
+    _user(
+        school,
+        "M441908",
+        f"management@{email_domain}",
+        "Office Management",
+        User.Role.MANAGEMENT,
+        credentials,
+    )
     sections = {}
     for full_name, email, code, phone, grade, name, username in TEACHERS:
         local, _, _domain = email.partition("@")
-        user = _user(school, username, f"{local}@{email_domain}", full_name, User.Role.TEACHER)
+        user = _user(
+            school,
+            username,
+            f"{local}@{email_domain}",
+            full_name,
+            User.Role.TEACHER,
+            credentials,
+        )
         teacher = Teacher.objects.create(user=user, school=school, employee_code=code, phone=phone)
         section = Section.objects.create(school=school, grade=grade, name=name, class_teacher=teacher)
         sections[(grade, name)] = section
@@ -122,9 +168,9 @@ def _load_people(school, email_domain, admission_prefix, admin, coordinator, par
             guardian_phone=phone,
         )
         students[full_name] = student
-    meera = _user(school, parent[0], parent[1], parent[2], User.Role.PARENT)
+    meera = _user(school, parent[0], parent[1], parent[2], User.Role.PARENT, credentials)
     ParentLink.objects.create(school=school, parent=meera, student=students["Aisha Rahman"])
-    rahul = _user(school, parent_two[0], parent_two[1], parent_two[2], User.Role.PARENT)
+    rahul = _user(school, parent_two[0], parent_two[1], parent_two[2], User.Role.PARENT, credentials)
     ParentLink.objects.create(school=school, parent=rahul, student=students["Kabir Malhotra"])
     ParentLink.objects.create(school=school, parent=rahul, student=students["Anika Singh"])
 
@@ -139,7 +185,7 @@ def _school(name, slug, paid_until, status):
     )
 
 
-def _platform_user(username, full_name, role):
+def _platform_user(username, full_name, role, credentials):
     user = User(
         username=username,
         full_name=full_name,
@@ -148,8 +194,17 @@ def _platform_user(username, full_name, role):
         must_change_password=False,
         can_record_payment=False,
     )
-    user.set_password(DEMO_PASSWORD)
+    password = apply_temporary_password(user)
+    user.must_change_password = False
     user.save()
+    credentials.append(
+        {
+            "label": f"{full_name} ({role})",
+            "host": "admin.localhost",
+            "username": username,
+            "password": password,
+        }
+    )
     device = TOTPDevice.objects.create(user=user, name="Authenticator", confirmed=True)
     static = StaticDevice.objects.create(user=user, name="Backup codes", confirmed=True)
     codes = []
@@ -161,8 +216,10 @@ def _platform_user(username, full_name, role):
     return user, device, totp.token(), codes
 
 
-def seed_demo():
+def seed_demo(*, allow_production=False):
+    assert_seed_allowed(allow_production=allow_production)
     today = timezone.localdate()
+    credentials = []
     lines = []
     with transaction.atomic():
         sunrise = _school("Sunrise Public School", "sunrise", today + timedelta(days=365), School.Status.ACTIVE)
@@ -176,6 +233,7 @@ def seed_demo():
                 ("C552001", "neha.kapoor@sampleschool.edu.in", "Neha Kapoor"),
                 ("P184220", "meera.kulkarni@sampleschool.edu.in", "Meera Kulkarni"),
                 ("P902114", SECOND_PARENT_EMAIL, "Rahul Gupta"),
+                credentials,
             )
         lakeview = _school("Lakeview Academy", "lakeview", today - timedelta(days=1), School.Status.ACTIVE)
         with tenant_context(lakeview):
@@ -188,21 +246,24 @@ def seed_demo():
                 ("C773640", "neha.kapoor@lakeview.test", "Neha Kapoor"),
                 ("P184220", "meera.kulkarni@lakeview.test", "Meera Kulkarni"),
                 ("P902114", "rahul.gupta@lakeview.test", "Rahul Gupta"),
+                credentials,
             )
-        superuser, super_device, super_code, super_codes = _platform_user(
-            "super", "Arun Mehta", User.Role.PLATFORM_SUPERUSER
+        _superuser, super_device, super_code, super_codes = _platform_user(
+            "super", "Arun Mehta", User.Role.PLATFORM_SUPERUSER, credentials
         )
-        support, support_device, support_code, support_codes = _platform_user(
-            "support", "Leela Nair", User.Role.PLATFORM_SUPPORT
+        _support, support_device, support_code, support_codes = _platform_user(
+            "support", "Leela Nair", User.Role.PLATFORM_SUPPORT, credentials
+        )
+    lines.append("Sample logins (shown once — copy them now):")
+    for row in credentials:
+        lines.append(
+            f"  {row['label']}: http://{row['host']}:8741/  username {row['username']}  password {row['password']}"
         )
     lines.extend(
         [
-            "Password for every sample login: " + DEMO_PASSWORD,
-            "Sunrise (full access): http://sunrise.localhost:8741/  admin A184220  coordinator C552001  teacher T184220  parent P184220",
-            "Lakeview (read only, inside the grace period): http://lakeview.localhost:8741/  admin A184220",
             "Platform panel: http://admin.localhost:8741/platform/schools/",
-            f"Platform superuser: super  2FA secret {super_device.key}  code now {super_code}  backup {', '.join(super_codes)}",
-            f"Platform support: support  2FA secret {support_device.key}  code now {support_code}  backup {', '.join(support_codes)}",
+            f"Platform superuser 2FA: secret {super_device.key}  code now {super_code}  backup {', '.join(super_codes)}",
+            f"Platform support 2FA: secret {support_device.key}  code now {support_code}  backup {', '.join(support_codes)}",
             f"Authenticator link for super: {super_device.config_url}",
             f"Authenticator link for support: {support_device.config_url}",
         ]

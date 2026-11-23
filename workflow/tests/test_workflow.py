@@ -408,7 +408,7 @@ class AuditTests(WorkflowCase):
             is_staff=True,
             must_change_password=False,
         )
-        platform.set_password("Demo-school-2026")
+        platform.set_password("Test-password-only-99")
         platform.save()
         modeladmin = AuditEventAdmin(AuditEvent, AdminSite())
         request = RequestFactory().get("/admin/workflow/auditevent/")
@@ -556,10 +556,13 @@ class SandboxTests(WorkflowCase):
         coordinator = User.objects.get(school=sunrise, email="neha.kapoor@sampleschool.edu.in")
         self.assertEqual(coordinator.role, User.Role.COORDINATOR)
         self.assertEqual(coordinator.full_name, "Neha Kapoor")
+        self.assertEqual(coordinator.username, "C552001")
+        # Sign-in page must not show demo usernames or passwords.
         self.client.logout()
         self.client.defaults["HTTP_HOST"] = "sunrise.localhost"
         page = self.client.get(reverse("login"))
-        self.assertContains(page, "C552001")
+        self.assertNotContains(page, "C552001")
+        self.assertNotContains(page, "Sample school logins")
 
 
 class EdgeCaseTests(WorkflowCase):

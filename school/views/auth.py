@@ -1,9 +1,10 @@
+from django.conf import settings
 from django.contrib.auth import logout
 from django.contrib.auth.views import LoginView
 from django.shortcuts import redirect, render
 from django.views.decorators.http import require_POST
 
-from ..demo import DEMO_LOGINS, DEMO_PASSWORD
+from ..demo import DEMO_LOGINS
 from ..forms import SignInForm
 
 
@@ -14,8 +15,10 @@ class SignInView(LoginView):
 
     def get_context_data(self, **kwargs):
         context = super().get_context_data(**kwargs)
-        context["demo_logins"] = DEMO_LOGINS
-        context["demo_password"] = DEMO_PASSWORD
+        # Never show passwords. Usernames only when explicitly enabled for local DEBUG.
+        show = bool(getattr(settings, "SHOW_DEMO_LOGINS", False))
+        context["show_demo_logins"] = show
+        context["demo_logins"] = DEMO_LOGINS if show else ()
         return context
 
     def form_invalid(self, form):
