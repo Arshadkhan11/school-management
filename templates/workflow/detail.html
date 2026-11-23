@@ -71,7 +71,7 @@
         <form method="post" class="form-card">
           {% csrf_token %}
           <input type="hidden" name="action" value="submit">
-          <p class="stat-subtitle">Send this {% if item.kind == "attendance" %}register live{% else %}item for review{% endif %}.</p>
+          <p class="stat-subtitle">Send this {% if live_on_submit %}register live{% else %}item for review{% endif %}.</p>
           {% if primary == "submit" %}
             {% include "components/button.html" with label="Submit" only %}
           {% else %}
@@ -84,7 +84,7 @@
         <form method="post" class="form-card">
           {% csrf_token %}
           <input type="hidden" name="action" value="approve">
-          <p class="stat-subtitle">{% if item.kind == "timetable" %}Approving a timetable publishes it.{% else %}Approval does not publish marks or a report card.{% endif %}</p>
+          <p class="stat-subtitle">{% if approve_publishes %}Approving this publishes it.{% else %}Approval does not publish it.{% endif %}</p>
           {% if primary == "approve" %}
             {% include "components/button.html" with label="Approve" only %}
           {% else %}

@@ -11,12 +11,23 @@ immediately or at publish_at. Nothing here runs on a schedule.
 
 from datetime import time
 
+from django.db import models
 from django.utils import timezone
 
-ATTENDANCE = "attendance"
-TIMETABLE = "timetable"
-MARKS = "marks"
-REPORT_CARD = "report_card"
+
+class Kind(models.TextChoices):
+    """Every kind the workflow knows. Add one here, and put it in exactly one behaviour set below."""
+
+    ATTENDANCE = "attendance", "Attendance"
+    TIMETABLE = "timetable", "Timetable"
+    MARKS = "marks", "Marks"
+    REPORT_CARD = "report_card", "Report card"
+
+
+ATTENDANCE = Kind.ATTENDANCE
+TIMETABLE = Kind.TIMETABLE
+MARKS = Kind.MARKS
+REPORT_CARD = Kind.REPORT_CARD
 
 DRAFT = "draft"
 SUBMITTED = "submitted"

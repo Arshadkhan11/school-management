@@ -34,6 +34,16 @@ def can_use_workflow(user):
     )
 
 
+def workflow_required(view):
+    """School admin, coordinator, and teacher. Parents and anyone else are refused."""
+    return role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)(view)
+
+
+def can_create_sandbox_item(user):
+    """Only a school admin creates test items. Other roles use the ones that exist."""
+    return can_use_workflow(user) and user.role == User.Role.ADMIN
+
+
 def can_create_work_item(user, owner):
     if not can_use_workflow(user) or not _same_school(user, getattr(owner, "school_id", None)):
         return False

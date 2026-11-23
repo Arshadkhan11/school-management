@@ -8,9 +8,9 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 
-from school.access import role_required
-from school.models import User
+from school.access import can_create_sandbox_item, workflow_required
 
+from . import rules
 from .forms import CorrectionForm, CreateWorkItemForm, EditWorkItemForm, PublishForm, ReturnForm
 from .models import WorkItem
 from .services import (
@@ -24,8 +24,6 @@ from .services import (
     return_to_author,
     submit,
 )
-
-WORKFLOW_ROLES = (User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)
 
 
 def _chip_html(item):
@@ -52,9 +50,9 @@ def _rows(items):
     return rows
 
 
-@role_required(*WORKFLOW_ROLES)
+@workflow_required
 def sandbox(request):
-    creating = request.user.role == User.Role.ADMIN
+    creating = can_create_sandbox_item(request.user)
     form = None
     if request.method == "POST":
         if not creating:
@@ -95,7 +93,7 @@ def sandbox(request):
     )
 
 
-@role_required(*WORKFLOW_ROLES)
+@workflow_required
 def item_detail(request, pk):
     item = get_object_or_404(
         WorkItem.objects.select_related(
@@ -149,6 +147,8 @@ def item_detail(request, pk):
             "publish_form": publish_form,
             "correction_form": correction_form,
             "sandbox_url": reverse("workflow_sandbox"),
+            "live_on_submit": item.kind in rules.LIVE_ON_SUBMIT,
+            "approve_publishes": item.kind in rules.APPROVE_ALSO_PUBLISHES,
         },
     )
 
