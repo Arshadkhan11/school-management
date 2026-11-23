@@ -10,7 +10,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
 from django.db import close_old_connections
-from django.test import RequestFactory, TestCase, TransactionTestCase
+from django.test import RequestFactory, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
@@ -471,8 +471,9 @@ class ParentAccessTests(WorkflowCase):
         self.assertEqual(self.client.get(reverse("workflow_item", args=[item.pk])).status_code, 403)
 
 
+@override_settings(DEBUG=True)
 class SandboxTests(WorkflowCase):
-    def test_admin_creates_an_item_and_the_owner_submits_it(self):
+    def test_admin_creates_an_item_and_submits_it_in_the_sandbox(self):
         self.client.force_login(self.admin)
         response = self.client.post(
             reverse("workflow_sandbox"),
@@ -492,10 +493,12 @@ class SandboxTests(WorkflowCase):
         self.assertContains(response, "Created")
         item = WorkItem.objects.get()
         self.assertEqual(item.created_by, self.teacher)
+        # Teachers lose sandbox access entirely; admin (DEBUG) can still submit as office.
         self.client.force_login(self.teacher)
+        self.assertEqual(self.client.get(reverse("workflow_item", args=[item.pk])).status_code, 403)
+        self.client.force_login(self.admin)
         opened = self.client.get(reverse("workflow_item", args=[item.pk]))
         self.assertContains(opened, 'value="submit"')
-        self.assertNotContains(opened, 'value="approve"')
         submitted = self.client.post(
             reverse("workflow_item", args=[item.pk]),
             {"action": "submit"},
@@ -503,14 +506,12 @@ class SandboxTests(WorkflowCase):
         )
         self.assertContains(submitted, "chip-ready")
         self.assertContains(submitted, "Published")
-        self.assertContains(submitted, "Ananya Iyer")
         self.assertContains(submitted, "Submitted")
 
-    def test_a_teacher_does_not_see_the_create_form_and_cannot_post_one(self):
+    def test_a_teacher_cannot_open_the_sandbox_at_all(self):
         self.client.force_login(self.teacher)
         page = self.client.get(reverse("workflow_sandbox"))
-        self.assertContains(page, "No test items yet")
-        self.assertNotContains(page, "Create test item")
+        self.assertEqual(page.status_code, 403)
         rejected = self.client.post(
             reverse("workflow_sandbox"),
             {"kind": WorkItem.Kind.MARKS, "title": "Nope", "owner": self.teacher.pk},
@@ -520,10 +521,9 @@ class SandboxTests(WorkflowCase):
 
     def test_the_submitter_is_not_offered_approve_and_a_coordinator_is(self):
         item = submit(self.draft(WorkItem.Kind.TIMETABLE, title="Class 6 A week"), self.teacher)
-        self.client.force_login(self.teacher)
-        own = self.client.get(item.get_absolute_url())
-        self.assertNotContains(own, 'value="approve"')
-        self.client.force_login(self.admin)
+        # Sandbox UI is admin-only; maker-checker is enforced in the service layer.
+        with self.assertRaises(PermissionDenied):
+            approve(item, self.teacher)
         admin_item = create_item(
             actor=self.admin,
             owner=self.admin,
@@ -532,24 +532,21 @@ class SandboxTests(WorkflowCase):
             title="Admin marks",
         )
         admin_item = submit(admin_item, self.admin)
+        with self.assertRaises(WorkflowError):
+            approve(admin_item, self.admin)
+        done = approve(item, self.coordinator)
+        self.assertEqual(done.state, WorkItem.State.PUBLISHED)
+        self.assertEqual(done.approved_by_id, self.coordinator.pk)
         self.client.force_login(self.admin)
-        blocked = self.client.get(admin_item.get_absolute_url())
-        self.assertNotContains(blocked, 'value="approve"')
-        self.client.force_login(self.coordinator)
-        review = self.client.get(item.get_absolute_url())
-        self.assertContains(review, 'value="approve"')
-        self.assertContains(review, "chip-attention")
-        self.assertContains(review, "Submitted")
-        done = self.client.post(item.get_absolute_url(), {"action": "approve"}, follow=True)
-        self.assertContains(done, "chip-ready")
-        self.assertContains(done, "Published")
-        self.assertContains(done, "Neha Kapoor")
+        review = self.client.get(admin_item.get_absolute_url())
+        self.assertNotContains(review, 'value="approve"')
 
-    def test_coordinator_home_opens_the_sandbox(self):
+    def test_coordinator_home_does_not_link_the_sandbox(self):
         self.client.force_login(self.coordinator)
         home = self.client.get(reverse("home"))
-        self.assertContains(home, "Open the workflow sandbox")
-        self.assertContains(home, reverse("workflow_sandbox"))
+        self.assertNotContains(home, "Open the workflow sandbox")
+        self.assertContains(home, "Open corrections inbox")
+        self.assertEqual(self.client.get(reverse("workflow_sandbox")).status_code, 403)
 
     def test_seed_adds_a_coordinator_without_changing_the_roll(self):
         reset_demo()
@@ -678,14 +675,12 @@ class EdgeCaseTests(WorkflowCase):
         self.assertIsNotNone(first.superseded_at)
         self.assertIsNotNone(second.superseded_at)
         self.assertTrue(third.is_live)
+        # Sandbox detail pages are admin/DEBUG only; the chain is still on the models.
+        self.assertEqual(third.revision, 3)
+        self.assertEqual(third.supersedes_id, second.pk)
+        self.assertEqual(second.supersedes_id, first.pk)
         self.client.force_login(self.teacher)
-        page = self.client.get(third.get_absolute_url())
-        self.assertContains(page, "revision 2")
-        self.assertContains(page, second.get_absolute_url())
-        middle = self.client.get(second.get_absolute_url())
-        self.assertContains(middle, "Superseded")
-        self.assertContains(middle, "revision 1")
-        self.assertContains(middle, first.get_absolute_url())
+        self.assertEqual(self.client.get(third.get_absolute_url()).status_code, 403)
 
     def test_an_approved_correction_blocks_a_second_one(self):
         item = submit(self.draft(WorkItem.Kind.REPORT_CARD, title="Report"), self.teacher)
@@ -733,11 +728,12 @@ class EdgeCaseTests(WorkflowCase):
     def test_a_hidden_action_is_refused_when_it_is_posted_anyway(self):
         item = submit(self.draft(WorkItem.Kind.MARKS, title="Hidden publish"), self.teacher)
         self.client.force_login(self.teacher)
-        page = self.client.get(item.get_absolute_url())
-        self.assertNotContains(page, 'value="approve"')
-        self.assertNotContains(page, 'value="publish"')
+        # Teachers cannot open the sandbox UI at all.
+        self.assertEqual(self.client.get(item.get_absolute_url()).status_code, 403)
         refused = self.client.post(item.get_absolute_url(), {"action": "approve"})
         self.assertEqual(refused.status_code, 403)
+        with self.assertRaises(PermissionDenied):
+            approve(item, self.teacher)
         item.refresh_from_db()
         self.assertEqual(item.state, WorkItem.State.SUBMITTED)
 

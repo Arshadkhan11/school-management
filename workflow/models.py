@@ -3,7 +3,7 @@ from django.contrib.contenttypes.models import ContentType
 from django.db import models
 from django.urls import reverse
 
-from school.models import Section, User
+from school.models import Section, Teacher, User
 from school.tenancy import TenantManager, TenantModel, TenantNotSet, UnscopedManager, current_school
 
 from .rules import Kind
@@ -99,6 +99,15 @@ class WorkItem(TenantModel):
     day = models.DateField(null=True, blank=True)
     # Set when an admin or coordinator opens a register for a past day.
     late_entry = models.BooleanField(default=False)
+    # When office marks the register as cover for an absent class teacher.
+    cover_for = models.ForeignKey(
+        Teacher,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="cover_registers",
+    )
+    cover_reason = models.TextField(blank=True)
     state = models.CharField(max_length=20, choices=State.choices, default=State.DRAFT)
     revision = models.PositiveIntegerField(default=1)
     # Incremented on every action. SQLite ignores SELECT FOR UPDATE, so this
@@ -172,6 +181,7 @@ class WorkItem(TenantModel):
         _same(self.school_id, self.approved_by, "The person who approved it")
         _same(self.school_id, self.published_by, "The person who published it")
         _same(self.school_id, self.supersedes, "The item this corrects")
+        _same(self.school_id, self.cover_for, "The teacher being covered")
 
     def __str__(self):
         return self.title
@@ -182,6 +192,17 @@ class WorkItem(TenantModel):
     @property
     def is_live(self):
         return self.state == self.State.PUBLISHED and self.superseded_at is None
+
+    @property
+    def is_cover(self):
+        return self.cover_for_id is not None
+
+    @property
+    def cover_label(self):
+        if not self.is_cover or self.submitted_by_id is None:
+            return ""
+        teacher = self.cover_for.user.full_name if self.cover_for_id else "the class teacher"
+        return f"Marked by {self.submitted_by.full_name} as cover for {teacher}"
 
     @property
     def chip(self):

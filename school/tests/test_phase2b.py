@@ -233,7 +233,12 @@ class HostTests(PhaseCase):
         ]
         self.client.defaults["HTTP_HOST"] = "sunrise.localhost"
         for url in targets:
-            self.assertEqual(self.client.get(url).status_code, 404, url)
+            status = self.client.get(url).status_code
+            # Workflow sandbox is DEBUG/platform only; cross-school still never exposes the row.
+            if "workflow" in url:
+                self.assertIn(status, (403, 404), url)
+            else:
+                self.assertEqual(status, 404, url)
 
 
 class LoginTests(PhaseCase):

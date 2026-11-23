@@ -1,8 +1,16 @@
 from dataclasses import dataclass
 
+from django.conf import settings
 from django.urls import reverse
 
 from .models import User
+
+
+def _show_dev_tools(user):
+    """Sandbox and styleguide: DEBUG, or platform staff. Not for ordinary school roles."""
+    if getattr(user, "is_platform_user", False):
+        return True
+    return bool(getattr(settings, "DEBUG", False))
 
 
 @dataclass(frozen=True)
@@ -19,10 +27,34 @@ class NavItem:
 
 ACTIVE_GROUPS = {
     "home": {"home"},
-    "students": {"students", "student_create", "student_edit", "student_delete"},
-    "parents": {"parents", "parent_create", "parent_edit", "parent_delete"},
-    "teachers": {"teachers", "teacher_create", "teacher_edit", "teacher_delete"},
-    "sections": {"sections", "section_create", "section_edit", "section_delete"},
+    "students": {
+        "students",
+        "student_create",
+        "student_edit",
+        "student_archive",
+        "student_restore",
+    },
+    "parents": {
+        "parents",
+        "parent_create",
+        "parent_edit",
+        "parent_archive",
+        "parent_restore",
+    },
+    "teachers": {
+        "teachers",
+        "teacher_create",
+        "teacher_edit",
+        "teacher_archive",
+        "teacher_restore",
+    },
+    "sections": {
+        "sections",
+        "section_create",
+        "section_edit",
+        "section_archive",
+        "section_restore",
+    },
     "my_classes": {"my_classes", "my_class"},
     "attendance": {
         "attendance",
@@ -64,8 +96,11 @@ ADMIN = (
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
     NavItem("Reports", "reports", "chart-column"),
-    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
+)
+
+ADMIN_DEBUG = (
+    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Styleguide", "styleguide", "swatch-book"),
 )
 
@@ -75,7 +110,6 @@ TEACHER = (
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
-    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -83,7 +117,6 @@ COORDINATOR = (
     NavItem("Dashboard", "home", "layout-dashboard", "Home"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
-    NavItem("Workflow sandbox", "workflow_sandbox", "workflow", "Workflow"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -97,6 +130,7 @@ PARENT = (
 
 MANAGEMENT = (
     NavItem("Home", "home", "layout-dashboard", "Home"),
+    NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -121,7 +155,7 @@ BOTTOM = {
     User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "settings"),
     User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
-    User.Role.MANAGEMENT: ("home", "settings"),
+    User.Role.MANAGEMENT: ("home", "attendance", "settings"),
     User.Role.PLATFORM_SUPERUSER: ("platform_schools", "platform_tokens", "platform_audit"),
     User.Role.PLATFORM_SUPPORT: ("platform_schools", "platform_tokens", "platform_audit"),
 }
@@ -136,12 +170,10 @@ MORE = {
         "timetable",
         "substitutions",
         "reports",
-        "workflow_sandbox",
         "settings",
-        "styleguide",
     ),
-    User.Role.COORDINATOR: ("workflow_sandbox",),
-    User.Role.TEACHER: ("substitutions", "workflow_sandbox", "settings"),
+    User.Role.COORDINATOR: (),
+    User.Role.TEACHER: ("substitutions", "settings"),
     User.Role.PARENT: ("settings",),
     User.Role.MANAGEMENT: ("settings",),
     User.Role.PLATFORM_SUPERUSER: (),
@@ -150,7 +182,10 @@ MORE = {
 
 
 def navigation_for(user, request):
-    catalog = CATALOG.get(user.role, ())
+    catalog = list(CATALOG.get(user.role, ()))
+    # Sandbox / styleguide: platform always; school admin only while DEBUG is on.
+    if user.is_platform_user or (user.role == User.Role.ADMIN and _show_dev_tools(user)):
+        catalog.extend(ADMIN_DEBUG)
     current = ""
     if request.resolver_match is not None:
         current = request.resolver_match.url_name or ""
@@ -168,5 +203,8 @@ def navigation_for(user, request):
     items = [build(item) for item in catalog]
     by_name = {item["url_name"]: item for item in items}
     bottom = [by_name[name] for name in BOTTOM.get(user.role, ()) if name in by_name]
-    more = [by_name[name] for name in MORE.get(user.role, ()) if name in by_name]
+    more_names = list(MORE.get(user.role, ()))
+    if user.is_platform_user or (user.role == User.Role.ADMIN and _show_dev_tools(user)):
+        more_names.extend(["workflow_sandbox", "styleguide"])
+    more = [by_name[name] for name in more_names if name in by_name]
     return items, bottom, more

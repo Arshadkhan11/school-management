@@ -13,10 +13,12 @@ from workflow.forms import CorrectionForm, ReturnForm
 from workflow.models import WorkItem
 from workflow.services import WorkflowError, approve, return_to_author
 
-from ..access import role_required
+from ..access import eligible_approvers, role_required
 from ..attendance import (
+    active_students,
     can_mark,
     can_open_late_entry,
+    can_start_cover,
     can_view_section,
     child_history,
     child_mark,
@@ -47,6 +49,8 @@ def attendance_home(request):
         return _teacher_attendance(request)
     if role == User.Role.PARENT:
         return _parent_attendance(request)
+    if role == User.Role.MANAGEMENT:
+        return _office_attendance(request, read_only=True)
     return _office_attendance(request)
 
 
@@ -55,6 +59,7 @@ attendance_home = role_required(
     User.Role.COORDINATOR,
     User.Role.TEACHER,
     User.Role.PARENT,
+    User.Role.MANAGEMENT,
 )(attendance_home)
 
 
@@ -78,9 +83,9 @@ def attendance_section(request, pk, day=None):
     return _show_register(request, section, target_day)
 
 
-attendance_section = role_required(User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER)(
-    attendance_section
-)
+attendance_section = role_required(
+    User.Role.ADMIN, User.Role.COORDINATOR, User.Role.TEACHER, User.Role.MANAGEMENT
+)(attendance_section)
 
 
 def attendance_corrections(request):
@@ -141,6 +146,8 @@ def attendance_corrections(request):
             }
             for sid, status in new_marks.items()
         ]
+        approvers = list(eligible_approvers(item))
+        is_own = item.submitted_by_id == request.user.pk
         rows.append(
             {
                 "item": item,
@@ -149,6 +156,11 @@ def attendance_corrections(request):
                 "when": item.submitted_at,
                 "changes": mark_diff(old_payload, new_payload),
                 "url": reverse("attendance_register", args=[item.pk]),
+                "approvers": approvers,
+                "can_approve": (not is_own)
+                and any(person.pk == request.user.pk for person in approvers),
+                "is_own_request": is_own,
+                "no_eligible_approver": not approvers,
             }
         )
     return render(
@@ -209,7 +221,7 @@ attendance_register = role_required(User.Role.ADMIN, User.Role.COORDINATOR, User
 )
 
 
-def _office_attendance(request):
+def _office_attendance(request, read_only=False):
     day = school_today()
     sections = list(sections_for_day(request.user.school))
     live_map = {
@@ -220,7 +232,7 @@ def _office_attendance(request):
             state=WorkItem.State.PUBLISHED,
             superseded_at__isnull=True,
             section__in=sections,
-        ).select_related("submitted_by")
+        ).select_related("submitted_by", "cover_for__user")
     }
     open_map = {}
     for item in WorkItem.objects.filter(
@@ -228,7 +240,9 @@ def _office_attendance(request):
         day=day,
         superseded_at__isnull=True,
         section__in=sections,
-    ).exclude(state=WorkItem.State.PUBLISHED).select_related("submitted_by", "created_by"):
+    ).exclude(state=WorkItem.State.PUBLISHED).select_related(
+        "submitted_by", "created_by", "cover_for__user"
+    ):
         open_map[item.section_id] = item
     rows = []
     waiting = 0
@@ -243,6 +257,9 @@ def _office_attendance(request):
             waiting += 1
         if status.get("missing_after_cutoff"):
             missing_after += 1
+        cover_label = ""
+        if item is not None and item.is_cover and item.submitted_at:
+            cover_label = item.cover_label
         rows.append(
             {
                 "section": section,
@@ -253,6 +270,7 @@ def _office_attendance(request):
                 "submitted_after_cutoff": submitted_after_cutoff(item),
                 "submitted_by": item.submitted_by if item and item.submitted_at else None,
                 "submitted_at": item.submitted_at if item else None,
+                "cover_label": cover_label,
                 "url": reverse("attendance_section", args=[section.pk]),
             }
         )
@@ -265,7 +283,10 @@ def _office_attendance(request):
             "waiting": waiting,
             "missing_after": missing_after,
             "corrections_url": reverse("attendance_corrections"),
-            "pending_corrections": pending_corrections(request.user.school).count(),
+            "pending_corrections": (
+                0 if read_only else pending_corrections(request.user.school).count()
+            ),
+            "read_only": read_only,
         },
     )
 
@@ -333,19 +354,29 @@ def _parent_attendance(request):
 
 
 def _show_register(request, section, day, missing_ids=(), chosen=None, form_error=""):
+    read_only = request.user.role == User.Role.MANAGEMENT
     item = register_for_editor(section, day)
     live = live_version(section, day)
-    students = list(section.students.order_by("roll_number", "full_name"))
+    students = list(active_students(section))
     # Today: opening the page creates the draft for someone who may mark it.
     # Past days: only an explicit late-entry action creates a register.
-    if item is None and day == school_today() and can_mark(request.user, section, day) and students:
+    if (
+        not read_only
+        and item is None
+        and day == school_today()
+        and can_mark(request.user, section, day)
+        and students
+    ):
         try:
             item = ensure_register(request.user, section, day)
         except (WorkflowError, PermissionDenied) as exc:
             messages.error(request, str(exc) if isinstance(exc, WorkflowError) else "Not allowed.")
             return redirect("attendance")
     mode = editor_mode(request.user, item)
-    can_edit = bool(students) and mode["can_edit"]
+    if read_only:
+        mode = {**mode, "can_edit": False, "can_submit": False, "can_correct": False, "read_only": True}
+    can_edit = bool(students) and mode["can_edit"] and not read_only
+    cover_item = item or live
     return render(
         request,
         "school/attendance_sheet.html",
@@ -362,8 +393,11 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             "form_error": form_error,
             "is_today": day == school_today(),
             "late_entry": bool(item and item.late_entry),
-            "can_open_late": can_open_late_entry(request.user, section, day),
+            "can_open_late": (not read_only) and can_open_late_entry(request.user, section, day),
+            "can_mark_cover": (not read_only) and can_start_cover(request.user, section, day),
+            "cover_label": cover_item.cover_label if cover_item and cover_item.is_cover else "",
             "correction_form": CorrectionForm(),
+            "read_only": read_only,
             "detail_url": reverse("attendance_register", args=[item.pk]) if item else (
                 reverse("attendance_register", args=[live.pk]) if live else ""
             ),
@@ -378,6 +412,8 @@ def _section_redirect(section, day):
 
 
 def _handle_section_post(request, section, day):
+    if request.user.role == User.Role.MANAGEMENT:
+        raise PermissionDenied
     action = (request.POST.get("action") or "submit").strip()
     if action == "open_late":
         if not can_open_late_entry(request.user, section, day):
@@ -388,6 +424,30 @@ def _handle_section_post(request, section, day):
             messages.error(request, str(exc))
         else:
             messages.success(request, "Late-entry register opened.")
+        return _section_redirect(section, day)
+
+    if action == "mark_cover":
+        if not can_start_cover(request.user, section, day):
+            raise PermissionDenied
+        reason = (request.POST.get("cover_reason") or "").strip()
+        if not reason:
+            return _show_register(
+                request,
+                section,
+                day,
+                form_error="Say why you are marking this as cover.",
+            )
+        try:
+            ensure_register(request.user, section, day, cover_reason=reason)
+        except PermissionDenied:
+            raise
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+            return _section_redirect(section, day)
+        messages.success(
+            request,
+            f"Cover register opened for {section.class_teacher.user.full_name}.",
+        )
         return _section_redirect(section, day)
 
     if action == "correct":
@@ -424,7 +484,7 @@ def _handle_section_post(request, section, day):
     if action in ("draft", "submit", "save") and not mode["can_edit"]:
         raise PermissionDenied
 
-    students = list(section.students.order_by("roll_number", "full_name"))
+    students = list(active_students(section))
     if not students:
         return _show_register(request, section, day)
 

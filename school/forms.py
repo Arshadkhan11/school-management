@@ -146,7 +146,7 @@ class StudentForm(StyledModelForm):
     def __init__(self, *args, school, **kwargs):
         self.school = school
         super().__init__(*args, **kwargs)
-        self.fields["section"].queryset = Section.objects.filter(school=school)
+        self.fields["section"].queryset = Section.objects.filter(school=school, archived_at__isnull=True)
         self.fields["section"].empty_label = "Choose a section"
         self.fields["section"].label_from_instance = lambda section: section.label
         self.fields["full_name"].error_messages["required"] = "Enter the student's full name."
@@ -230,7 +230,9 @@ class SectionForm(StyledModelForm):
         self.school = school
         super().__init__(*args, **kwargs)
         self.fields["class_teacher"].queryset = (
-            Teacher.objects.filter(school=school).select_related("user").order_by("user__full_name")
+            Teacher.objects.filter(school=school, archived_at__isnull=True)
+            .select_related("user")
+            .order_by("user__full_name")
         )
         self.fields["class_teacher"].required = False
         self.fields["class_teacher"].empty_label = "No class teacher yet"
@@ -323,10 +325,11 @@ class TeacherForm(StyledForm):
     def __init__(self, *args, school, instance=None, **kwargs):
         self.school = school
         self.instance = instance
+        self.temporary_password = None
         super().__init__(*args, **kwargs)
-        self.fields["sections"].queryset = Section.objects.filter(school=school).select_related(
-            "class_teacher__user"
-        )
+        self.fields["sections"].queryset = Section.objects.filter(
+            school=school, archived_at__isnull=True
+        ).select_related("class_teacher__user")
         self.fields["sections"].label_from_instance = self._section_label
         self.fields["full_name"].widget.attrs["autocomplete"] = "name"
         self.fields["email"].widget.attrs.update({"autocomplete": "off", "inputmode": "email"})
@@ -336,10 +339,9 @@ class TeacherForm(StyledForm):
         self.fields["employee_code"].error_messages["required"] = "Enter the employee code."
         self.fields["email"].error_messages["required"] = "Enter an email address."
         if self.instance is None:
-            self.fields["password"].required = True
-            self.fields["password_confirm"].required = True
-            self.fields["password"].error_messages["required"] = "Enter a password."
-            self.fields["password_confirm"].error_messages["required"] = "Enter the password again."
+            # Username and temporary password are generated on save and shown once.
+            self.fields.pop("password")
+            self.fields.pop("password_confirm")
         else:
             self.fields["full_name"].initial = self.instance.user.full_name
             self.fields["email"].initial = self.instance.user.email
@@ -387,18 +389,11 @@ class TeacherForm(StyledForm):
 
     def clean(self):
         cleaned = super().clean()
+        if self.instance is None:
+            return cleaned
         password = cleaned.get("password") or ""
         confirm = cleaned.get("password_confirm") or ""
-        creating = self.instance is None
-        if creating:
-            if password and confirm and password != confirm:
-                self.add_error("password_confirm", "Those passwords do not match.")
-            elif password and not confirm:
-                self.add_error("password_confirm", "Enter the password again.")
-            if password and password == confirm:
-                for message in _password_errors(None, password):
-                    self.add_error("password", message)
-        elif password or confirm:
+        if password or confirm:
             if not password:
                 self.add_error("password", "Enter a password.")
             elif password != confirm:
@@ -409,16 +404,19 @@ class TeacherForm(StyledForm):
         return cleaned
 
     def save(self):
+        from .accounts import apply_temporary_password, generate_username
+
         data = self.cleaned_data
         password = data.get("password") or ""
         if self.instance is None:
             user = User(
                 school=self.school,
+                username=generate_username(self.school, User.Role.TEACHER),
                 email=data["email"],
                 full_name=data["full_name"],
                 role=User.Role.TEACHER,
             )
-            user.set_password(password)
+            self.temporary_password = apply_temporary_password(user)
             user.save()
             teacher = Teacher.objects.create(
                 user=user,
@@ -476,8 +474,11 @@ class ParentForm(StyledForm):
     def __init__(self, *args, school, instance=None, **kwargs):
         self.school = school
         self.instance = instance
+        self.temporary_password = None
         super().__init__(*args, **kwargs)
-        self.fields["students"].queryset = Student.objects.filter(school=school).select_related("section")
+        self.fields["students"].queryset = Student.objects.filter(
+            school=school, archived_at__isnull=True
+        ).select_related("section")
         self.fields["students"].label_from_instance = (
             lambda student: f"{student.full_name} · {student.section.label}"
         )
@@ -486,10 +487,8 @@ class ParentForm(StyledForm):
         self.fields["full_name"].widget.attrs["autocomplete"] = "name"
         self.fields["email"].widget.attrs.update({"autocomplete": "off", "inputmode": "email"})
         if self.instance is None:
-            self.fields["password"].required = True
-            self.fields["password_confirm"].required = True
-            self.fields["password"].error_messages["required"] = "Enter a password."
-            self.fields["password_confirm"].error_messages["required"] = "Enter the password again."
+            self.fields.pop("password")
+            self.fields.pop("password_confirm")
         else:
             self.fields["full_name"].initial = self.instance.full_name
             self.fields["email"].initial = self.instance.email
@@ -515,25 +514,17 @@ class ParentForm(StyledForm):
 
     def clean(self):
         cleaned = super().clean()
-        password = cleaned.get("password") or ""
-        confirm = cleaned.get("password_confirm") or ""
-        creating = self.instance is None
-        if creating:
-            if password and confirm and password != confirm:
-                self.add_error("password_confirm", "Those passwords do not match.")
-            elif password and not confirm:
-                self.add_error("password_confirm", "Enter the password again.")
-            if password and password == confirm:
-                for message in _password_errors(None, password):
-                    self.add_error("password", message)
-        elif password or confirm:
-            if not password:
-                self.add_error("password", "Enter a password.")
-            elif password != confirm:
-                self.add_error("password_confirm", "Those passwords do not match.")
-            else:
-                for message in _password_errors(self.instance, password):
-                    self.add_error("password", message)
+        if self.instance is not None:
+            password = cleaned.get("password") or ""
+            confirm = cleaned.get("password_confirm") or ""
+            if password or confirm:
+                if not password:
+                    self.add_error("password", "Enter a password.")
+                elif password != confirm:
+                    self.add_error("password_confirm", "Those passwords do not match.")
+                else:
+                    for message in _password_errors(self.instance, password):
+                        self.add_error("password", message)
         students = cleaned.get("students")
         if students is not None:
             for student in students:
@@ -543,6 +534,7 @@ class ParentForm(StyledForm):
         return cleaned
 
     def save(self):
+        from .accounts import apply_temporary_password, generate_username
         from .models import ParentLink
 
         data = self.cleaned_data
@@ -550,11 +542,12 @@ class ParentForm(StyledForm):
         if self.instance is None:
             user = User(
                 school=self.school,
+                username=generate_username(self.school, User.Role.PARENT),
                 email=data["email"],
                 full_name=data["full_name"],
                 role=User.Role.PARENT,
             )
-            user.set_password(password)
+            self.temporary_password = apply_temporary_password(user)
             user.save()
         else:
             user = self.instance

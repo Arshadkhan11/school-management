@@ -4,9 +4,12 @@
 {% block content %}
   {% include "components/page_header.html" with title="Attendance" lede="Today's register for every section." only %}
   <p class="today">{{ day|date:"l, j F Y" }}</p>
-  {% if pending_corrections %}
+  {% if pending_corrections and not read_only %}
     {% include "components/banner.html" with tone="attention" heading="Corrections waiting" text="A coordinator needs to approve or return a correction." only %}
     <p><a class="text-link" href="{{ corrections_url }}">Open corrections inbox ({{ pending_corrections }})</a></p>
+  {% endif %}
+  {% if read_only %}
+    {% include "components/banner.html" with tone="info" heading="Read only" text="Management can view today's attendance status. Editing and user management stay with the office." only %}
   {% endif %}
   {% if waiting == 0 and rows %}
     {% include "components/banner.html" with tone="success" heading="Done" text="Every class with students has a live register today." only %}
@@ -42,7 +45,9 @@
                 {% endif %}
               </td>
               <td data-label="Submitted">
-                {% if row.submitted_by %}
+                {% if row.cover_label %}
+                  {{ row.cover_label }}
+                {% elif row.submitted_by %}
                   {{ row.submitted_by.full_name }} · {{ row.submitted_at|date:"g:i a" }}
                 {% else %}
                   —
@@ -51,7 +56,13 @@
               <td data-label="Present">{{ row.counts.present }}</td>
               <td data-label="Absent">{{ row.counts.absent }}</td>
               <td data-label="Late">{{ row.counts.late }}</td>
-              <td class="table-action" data-label="Action"><a href="{{ row.url }}">Open</a></td>
+              <td class="table-action" data-label="Action">
+                {% if read_only %}
+                  <a href="{{ row.url }}">View</a>
+                {% else %}
+                  <a href="{{ row.url }}">Open</a>
+                {% endif %}
+              </td>
             </tr>
           {% endfor %}
         </tbody>

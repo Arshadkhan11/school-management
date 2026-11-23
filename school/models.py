@@ -162,6 +162,12 @@ class User(AbstractUser):
     )
     must_change_password = models.BooleanField(default=False)
     can_record_payment = models.BooleanField(default=False)
+    # Set when a school person (or parent login) is archived. History is kept.
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
 
     USERNAME_FIELD = "login_id"
     REQUIRED_FIELDS = []
@@ -289,6 +295,11 @@ class Teacher(TenantModel):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="teacher_profile")
     employee_code = models.CharField(max_length=32)
     phone = models.CharField(max_length=20, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
 
     class Meta:
         constraints = [
@@ -317,6 +328,11 @@ class Section(TenantModel):
         on_delete=models.SET_NULL,
         related_name="class_sections",
     )
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
 
     class Meta:
         constraints = [
@@ -352,6 +368,11 @@ class Student(TenantModel):
     roll_number = models.CharField(max_length=16)
     guardian_name = models.CharField(max_length=120, blank=True)
     guardian_phone = models.CharField(max_length=20, blank=True)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def is_archived(self):
+        return self.archived_at is not None
 
     class Meta:
         constraints = [

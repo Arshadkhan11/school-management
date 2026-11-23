@@ -1,6 +1,7 @@
 """Sandbox screens. They call the workflow service and never set state themselves."""
 
 from django.contrib import messages
+from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.template.loader import render_to_string
@@ -8,7 +9,7 @@ from django.urls import reverse
 from django.utils import timezone
 from django.utils.safestring import mark_safe
 
-from school.access import can_create_sandbox_item, workflow_required
+from school.access import can_create_sandbox_item, can_open_workflow_sandbox
 
 from . import rules
 from .forms import CorrectionForm, CreateWorkItemForm, EditWorkItemForm, PublishForm, ReturnForm
@@ -24,6 +25,18 @@ from .services import (
     return_to_author,
     submit,
 )
+
+
+def sandbox_required(view):
+    """Admin (DEBUG) or platform only. Teachers and coordinators cannot open the sandbox."""
+
+    @login_required
+    def wrapper(request, *args, **kwargs):
+        if not can_open_workflow_sandbox(request.user):
+            raise PermissionDenied
+        return view(request, *args, **kwargs)
+
+    return wrapper
 
 
 def _chip_html(item):
@@ -50,7 +63,7 @@ def _rows(items):
     return rows
 
 
-@workflow_required
+@sandbox_required
 def sandbox(request):
     creating = can_create_sandbox_item(request.user)
     form = None
@@ -93,7 +106,7 @@ def sandbox(request):
     )
 
 
-@workflow_required
+@sandbox_required
 def item_detail(request, pk):
     item = get_object_or_404(
         WorkItem.objects.select_related(

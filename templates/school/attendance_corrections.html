@@ -40,21 +40,28 @@
           {% else %}
             <p class="empty-text">No status changes from the live version.</p>
           {% endif %}
-          <div class="mark-actions">
-            <form method="post">
-              {% csrf_token %}
-              <input type="hidden" name="item" value="{{ row.item.pk }}">
-              <input type="hidden" name="action" value="approve">
-              {% include "components/button.html" with label="Approve" only %}
-            </form>
-            <form method="post" class="form-stack" novalidate>
-              {% csrf_token %}
-              <input type="hidden" name="item" value="{{ row.item.pk }}">
-              <input type="hidden" name="action" value="return">
-              {% include "components/form_field.html" with field=return_form.note only %}
-              {% include "components/button.html" with label="Return" variant="secondary" only %}
-            </form>
-          </div>
+          {% if row.no_eligible_approver %}
+            {% include "components/banner.html" with tone="error" heading="No eligible approver" text="The requester cannot approve their own correction, and no other admin or coordinator is available." only %}
+          {% elif row.is_own_request %}
+            {% include "components/banner.html" with tone="attention" heading="Waiting for another approver" text="You requested this correction, so you cannot approve it. Another admin or coordinator must review it." only %}
+          {% endif %}
+          {% if row.can_approve %}
+            <div class="mark-actions">
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="item" value="{{ row.item.pk }}">
+                <input type="hidden" name="action" value="approve">
+                {% include "components/button.html" with label="Approve" only %}
+              </form>
+              <form method="post" class="form-stack" novalidate>
+                {% csrf_token %}
+                <input type="hidden" name="item" value="{{ row.item.pk }}">
+                <input type="hidden" name="action" value="return">
+                {% include "components/form_field.html" with field=return_form.note only %}
+                {% include "components/button.html" with label="Return" variant="secondary" only %}
+              </form>
+            </div>
+          {% endif %}
           <p><a class="text-link" href="{{ row.url }}">Open full register</a></p>
         </article>
       {% endfor %}

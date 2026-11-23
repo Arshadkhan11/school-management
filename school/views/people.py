@@ -3,12 +3,18 @@ from django.core.paginator import Paginator
 from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
+from django.utils import timezone
 from django.utils.html import format_html
 from django.views.decorators.http import require_http_methods
 
 from ..access import role_required
+from ..attendance import section_has_open_register
 from ..forms import ParentForm, SectionForm, StudentForm, TeacherForm
 from ..models import Section, Student, Teacher, User
+
+
+def _archive_now():
+    return timezone.now()
 
 
 def _paginate(request, queryset, list_url):
@@ -63,7 +69,7 @@ def student_list(request):
     section_raw = request.GET.get("section", "").strip()
     if section_raw.isdigit():
         section = Section.objects.filter(school=school, pk=int(section_raw)).first()
-    students = Student.objects.filter(school=school).select_related("section")
+    students = Student.objects.filter(school=school, archived_at__isnull=True).select_related("section")
     if query:
         students = students.filter(Q(full_name__icontains=query) | Q(admission_number__icontains=query))
     if section:
@@ -105,7 +111,7 @@ def student_list(request):
 
 def _student_form(request, student=None):
     school = request.user.school
-    if not Section.objects.filter(school=school).exists() and student is None:
+    if not Section.objects.filter(school=school, archived_at__isnull=True).exists() and student is None:
         return render(
             request,
             "school/need_record.html",
@@ -131,10 +137,26 @@ def _student_form(request, student=None):
         initial = {}
         if student is None:
             section_raw = request.GET.get("section", "")
-            if section_raw.isdigit() and Section.objects.filter(school=school, pk=section_raw).exists():
+            if (
+                section_raw.isdigit()
+                and Section.objects.filter(
+                    school=school, pk=section_raw, archived_at__isnull=True
+                ).exists()
+            ):
                 initial["section"] = section_raw
         form = StudentForm(school=school, instance=student, initial=initial)
     editing = student is not None
+    archive_url = ""
+    archive_label = ""
+    restore_url = ""
+    restore_label = ""
+    if editing:
+        if student.archived_at:
+            restore_url = reverse("student_restore", args=[student.pk])
+            restore_label = "Restore this student"
+        else:
+            archive_url = reverse("student_archive", args=[student.pk])
+            archive_label = "Archive this student"
     return render(
         request,
         "school/form.html",
@@ -143,8 +165,10 @@ def _student_form(request, student=None):
             "lede": "Change the details, then save." if editing else "They will show on the roll straight away.",
             "form": form,
             "submit_label": "Save student",
-            "delete_url": reverse("student_delete", args=[student.pk]) if editing else "",
-            "delete_label": "Remove this student" if editing else "",
+            "delete_url": archive_url,
+            "delete_label": archive_label,
+            "restore_url": restore_url,
+            "restore_label": restore_label,
         },
     )
 
@@ -162,22 +186,44 @@ def student_edit(request, pk):
 
 @role_required(User.Role.ADMIN)
 @require_http_methods(["GET", "POST"])
-def student_delete(request, pk):
-    student = get_object_or_404(Student, pk=pk, school=request.user.school)
+def student_archive(request, pk):
+    student = get_object_or_404(Student, pk=pk, school=request.user.school, archived_at__isnull=True)
     if request.method == "POST":
-        name = student.full_name
-        student.delete()
-        messages.success(request, f"{name} was removed from the roll.")
+        student.archived_at = _archive_now()
+        student.save(update_fields=["archived_at"])
+        messages.success(request, f"{student.full_name} was archived. History is kept.")
         return redirect("students")
     return render(
         request,
         "school/confirm_delete.html",
         {
-            "title": f"Remove {student.full_name}?",
-            "text": "They will come off the roll. The section stays.",
-            "action_label": "Remove student",
+            "title": f"Archive {student.full_name}?",
+            "text": "They leave the active roll and new registers. Past attendance stays.",
+            "action_label": "Archive student",
             "cancel_url": reverse("student_edit", args=[student.pk]),
-            "cancel_label": "Keep student",
+            "cancel_label": "Keep on the roll",
+        },
+    )
+
+
+@role_required(User.Role.ADMIN)
+@require_http_methods(["GET", "POST"])
+def student_restore(request, pk):
+    student = get_object_or_404(Student, pk=pk, school=request.user.school, archived_at__isnull=False)
+    if request.method == "POST":
+        student.archived_at = None
+        student.save(update_fields=["archived_at"])
+        messages.success(request, f"{student.full_name} was restored to the roll.")
+        return redirect("students")
+    return render(
+        request,
+        "school/confirm_delete.html",
+        {
+            "title": f"Restore {student.full_name}?",
+            "text": "They will appear on the active roll and new registers again.",
+            "action_label": "Restore student",
+            "cancel_url": reverse("student_edit", args=[student.pk]),
+            "cancel_label": "Leave archived",
         },
     )
 
@@ -209,7 +255,7 @@ def _teacher_rows(teachers):
 def teacher_list(request):
     query = request.GET.get("q", "").strip()
     teachers = (
-        Teacher.objects.filter(school=request.user.school)
+        Teacher.objects.filter(school=request.user.school, archived_at__isnull=True)
         .select_related("user")
         .prefetch_related("class_sections")
     )
@@ -223,8 +269,8 @@ def teacher_list(request):
     context = {
         "title": "Teachers",
         "lede": "Staff who can sign in, and the sections they lead.",
-        "action_label": "",
-        "action_url": "",
+        "action_label": "Add teacher",
+        "action_url": reverse("teacher_create"),
         "list_url": reverse("teachers"),
         "query": query,
         "headers": ["Name", "Employee code", "Email", "Phone", "Class teacher for"],
@@ -235,7 +281,7 @@ def teacher_list(request):
         "caption": "Teachers",
         "search_label": "Search by name, code, or email",
         "empty_title": "No teachers on the staff list yet",
-        "empty_text": "The tech team creates teacher logins.",
+        "empty_text": "Use Add teacher to create a login. A temporary password is shown once.",
         "search_empty_title": "No teachers match that search",
         "search_empty_text": "Try another name, code, or email.",
     }
@@ -247,7 +293,7 @@ def _teacher_message(teacher, created, took_sections):
     if created and took_sections:
         return f"{name} was added and set as class teacher for the sections you ticked."
     if created:
-        return f"{name} was added. They can sign in with the email and password you set."
+        return f"{name} was added."
     if took_sections:
         return f"{name} was saved and set as class teacher for the sections you ticked."
     return f"{name} was saved."
@@ -255,14 +301,7 @@ def _teacher_message(teacher, created, took_sections):
 
 @role_required(User.Role.ADMIN)
 def teacher_create(request):
-    return render(
-        request,
-        "school/later.html",
-        {
-            "title": "Add teacher",
-            "text": "The tech team creates teacher logins. Ask them when you need a new one.",
-        },
-    )
+    return _teacher_form(request)
 
 
 @role_required(User.Role.ADMIN)
@@ -277,14 +316,38 @@ def _teacher_form(request, teacher=None):
         form = TeacherForm(request.POST, school=school, instance=teacher)
         if form.is_valid():
             saved = form.save()
+            if teacher is None:
+                return render(
+                    request,
+                    "platform/revealed.html",
+                    {
+                        "title": "Teacher login created",
+                        "lede": f"Give this to {saved.user.full_name} once. It will not be shown again.",
+                        "username": saved.user.username,
+                        "password": form.temporary_password,
+                        "next_url": None,
+                        "next_name": "teachers",
+                    },
+                )
             messages.success(
                 request,
-                _teacher_message(saved, teacher is None, bool(form.cleaned_data["sections"])),
+                _teacher_message(saved, False, bool(form.cleaned_data["sections"])),
             )
             return redirect("teachers")
     else:
         form = TeacherForm(school=school, instance=teacher)
     editing = teacher is not None
+    archive_url = ""
+    archive_label = ""
+    restore_url = ""
+    restore_label = ""
+    if editing:
+        if teacher.archived_at:
+            restore_url = reverse("teacher_restore", args=[teacher.pk])
+            restore_label = "Restore this teacher"
+        else:
+            archive_url = reverse("teacher_archive", args=[teacher.pk])
+            archive_label = "Archive this teacher"
     return render(
         request,
         "school/form.html",
@@ -293,55 +356,94 @@ def _teacher_form(request, teacher=None):
             "lede": (
                 "Change the details, then save."
                 if editing
-                else "This creates a login the teacher can use."
+                else "A username and temporary password are generated for you."
             ),
             "form": form,
             "submit_label": "Save teacher",
-            "delete_url": reverse("teacher_delete", args=[teacher.pk]) if editing else "",
-            "delete_label": "Remove this teacher" if editing else "",
+            "delete_url": archive_url,
+            "delete_label": archive_label,
+            "restore_url": restore_url,
+            "restore_label": restore_label,
         },
     )
 
 
 @role_required(User.Role.ADMIN)
 @require_http_methods(["GET", "POST"])
-def teacher_delete(request, pk):
+def teacher_archive(request, pk):
     teacher = get_object_or_404(
-        Teacher.objects.select_related("user"), pk=pk, school=request.user.school
+        Teacher.objects.select_related("user"),
+        pk=pk,
+        school=request.user.school,
+        archived_at__isnull=True,
     )
-    sections = list(teacher.class_sections.all())
+    sections = list(teacher.class_sections.filter(archived_at__isnull=True))
     if request.method == "POST":
         if sections:
             messages.error(
                 request,
                 f"{teacher.user.full_name} is still a class teacher. Choose someone else first.",
             )
-            return redirect("teacher_delete", pk=teacher.pk)
-        name = teacher.user.full_name
+            return redirect("teacher_archive", pk=teacher.pk)
+        now = _archive_now()
+        teacher.archived_at = now
+        teacher.save(update_fields=["archived_at"])
         user = teacher.user
-        teacher.delete()
-        user.delete()
-        messages.success(request, f"{name} was removed. Their login no longer works.")
+        user.archived_at = now
+        user.is_active = False
+        user.save(update_fields=["archived_at", "is_active"])
+        messages.success(request, f"{teacher.user.full_name} was archived. History is kept.")
         return redirect("teachers")
     return render(
         request,
         "school/confirm_delete.html",
         {
-            "title": f"Remove {teacher.user.full_name}?",
-            "text": "They will no longer be able to sign in.",
-            "action_label": "Remove teacher",
+            "title": f"Archive {teacher.user.full_name}?",
+            "text": "They leave the active staff list and cannot sign in. History is kept.",
+            "action_label": "Archive teacher",
             "cancel_url": reverse("teacher_edit", args=[teacher.pk]),
             "cancel_label": "Keep teacher",
             "blocked": bool(sections),
             "blocked_text": (
                 f"{teacher.user.full_name} is the class teacher for "
                 + ", ".join(section.label for section in sections)
-                + ". Choose someone else on each section before removing this login."
+                + ". Choose someone else on each section before archiving this login."
             ),
             "blocked_links": [
                 {"url": reverse("section_edit", args=[section.pk]), "label": f"Open {section.label}"}
                 for section in sections
             ],
+        },
+    )
+
+
+@role_required(User.Role.ADMIN)
+@require_http_methods(["GET", "POST"])
+def teacher_restore(request, pk):
+    teacher = get_object_or_404(
+        Teacher.objects.select_related("user"),
+        pk=pk,
+        school=request.user.school,
+        archived_at__isnull=False,
+    )
+    if request.method == "POST":
+        teacher.archived_at = None
+        teacher.save(update_fields=["archived_at"])
+        user = teacher.user
+        user.archived_at = None
+        user.is_active = True
+        user.save(update_fields=["archived_at", "is_active"])
+        messages.success(request, f"{teacher.user.full_name} was restored.")
+        return redirect("teachers")
+    return render(
+        request,
+        "school/confirm_delete.html",
+        {
+            "title": f"Restore {teacher.user.full_name}?",
+            "text": "They will appear on the staff list and can sign in again.",
+            "action_label": "Restore teacher",
+            "cancel_url": reverse("teacher_edit", args=[teacher.pk]),
+            "cancel_label": "Leave archived",
         },
     )
 
@@ -373,7 +475,9 @@ def _parent_rows(parents):
 def parent_list(request):
     query = request.GET.get("q", "").strip()
     parents = (
-        User.objects.filter(school=request.user.school, role=User.Role.PARENT)
+        User.objects.filter(
+            school=request.user.school, role=User.Role.PARENT, archived_at__isnull=True
+        )
         .prefetch_related("child_links__student")
         .order_by("full_name")
     )
@@ -387,8 +491,8 @@ def parent_list(request):
     context = {
         "title": "Parents",
         "lede": "Logins that can open a child's page.",
-        "action_label": "",
-        "action_url": "",
+        "action_label": "Add parent",
+        "action_url": reverse("parent_create"),
         "list_url": reverse("parents"),
         "query": query,
         "headers": ["Name", "Email", "Children"],
@@ -399,7 +503,7 @@ def parent_list(request):
         "caption": "Parents",
         "search_label": "Search by parent or child",
         "empty_title": "No parent logins yet",
-        "empty_text": "The tech team creates parent logins.",
+        "empty_text": "Use Add parent to create a login. A temporary password is shown once.",
         "search_empty_title": "No parents match that search",
         "search_empty_text": "Try another name or email.",
     }
@@ -408,7 +512,7 @@ def parent_list(request):
 
 def _parent_form(request, parent=None):
     school = request.user.school
-    if parent is None and not Student.objects.filter(school=school).exists():
+    if parent is None and not Student.objects.filter(school=school, archived_at__isnull=True).exists():
         return render(
             request,
             "school/need_record.html",
@@ -426,16 +530,34 @@ def _parent_form(request, parent=None):
         if form.is_valid():
             saved = form.save()
             if parent is None:
-                messages.success(
+                return render(
                     request,
-                    f"{saved.full_name} can now sign in and see the children you ticked.",
+                    "platform/revealed.html",
+                    {
+                        "title": "Parent login created",
+                        "lede": f"Give this to {saved.full_name} once. It will not be shown again.",
+                        "username": saved.username,
+                        "password": form.temporary_password,
+                        "next_url": None,
+                        "next_name": "parents",
+                    },
                 )
-            else:
-                messages.success(request, f"{saved.full_name} was saved.")
+            messages.success(request, f"{saved.full_name} was saved.")
             return redirect("parents")
     else:
         form = ParentForm(school=school, instance=parent)
     editing = parent is not None
+    archive_url = ""
+    archive_label = ""
+    restore_url = ""
+    restore_label = ""
+    if editing:
+        if parent.archived_at:
+            restore_url = reverse("parent_restore", args=[parent.pk])
+            restore_label = "Restore this parent login"
+        else:
+            archive_url = reverse("parent_archive", args=[parent.pk])
+            archive_label = "Archive this parent login"
     return render(
         request,
         "school/form.html",
@@ -444,26 +566,21 @@ def _parent_form(request, parent=None):
             "lede": (
                 "Change who can sign in, and which children they see."
                 if editing
-                else "This creates a login for a parent or guardian."
+                else "A username and temporary password are generated for you."
             ),
             "form": form,
             "submit_label": "Save parent",
-            "delete_url": reverse("parent_delete", args=[parent.pk]) if editing else "",
-            "delete_label": "Remove this parent login" if editing else "",
+            "delete_url": archive_url,
+            "delete_label": archive_label,
+            "restore_url": restore_url,
+            "restore_label": restore_label,
         },
     )
 
 
 @role_required(User.Role.ADMIN)
 def parent_create(request):
-    return render(
-        request,
-        "school/later.html",
-        {
-            "title": "Add parent",
-            "text": "The tech team creates parent logins. Ask them when a family needs one.",
-        },
-    )
+    return _parent_form(request)
 
 
 @role_required(User.Role.ADMIN)
@@ -474,22 +591,50 @@ def parent_edit(request, pk):
 
 @role_required(User.Role.ADMIN)
 @require_http_methods(["GET", "POST"])
-def parent_delete(request, pk):
-    parent = get_object_or_404(User, pk=pk, school=request.user.school, role=User.Role.PARENT)
+def parent_archive(request, pk):
+    parent = get_object_or_404(
+        User, pk=pk, school=request.user.school, role=User.Role.PARENT, archived_at__isnull=True
+    )
     if request.method == "POST":
-        name = parent.full_name
-        parent.delete()
-        messages.success(request, f"{name}'s login was removed. The children stay on the roll.")
+        parent.archived_at = _archive_now()
+        parent.is_active = False
+        parent.save(update_fields=["archived_at", "is_active"])
+        messages.success(request, f"{parent.full_name}'s login was archived. The children stay on the roll.")
         return redirect("parents")
     return render(
         request,
         "school/confirm_delete.html",
         {
-            "title": f"Remove {parent.full_name}'s login?",
-            "text": "They will no longer be able to sign in. The children stay on the roll.",
-            "action_label": "Remove parent login",
+            "title": f"Archive {parent.full_name}'s login?",
+            "text": "They leave the active list and cannot sign in. History is kept.",
+            "action_label": "Archive parent login",
             "cancel_url": reverse("parent_edit", args=[parent.pk]),
             "cancel_label": "Keep parent login",
+        },
+    )
+
+
+@role_required(User.Role.ADMIN)
+@require_http_methods(["GET", "POST"])
+def parent_restore(request, pk):
+    parent = get_object_or_404(
+        User, pk=pk, school=request.user.school, role=User.Role.PARENT, archived_at__isnull=False
+    )
+    if request.method == "POST":
+        parent.archived_at = None
+        parent.is_active = True
+        parent.save(update_fields=["archived_at", "is_active"])
+        messages.success(request, f"{parent.full_name}'s login was restored.")
+        return redirect("parents")
+    return render(
+        request,
+        "school/confirm_delete.html",
+        {
+            "title": f"Restore {parent.full_name}'s login?",
+            "text": "They will appear on the parent list and can sign in again.",
+            "action_label": "Restore parent login",
+            "cancel_url": reverse("parent_edit", args=[parent.pk]),
+            "cancel_label": "Leave archived",
         },
     )
 
@@ -519,9 +664,9 @@ def _section_rows(sections):
 def section_list(request):
     query = request.GET.get("q", "").strip()
     sections = (
-        Section.objects.filter(school=request.user.school)
+        Section.objects.filter(school=request.user.school, archived_at__isnull=True)
         .select_related("class_teacher__user")
-        .annotate(student_count=Count("students"))
+        .annotate(student_count=Count("students", filter=Q(students__archived_at__isnull=True)))
     )
     if query:
         sections = sections.filter(
@@ -566,6 +711,17 @@ def _section_form(request, section=None):
     else:
         form = SectionForm(school=school, instance=section)
     editing = section is not None
+    archive_url = ""
+    archive_label = ""
+    restore_url = ""
+    restore_label = ""
+    if editing:
+        if section.archived_at:
+            restore_url = reverse("section_restore", args=[section.pk])
+            restore_label = "Restore this section"
+        else:
+            archive_url = reverse("section_archive", args=[section.pk])
+            archive_label = "Archive this section"
     return render(
         request,
         "school/form.html",
@@ -574,8 +730,10 @@ def _section_form(request, section=None):
             "lede": "Change the class, then save." if editing else "For example, Class 6 A.",
             "form": form,
             "submit_label": "Save section",
-            "delete_url": reverse("section_delete", args=[section.pk]) if editing else "",
-            "delete_label": "Remove this section" if editing else "",
+            "delete_url": archive_url,
+            "delete_label": archive_label,
+            "restore_url": restore_url,
+            "restore_label": restore_label,
             "extra_url": f"{reverse('students')}?section={section.pk}" if editing else "",
             "extra_label": "View students in this section" if editing else "",
         },
@@ -595,43 +753,63 @@ def section_edit(request, pk):
 
 @role_required(User.Role.ADMIN)
 @require_http_methods(["GET", "POST"])
-def section_delete(request, pk):
-    section = get_object_or_404(Section, pk=pk, school=request.user.school)
-    student_count = section.students.count()
+def section_archive(request, pk):
+    section = get_object_or_404(Section, pk=pk, school=request.user.school, archived_at__isnull=True)
+    open_register = section_has_open_register(section)
     if request.method == "POST":
-        if student_count:
+        if open_register:
             messages.error(
                 request,
-                f"{section.label} still has {student_count} student"
-                f"{'s' if student_count != 1 else ''}. Move them before removing this section.",
+                f"{section.label} still has an open register. Finish or cancel it before archiving.",
             )
-            return redirect("section_delete", pk=section.pk)
-        label = section.label
-        section.delete()
-        messages.success(request, f"{label} was removed.")
+            return redirect("section_archive", pk=section.pk)
+        section.archived_at = _archive_now()
+        section.save(update_fields=["archived_at"])
+        messages.success(request, f"{section.label} was archived. History is kept.")
         return redirect("sections")
     return render(
         request,
         "school/confirm_delete.html",
         {
-            "title": f"Remove {section.label}?",
-            "text": "Only an empty section can be removed.",
-            "action_label": "Remove section",
+            "title": f"Archive {section.label}?",
+            "text": "The section leaves active lists. Past registers stay.",
+            "action_label": "Archive section",
             "cancel_url": reverse("section_edit", args=[section.pk]),
             "cancel_label": "Keep section",
-            "blocked": student_count > 0,
+            "blocked": open_register,
             "blocked_text": (
-                f"{section.label} still has {student_count} student"
-                f"{'s' if student_count != 1 else ''}. Move them to another section first."
+                f"{section.label} still has an open register. Finish or cancel it before archiving."
             ),
             "blocked_links": [
                 {
-                    "url": f"{reverse('students')}?section={section.pk}",
-                    "label": "View students",
+                    "url": reverse("attendance_section", args=[section.pk]),
+                    "label": "Open attendance",
                 }
             ]
-            if student_count
+            if open_register
             else [],
+        },
+    )
+
+
+@role_required(User.Role.ADMIN)
+@require_http_methods(["GET", "POST"])
+def section_restore(request, pk):
+    section = get_object_or_404(Section, pk=pk, school=request.user.school, archived_at__isnull=False)
+    if request.method == "POST":
+        section.archived_at = None
+        section.save(update_fields=["archived_at"])
+        messages.success(request, f"{section.label} was restored.")
+        return redirect("sections")
+    return render(
+        request,
+        "school/confirm_delete.html",
+        {
+            "title": f"Restore {section.label}?",
+            "text": "The section will appear on active lists again.",
+            "action_label": "Restore section",
+            "cancel_url": reverse("section_edit", args=[section.pk]),
+            "cancel_label": "Leave archived",
         },
     )
 
@@ -639,8 +817,8 @@ def section_delete(request, pk):
 @role_required(User.Role.TEACHER)
 def my_classes(request):
     sections = (
-        Section.objects.filter(class_teacher__user=request.user)
-        .annotate(student_count=Count("students"))
+        Section.objects.filter(class_teacher__user=request.user, archived_at__isnull=True)
+        .annotate(student_count=Count("students", filter=Q(students__archived_at__isnull=True)))
         .order_by("grade_sort", "name")
     )
     return render(request, "school/my_classes.html", {"sections": sections})
@@ -652,8 +830,9 @@ def my_class(request, pk):
         Section.objects.select_related("class_teacher__user"),
         pk=pk,
         class_teacher__user=request.user,
+        archived_at__isnull=True,
     )
-    students = section.students.order_by("roll_number", "full_name")
+    students = section.students.filter(archived_at__isnull=True).order_by("roll_number", "full_name")
     rows = [
         {
             "pairs": [

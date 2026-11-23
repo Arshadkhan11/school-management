@@ -558,3 +558,6 @@ class School0005MigrationTests(TransactionTestCase):
             cursor.execute("DELETE FROM school_section")
             cursor.execute("DELETE FROM school_user")
             cursor.execute("DELETE FROM school_school")
+        # Restore the full schema for later TransactionTestCase tests.
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())

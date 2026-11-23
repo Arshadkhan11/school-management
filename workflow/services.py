@@ -36,6 +36,8 @@ def create_item(
     due_at=None,
     day=None,
     late_entry=False,
+    cover_for=None,
+    cover_reason="",
 ):
     _require_full(school)
     if not access.can_create_work_item(actor, owner):
@@ -49,6 +51,14 @@ def create_item(
         raise WorkflowError("Choose a section from this school.")
     if kind == rules.ATTENDANCE and section is None:
         raise WorkflowError("An attendance register needs a section.")
+    cover_reason = " ".join((cover_reason or "").split())
+    if cover_for is not None:
+        if kind != rules.ATTENDANCE:
+            raise WorkflowError("Only an attendance register can be marked as cover.")
+        if cover_for.school_id != school.id:
+            raise WorkflowError("Choose a teacher from this school.")
+        if not cover_reason:
+            raise WorkflowError("Say why you are marking this as cover.")
     revision = 1
     if kind == rules.ATTENDANCE and day is not None and section is not None:
         latest = (
@@ -72,12 +82,19 @@ def create_item(
             section=section,
             day=day,
             late_entry=bool(late_entry),
+            cover_for=cover_for,
+            cover_reason=cover_reason,
             state=WorkItem.State.DRAFT,
             revision=revision,
             created_by=owner,
             due_at=due_at,
         )
-        note = "Late entry." if late_entry else ""
+        if cover_for is not None:
+            note = f"Cover for {cover_for.user.full_name}. {cover_reason}"
+        elif late_entry:
+            note = "Late entry."
+        else:
+            note = ""
         _record(item, actor, AuditEvent.Action.CREATE, "", None, _values(item), note)
         return item
 
@@ -109,7 +126,13 @@ def submit(item, actor):
             item.published_by = actor
             item.published_at = now
             item.edit_until = rules.attendance_edit_deadline(now, item.school)
-            note = "Attendance goes live when it is submitted."
+            if item.cover_for_id:
+                teacher = item.cover_for.user.full_name
+                note = f"Marked by {actor.full_name} as cover for {teacher}"
+                if item.cover_reason:
+                    note = f"{note}. {item.cover_reason}"
+            else:
+                note = "Attendance goes live when it is submitted."
         else:
             # Timetable/marks/report card, or an attendance correction.
             item.state = WorkItem.State.SUBMITTED
@@ -450,7 +473,11 @@ def edit_attendance_marks(item, actor, statuses):
                 raise WorkflowError("Choose Present, Absent, Late, or On leave for every student.")
             cleaned[int(student_id)] = status
         students = list(
-            Student.objects.filter(school=item.school, section_id=item.section_id).order_by("pk")
+            Student.objects.filter(
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            ).order_by("pk")
         )
         if not students:
             raise WorkflowError("This section has no students yet.")
@@ -520,7 +547,11 @@ def _attendance_submit_mark_payloads(item):
     from school.models import AttendanceMark, Student
 
     students = list(
-        Student.objects.filter(school=item.school, section_id=item.section_id).order_by("pk")
+        Student.objects.filter(
+            school=item.school,
+            section_id=item.section_id,
+            archived_at__isnull=True,
+        ).order_by("pk")
     )
     submitted = {
         mark.student_id: mark.status for mark in AttendanceMark.objects.filter(work_item=item)

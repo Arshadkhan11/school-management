@@ -8,7 +8,7 @@ that item. Parents and the office read the live version only through
 from datetime import timedelta
 
 from django.core.exceptions import PermissionDenied
-from django.db.models import Count, Prefetch
+from django.db.models import Count, Prefetch, Q
 from django.utils import timezone
 
 from workflow import rules
@@ -79,17 +79,24 @@ def register_for_editor(section, day):
     return live_version(section, day)
 
 
+def active_students(section):
+    """Students who still appear on new registers (not archived)."""
+    return section.students.filter(archived_at__isnull=True).order_by("roll_number", "full_name")
+
+
 def sections_for_day(school):
     return (
-        Section.objects.filter(school=school)
+        Section.objects.filter(school=school, archived_at__isnull=True)
         .select_related("class_teacher__user")
-        .annotate(student_count=Count("students"))
+        .annotate(student_count=Count("students", filter=Q(students__archived_at__isnull=True)))
         .order_by("grade_sort", "name")
     )
 
 
 def waiting_count(school, day, teacher=None):
-    sections = Section.objects.filter(school=school).filter(students__isnull=False)
+    sections = Section.objects.filter(school=school, archived_at__isnull=True).filter(
+        students__archived_at__isnull=True
+    )
     if teacher is not None:
         sections = sections.filter(class_teacher=teacher)
     live_ids = WorkItem.objects.filter(
@@ -105,7 +112,9 @@ def waiting_count(school, day, teacher=None):
 def can_view_section(user, section):
     if not user.is_authenticated or user.school_id != section.school_id:
         return False
-    if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
+    if getattr(section, "archived_at", None) is not None:
+        return user.role in (User.Role.ADMIN, User.Role.COORDINATOR, User.Role.MANAGEMENT)
+    if user.role in (User.Role.ADMIN, User.Role.COORDINATOR, User.Role.MANAGEMENT):
         return True
     if user.role == User.Role.TEACHER:
         return section.class_teacher_id is not None and section.class_teacher.user_id == user.id
@@ -115,7 +124,11 @@ def can_view_section(user, section):
 def can_mark(user, section, day=None):
     """Who may take or change marks on this section's register for `day`."""
     day = day or school_today()
+    if getattr(section, "archived_at", None) is not None:
+        return False
     if not can_view_section(user, section):
+        return False
+    if user.role == User.Role.MANAGEMENT:
         return False
     if user.role == User.Role.TEACHER:
         return section.class_teacher_id is not None and section.class_teacher.user_id == user.id
@@ -130,24 +143,67 @@ def can_mark(user, section, day=None):
 def can_open_late_entry(user, section, day):
     if day >= school_today():
         return False
+    if getattr(section, "archived_at", None) is not None:
+        return False
     if live_version(section, day) is not None or open_item_for(section, day) is not None:
         return False
     return user.role in (User.Role.ADMIN, User.Role.COORDINATOR) and user.school_id == section.school_id
 
 
-def ensure_register(actor, section, day):
-    """Open today's draft (or a late-entry draft) with every student Present."""
+def can_start_cover(user, section, day):
+    """Office may open a cover register when the class teacher is absent and none exists yet."""
+    from school import access
+
+    if not access.can_mark_as_cover(user, section, day):
+        return False
+    if live_version(section, day) is not None or open_item_for(section, day) is not None:
+        return False
+    return True
+
+
+def section_has_open_register(section):
+    """Any draft, returned, or in-review attendance item still open for this section."""
+    return (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            section=section,
+            superseded_at__isnull=True,
+        )
+        .exclude(state=WorkItem.State.PUBLISHED)
+        .exists()
+    )
+
+
+def ensure_register(actor, section, day, *, cover_reason=""):
+    """Open today's draft (or a late-entry / cover draft) with every active student Present."""
     if day > school_today():
         raise WorkflowError("You cannot take attendance for a future day.")
+    if getattr(section, "archived_at", None) is not None:
+        raise WorkflowError("This section is archived.")
     existing = register_for_editor(section, day)
     if existing is not None:
         return existing
     late_entry = day < school_today()
-    if late_entry:
+    covering = bool(cover_reason)
+    if covering:
+        from school import access
+
+        if not access.can_mark_as_cover(actor, section, day):
+            raise PermissionDenied
+        reason = " ".join(cover_reason.split())
+        if not reason:
+            raise WorkflowError("Say why you are marking this as cover.")
+        cover_for = section.class_teacher
+    elif late_entry:
         if not can_open_late_entry(actor, section, day):
             raise WorkflowError("Only the office can open a register for a past day.")
+        cover_for = None
+        reason = ""
     elif not can_mark(actor, section, day):
         raise PermissionDenied
+    else:
+        cover_for = None
+        reason = ""
     # Owner is the class teacher when there is one, otherwise an admin (workflow owner roles).
     if actor.role == User.Role.TEACHER:
         owner = actor
@@ -157,7 +213,12 @@ def ensure_register(actor, section, day):
         owner = actor
     else:
         owner = (
-            User.objects.filter(school=section.school, role=User.Role.ADMIN, is_active=True)
+            User.objects.filter(
+                school=section.school,
+                role=User.Role.ADMIN,
+                is_active=True,
+                archived_at__isnull=True,
+            )
             .order_by("pk")
             .first()
         )
@@ -173,8 +234,10 @@ def ensure_register(actor, section, day):
         section=section,
         day=day,
         late_entry=late_entry,
+        cover_for=cover_for,
+        cover_reason=reason,
     )
-    students = list(section.students.order_by("roll_number", "full_name"))
+    students = list(active_students(section))
     if students:
         AttendanceMark.objects.bulk_create(
             [
@@ -197,7 +260,7 @@ def mark_rows(section, item, missing_ids=(), chosen=None):
     if chosen:
         saved.update(chosen)
     rows = []
-    for student in section.students.order_by("roll_number", "full_name"):
+    for student in active_students(section):
         rows.append(
             {
                 "student": student,

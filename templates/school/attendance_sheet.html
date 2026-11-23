@@ -21,18 +21,33 @@
         Submitted by {{ item.submitted_by.full_name }} at {{ item.submitted_at|date:"g:i a" }}.
       {% endif %}
     </p>
+    {% if cover_label %}
+      <p class="result-count">{{ cover_label }}.</p>
+    {% endif %}
   {% elif live %}
     <p class="result-count">
       {% include "components/chip.html" with tone="ready" label="Submitted (live)" only %}
       {{ counts.present }} present, {{ counts.absent }} absent, {{ counts.late }} late, {{ counts.on_leave }} on leave.
     </p>
+    {% if cover_label %}
+      <p class="result-count">{{ cover_label }}.</p>
+    {% endif %}
   {% endif %}
 
   {% if form_error %}
     {% include "components/banner.html" with tone="error" heading="Check this" text=form_error only %}
   {% endif %}
 
-  {% if can_open_late %}
+  {% if can_mark_cover %}
+    <form method="post" class="form-card form-stack" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="mark_cover">
+      {% include "components/banner.html" with tone="attention" heading="Class teacher absent" text="Mark this register as cover. It goes live through the same workflow and cutoff as a teacher submit." only %}
+      <label class="field-label" for="id_cover_reason">Reason</label>
+      <textarea id="id_cover_reason" name="cover_reason" class="field-input" rows="3" required></textarea>
+      {% include "components/button.html" with label="Mark as cover" only %}
+    </form>
+  {% elif can_open_late %}
     <form method="post" class="form-stack">
       {% csrf_token %}
       <input type="hidden" name="action" value="open_late">

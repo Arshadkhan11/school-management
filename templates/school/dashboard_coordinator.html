@@ -5,6 +5,6 @@
   <p class="today">{{ today|date:"l, j F Y" }}</p>
 {% endblock %}
 {% block content %}
-  {% url 'workflow_sandbox' as sandbox_url %}
-  {% include "components/page_header.html" with title="Review queue" lede="Timetables, marks, and report cards wait here for a coordinator. The sandbox is the place to try those steps until the real screens exist." action_label="Open the workflow sandbox" action_url=sandbox_url only %}
+  {% url 'attendance_corrections' as corrections_url %}
+  {% include "components/page_header.html" with title="Review queue" lede="Attendance corrections wait here after the cutoff. Open the corrections inbox to approve or return them." action_label="Open corrections inbox" action_url=corrections_url only %}
 {% endblock %}

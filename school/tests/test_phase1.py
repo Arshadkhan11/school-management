@@ -300,36 +300,46 @@ class PeopleTests(OfficeCase):
         partial = self.client.get(reverse("students") + "?q=Aisha", HTTP_HX_REQUEST="true")
         self.assertNotContains(partial, "<html")
 
-    def test_cannot_remove_a_section_that_still_has_students(self):
-        section = self.section()
-        make_student(self.school, section, "Aisha Rahman", "SS-1")
-        response = self.client.post(reverse("section_delete", args=[section.pk]), follow=True)
-        self.assertContains(response, "still has 1 student")
-        self.assertTrue(Section.objects.filter(pk=section.pk).exists())
+    def test_cannot_archive_a_section_with_an_open_register(self):
+        from datetime import time
 
-    def test_cannot_remove_a_class_teacher_until_the_section_is_reassigned(self):
+        from school.models import SchoolSettings
+        from workflow.models import WorkItem
+        from workflow.services import create_item
+
+        SchoolSettings.objects.get_or_create(
+            school=self.school, defaults={"attendance_edit_cutoff": time(11, 0)}
+        )
+        teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
+        section = self.section(teacher=teacher)
+        make_student(self.school, section, "Aisha Rahman", "SS-1")
+        create_item(
+            actor=self.admin,
+            owner=teacher.user,
+            school=self.school,
+            kind=WorkItem.Kind.ATTENDANCE,
+            title=f"{section.label} open",
+            section=section,
+            day=timezone.localdate(),
+        )
+        response = self.client.post(reverse("section_archive", args=[section.pk]), follow=True)
+        self.assertContains(response, "open register")
+        section.refresh_from_db()
+        self.assertIsNone(section.archived_at)
+
+    def test_cannot_archive_a_class_teacher_until_the_section_is_reassigned(self):
         teacher = make_teacher(self.school, "Ananya Iyer", "ananya.iyer@sampleschool.edu.in", "T-101")
         self.section(teacher=teacher)
-        response = self.client.get(reverse("teacher_delete", args=[teacher.pk]))
+        response = self.client.get(reverse("teacher_archive", args=[teacher.pk]))
         self.assertContains(response, "Choose someone else")
         self.assertNotContains(response, "btn-danger")
-        posted = self.client.post(reverse("teacher_delete", args=[teacher.pk]), follow=True)
-        self.assertTrue(Teacher.objects.filter(pk=teacher.pk).exists())
+        posted = self.client.post(reverse("teacher_archive", args=[teacher.pk]), follow=True)
+        self.assertTrue(Teacher.objects.filter(pk=teacher.pk, archived_at__isnull=True).exists())
         self.assertContains(posted, "still a class teacher")
 
     def test_parent_login_needs_a_child(self):
-        section = self.section()
-        make_student(self.school, section, "Aisha Rahman", "SS-1")
-        response = self.client.post(
-            reverse("parent_create"),
-            {
-                "full_name": "Meera Kulkarni",
-                "email": "meera.kulkarni@sampleschool.edu.in",
-                "password": PASSWORD,
-                "password_confirm": PASSWORD,
-            },
-        )
-        self.assertContains(response, "The tech team creates parent logins.")
+        response = self.client.get(reverse("parent_create"))
+        self.assertContains(response, "Add a student first")
 
     def test_settings_rename_the_school_and_keep_teachers_from_doing_it(self):
         response = self.client.post(
@@ -452,6 +462,7 @@ class AttendanceTests(OfficeCase):
         self.assertEqual(home.context["pending_count"], 0)
 
 
+@override_settings(DEBUG=True)
 class StyleguideTests(OfficeCase):
     def test_admin_can_see_every_component(self):
         response = self.client.get(reverse("styleguide"))

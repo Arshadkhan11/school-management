@@ -1,12 +1,14 @@
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
 
-from ..access import role_required
+from ..access import can_open_styleguide, role_required
 from ..forms import SettingsForm, StyleSampleForm
-from ..attendance import child_mark, school_today, waiting_count
+from ..attendance import child_mark, school_today, section_status, sections_for_day, submitted_after_cutoff, tally, waiting_count
 from ..models import Section, Student, Teacher, User
+from workflow.models import WorkItem
 
 LATER = {
     "attendance": {
@@ -51,8 +53,77 @@ def home(request):
     if user.role == User.Role.PARENT:
         return _parent_dashboard(request)
     if user.role == User.Role.MANAGEMENT:
-        return render(request, "school/dashboard_management.html")
+        return _management_dashboard(request)
     raise PermissionDenied
+
+
+def _management_dashboard(request):
+    """Read-only board of today's attendance status across sections."""
+    from django.urls import reverse
+
+    day = school_today()
+    sections = list(sections_for_day(request.user.school))
+    live_map = {
+        item.section_id: item
+        for item in WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            day=day,
+            state=WorkItem.State.PUBLISHED,
+            superseded_at__isnull=True,
+            section__in=sections,
+        ).select_related("submitted_by", "cover_for__user")
+    }
+    open_map = {}
+    for item in (
+        WorkItem.objects.filter(
+            kind=WorkItem.Kind.ATTENDANCE,
+            day=day,
+            superseded_at__isnull=True,
+            section__in=sections,
+        )
+        .exclude(state=WorkItem.State.PUBLISHED)
+        .select_related("submitted_by", "created_by", "cover_for__user")
+    ):
+        open_map[item.section_id] = item
+    rows = []
+    waiting = 0
+    missing_after = 0
+    for section in sections:
+        live = live_map.get(section.pk)
+        open_item = open_map.get(section.pk)
+        status = section_status(section, day, live, open_item)
+        item = status.get("item")
+        if status["label"] == "Not started" and section.student_count:
+            waiting += 1
+        if status.get("missing_after_cutoff"):
+            missing_after += 1
+        cover_label = ""
+        if item is not None and item.is_cover and item.submitted_at:
+            cover_label = item.cover_label
+        rows.append(
+            {
+                "section": section,
+                "status": status["label"],
+                "tone": status["tone"],
+                "counts": tally(live or open_item),
+                "missing_after_cutoff": status.get("missing_after_cutoff", False),
+                "submitted_after_cutoff": submitted_after_cutoff(item),
+                "submitted_by": item.submitted_by if item and item.submitted_at else None,
+                "submitted_at": item.submitted_at if item else None,
+                "cover_label": cover_label,
+                "url": reverse("attendance_section", args=[section.pk]),
+            }
+        )
+    return render(
+        request,
+        "school/dashboard_management.html",
+        {
+            "day": day,
+            "rows": rows,
+            "waiting": waiting,
+            "missing_after": missing_after,
+        },
+    )
 
 
 def _coordinator_dashboard(request):
@@ -66,27 +137,29 @@ def _admin_dashboard(request):
         request,
         "school/dashboard_admin.html",
         {
-            "student_count": Student.objects.filter(school=school).count(),
-            "teacher_count": Teacher.objects.filter(school=school).count(),
-            "section_count": Section.objects.filter(school=school).count(),
+            "student_count": Student.objects.filter(school=school, archived_at__isnull=True).count(),
+            "teacher_count": Teacher.objects.filter(school=school, archived_at__isnull=True).count(),
+            "section_count": Section.objects.filter(school=school, archived_at__isnull=True).count(),
             "pending_count": waiting_count(school, day),
         },
     )
 
 
 def _teacher_dashboard(request):
-    sections = Section.objects.filter(class_teacher__user=request.user)
+    sections = Section.objects.filter(class_teacher__user=request.user, archived_at__isnull=True)
     day = school_today()
     return render(
         request,
         "school/dashboard_teacher.html",
         {
             "section_count": sections.count(),
-            "student_count": Student.objects.filter(section__in=sections).count(),
+            "student_count": Student.objects.filter(
+                section__in=sections, archived_at__isnull=True
+            ).count(),
             "pending_count": waiting_count(
                 request.user.school,
                 day,
-                teacher=Teacher.objects.filter(user=request.user).first(),
+                teacher=Teacher.objects.filter(user=request.user, archived_at__isnull=True).first(),
             ),
         },
     )
@@ -189,8 +262,10 @@ def _help_example():
     return StyleSampleForm(auto_id="help_%s")
 
 
-@role_required(User.Role.ADMIN)
+@login_required
 def styleguide(request):
+    if not can_open_styleguide(request.user):
+        raise PermissionDenied
     form = StyleSampleForm()
     if request.method == "POST":
         form = StyleSampleForm(request.POST)
@@ -205,10 +280,10 @@ def styleguide(request):
                 "saved": saved,
                 "error_form": _error_example(),
                 "help_form": _help_example(),
-            "sample_rows": _sample_rows(),
-            "table_headers": ["Admission number", "Name", "Section"],
-        },
-    )
+                "sample_rows": _sample_rows(),
+                "table_headers": ["Admission number", "Name", "Section"],
+            },
+        )
     return render(
         request,
         "school/styleguide.html",
@@ -223,8 +298,10 @@ def styleguide(request):
     )
 
 
-@role_required(User.Role.ADMIN)
+@login_required
 def styleguide_form(request):
+    if not can_open_styleguide(request.user):
+        raise PermissionDenied
     if request.method != "POST":
         return redirect("styleguide")
     form = StyleSampleForm(request.POST)

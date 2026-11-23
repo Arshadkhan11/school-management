@@ -18,4 +18,7 @@
   {% if delete_url %}
     <p class="remove-link"><a href="{{ delete_url }}">{{ delete_label }}</a></p>
   {% endif %}
+  {% if restore_url %}
+    <p class="remove-link"><a href="{{ restore_url }}">{{ restore_label }}</a></p>
+  {% endif %}
 {% endblock %}
