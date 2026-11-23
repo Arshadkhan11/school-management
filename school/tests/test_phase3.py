@@ -3,13 +3,16 @@
 from datetime import datetime, time, timedelta
 from unittest.mock import patch
 
+from django.contrib.auth.hashers import make_password
 from django.core.exceptions import PermissionDenied
 from django.core.management import call_command
-from django.test import Client, TestCase, override_settings
+from django.db import IntegrityError, connection, transaction
+from django.db.migrations.executor import MigrationExecutor
+from django.test import Client, TestCase, TransactionTestCase, override_settings
 from django.urls import reverse
 from django.utils import timezone
 
-from school.attendance import child_mark, live_version
+from school.attendance import child_mark, ensure_register, live_version
 from school.models import AttendanceMark, ParentLink, School, SchoolSettings, User
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import (
@@ -248,10 +251,11 @@ class AttendanceWorkflowTests(TestCase):
 
     def test_subscription_read_only_and_blocked_refuse_writes(self):
         self.client.force_login(self.teacher.user)
-        self.client.post(
-            reverse("attendance_section", args=[self.section.pk]),
-            self._statuses(),
-        )
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 10, 0)):
+            self.client.post(
+                reverse("attendance_section", args=[self.section.pk]),
+                self._statuses(),
+            )
         live = live_version(self.section, self.day)
         self.school.status = School.Status.ACTIVE
         self.school.paid_until = timezone.localdate() - timedelta(days=1)
@@ -264,6 +268,19 @@ class AttendanceWorkflowTests(TestCase):
                 self.teacher.user,
                 {self.aisha.pk: "absent", self.vihaan.pk: "present"},
             )
+        draft = WorkItem.objects.create(
+            school=self.school,
+            kind=WorkItem.Kind.ATTENDANCE,
+            title="Read-only draft",
+            section=self.other_section,
+            day=self.day,
+            created_by=self.other_teacher.user,
+        )
+        with self.assertRaises(WorkflowError):
+            submit(draft, self.other_teacher.user)
+        with patch("django.utils.timezone.now", return_value=at_on(self.day, 12, 0)):
+            with self.assertRaises(WorkflowError):
+                request_correction(live, self.teacher.user, "Fix after grace.")
         self.school.paid_until = timezone.localdate() - timedelta(days=30)
         self.school.save()
         self.assertEqual(self.school.access_state(), School.Access.BLOCKED)
@@ -275,10 +292,62 @@ class AttendanceWorkflowTests(TestCase):
                     title="Blocked",
                     section=self.other_section,
                     day=self.day,
+                    revision=2,
                     created_by=self.other_teacher.user,
                 ),
                 self.other_teacher.user,
             )
+
+    def test_edit_audit_stores_every_student_status_old_and_new(self):
+        """EDIT audit JSON lists every student; display summary only shows changes."""
+        self.client.force_login(self.teacher.user)
+        self.client.get(reverse("attendance_section", args=[self.section.pk]))
+        item = WorkItem.objects.get(section=self.section, day=self.day)
+        edit_attendance_marks(
+            item,
+            self.teacher.user,
+            {self.aisha.pk: "absent", self.vihaan.pk: "present"},
+        )
+        event = item.events.filter(action=AuditEvent.Action.EDIT).latest("pk")
+        old_rows = event.old_value["marks"]
+        new_rows = event.new_value["marks"]
+        self.assertEqual({row["student_id"] for row in old_rows}, {self.aisha.pk, self.vihaan.pk})
+        self.assertEqual({row["student_id"] for row in new_rows}, {self.aisha.pk, self.vihaan.pk})
+        self.assertEqual(len(old_rows), 2)
+        self.assertEqual(len(new_rows), 2)
+        by_new = {row["student_id"]: row["status"] for row in new_rows}
+        self.assertEqual(by_new[self.aisha.pk], "absent")
+        self.assertEqual(by_new[self.vihaan.pk], "present")
+        # Unchanged Vihaan is stored, but change_summary only mentions Aisha.
+        self.assertIn("Aisha", event.change_summary)
+        self.assertNotIn("Vihaan", event.change_summary)
+        submitted = submit(item, self.teacher.user)
+        submit_event = submitted.events.filter(action=AuditEvent.Action.SUBMIT).latest("pk")
+        self.assertNotIn("marks", submit_event.old_value or {})
+        self.assertNotIn("marks", submit_event.new_value or {})
+
+    def test_ensure_register_reuses_open_item_and_same_revision_is_unique(self):
+        first = ensure_register(self.teacher.user, self.section, self.day)
+        second = ensure_register(self.teacher.user, self.section, self.day)
+        self.assertEqual(first.pk, second.pk)
+        self.assertEqual(first.revision, 1)
+        with self.assertRaises(IntegrityError):
+            with transaction.atomic():
+                WorkItem.objects.create(
+                    school=self.school,
+                    kind=WorkItem.Kind.ATTENDANCE,
+                    title="Duplicate revision",
+                    section=self.section,
+                    day=self.day,
+                    revision=1,
+                    created_by=self.teacher.user,
+                )
+        constraint_names = {
+            constraint.name
+            for constraint in WorkItem._meta.constraints
+            if getattr(constraint, "name", None)
+        }
+        self.assertIn("one_attendance_revision_per_section_day", constraint_names)
 
     def test_migration_converts_legacy_sheet_shape(self):
         """Fresh migrate leaves no AttendanceSheet; live helper matches published items.
@@ -286,8 +355,6 @@ class AttendanceWorkflowTests(TestCase):
         Demo data is reseeded without legacy sheets. This check asserts the Phase 3
         schema: marks hang off WorkItems, and live_version is the published tip.
         """
-        from django.db import connection
-
         tables = connection.introspection.table_names()
         self.assertNotIn("school_attendancesheet", tables)
         self.client.force_login(self.teacher.user)
@@ -307,9 +374,8 @@ class AttendanceWorkflowTests(TestCase):
 class SeedAttendanceCheck(TestCase):
     def test_seed_has_no_legacy_sheets_and_demo_logins_work(self):
         call_command("seed", "--reset")
-        from django.db import connection
-
-        self.assertNotIn("school_attendancesheet", connection.introspection.table_names())
+        tables = connection.introspection.table_names()
+        self.assertNotIn("school_attendancesheet", tables)
         sunrise = School.objects.get(slug="sunrise")
         with tenant_context(sunrise):
             self.assertEqual(WorkItem.objects.filter(kind=WorkItem.Kind.ATTENDANCE).count(), 0)
@@ -318,3 +384,113 @@ class SeedAttendanceCheck(TestCase):
         client.post(reverse("login"), {"username": "T184220", "password": PASSWORD})
         page = client.get(reverse("attendance"))
         self.assertEqual(page.status_code, 200)
+
+
+class School0005MigrationTests(TransactionTestCase):
+    """RunPython of school.0005 with real sheet data, then reverse."""
+
+    def test_0005_forwards_converts_sheet_data_and_reverse_restores(self):
+        executor = MigrationExecutor(connection)
+        before = [("school", "0004_phase2b_multischool"), ("workflow", "0004_attendance_day")]
+        after = [("school", "0005_attendance_on_workflow"), ("workflow", "0004_attendance_day")]
+        executor.migrate(before)
+        state = executor.loader.project_state(before)
+        apps = state.apps
+        School = apps.get_model("school", "School")
+        User = apps.get_model("school", "User")
+        Section = apps.get_model("school", "Section")
+        Student = apps.get_model("school", "Student")
+        AttendanceSheet = apps.get_model("school", "AttendanceSheet")
+        AttendanceMark = apps.get_model("school", "AttendanceMark")
+        school = School.objects.create(
+            name="Migrate School",
+            slug="migrate-school",
+            status="active",
+            paid_until=timezone.localdate() + timedelta(days=30),
+            grace_days=14,
+        )
+        admin = User.objects.create(
+            school=school,
+            username="A900001",
+            login_id="migrate-school:A900001",
+            full_name="Migrate Admin",
+            role="admin",
+            email="migrate@example.com",
+            password=make_password(PASSWORD),
+        )
+        section = Section.objects.create(school=school, grade="6", name="M", grade_sort=16)
+        section_pk = section.pk
+        student = Student.objects.create(
+            school=school,
+            section=section,
+            full_name="Migrate Pupil",
+            admission_number="MIG-1",
+            roll_number="1",
+        )
+        day = timezone.localdate()
+        when = timezone.now()
+        sheet = AttendanceSheet.objects.create(
+            school=school,
+            section=section,
+            day=day,
+            submitted_at=when,
+            submitted_by=admin,
+        )
+        AttendanceMark.objects.create(
+            school=school,
+            sheet=sheet,
+            student=student,
+            status="absent",
+        )
+        sheet_pk = sheet.pk
+        student_pk = student.pk
+        school_pk = school.pk
+
+        executor.loader.build_graph()
+        executor.migrate(after)
+
+        WorkItem = apps.get_model("workflow", "WorkItem")  # stale; reload state
+        state_after = executor.loader.project_state(after)
+        apps_after = state_after.apps
+        WorkItem = apps_after.get_model("workflow", "WorkItem")
+        AttendanceMark = apps_after.get_model("school", "AttendanceMark")
+        item = WorkItem.objects.get(school_id=school_pk, kind="attendance", day=day, revision=1)
+        self.assertEqual(item.state, "published")
+        self.assertEqual(item.submitted_by_id, admin.pk)
+        mark = AttendanceMark.objects.get(work_item_id=item.pk, student_id=student_pk)
+        self.assertEqual(mark.status, "absent")
+        self.assertEqual(mark.work_item_id, item.pk)
+        self.assertFalse(
+            any(t == "school_attendancesheet" for t in connection.introspection.table_names())
+        )
+
+        executor.loader.build_graph()
+        executor.migrate(before)
+        state_back = executor.loader.project_state(before)
+        apps_back = state_back.apps
+        AttendanceSheet = apps_back.get_model("school", "AttendanceSheet")
+        AttendanceMark = apps_back.get_model("school", "AttendanceMark")
+        restored = AttendanceSheet.objects.get(school_id=school_pk, section_id=section_pk, day=day)
+        self.assertEqual(restored.submitted_by_id, admin.pk)
+        restored_mark = AttendanceMark.objects.get(sheet_id=restored.pk, student_id=student_pk)
+        self.assertEqual(restored_mark.status, "absent")
+        self.assertEqual(AttendanceSheet.objects.filter(school_id=school_pk).count(), 1)
+
+        # Reverse keeps WorkItems. Clear them before re-applying 0005 or revision 1 collides.
+        WorkItemBack = apps_back.get_model("workflow", "WorkItem")
+        AuditEventBack = apps_back.get_model("workflow", "AuditEvent")
+        AuditEventBack.objects.all().delete()
+        WorkItemBack.objects.all().delete()
+
+        executor.loader.build_graph()
+        executor.migrate(after)
+        # Drop leftover rows so TransactionTestCase can flush cleanly.
+        # AuditEvent is append-only in ORM; clear with SQL like seed reset.
+        with connection.cursor() as cursor:
+            cursor.execute("DELETE FROM workflow_auditevent")
+            cursor.execute("DELETE FROM school_attendancemark")
+            cursor.execute("DELETE FROM workflow_workitem")
+            cursor.execute("DELETE FROM school_student")
+            cursor.execute("DELETE FROM school_section")
+            cursor.execute("DELETE FROM school_user")
+            cursor.execute("DELETE FROM school_school")
