@@ -171,6 +171,29 @@ class IsolationTests(PhaseCase):
             item = WorkItem.objects.filter(school=school).first() or work_row(school, mark)
             return item.events.get()
 
+        def calendar_row(school, mark):
+            from school.models import CalendarEntry
+
+            return CalendarEntry.objects.create(
+                school=school,
+                name=f"Holiday {mark}",
+                entry_type=CalendarEntry.EntryType.HOLIDAY,
+                start_date=timezone.localdate(),
+                end_date=timezone.localdate(),
+            )
+
+        def school_audit_row(school, mark):
+            from school.models import SchoolAuditEvent
+
+            return SchoolAuditEvent.objects.create(
+                school=school,
+                actor=None,
+                action=SchoolAuditEvent.Action.SETTINGS_CHANGE,
+                note=f"note-{mark}",
+                old_value={"x": 1},
+                new_value={"x": 2},
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -182,6 +205,8 @@ class IsolationTests(PhaseCase):
             payment_row,
             work_row,
             audit_row,
+            calendar_row,
+            school_audit_row,
         ]
         seen = set()
         for build in builders:

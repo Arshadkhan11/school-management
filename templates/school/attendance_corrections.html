@@ -1,7 +1,10 @@
 {% extends "base.html" %}
 {% block title %}Attendance corrections · KaroBapaar{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Corrections inbox" lede="Approve or return attendance corrections after the cutoff." only %}
+  {% include "components/page_header.html" with title="Corrections inbox" lede="Approve or return attendance corrections after the cutoff. Approve from this list without opening each register." only %}
+  {% if approval_mode_label %}
+    <p class="lede">Approval mode: <strong>{{ approval_mode_label }}</strong>.</p>
+  {% endif %}
   {% if not rows %}
     {% include "components/empty_state.html" with title="Nothing waiting" text="When a teacher requests a correction, it will show up here." only %}
   {% else %}

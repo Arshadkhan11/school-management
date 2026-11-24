@@ -125,8 +125,15 @@ def can_request_work_correction(user, item):
     if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
         return True
     if user.role == User.Role.TEACHER:
-        # Class teacher may correct even after a cover submit blocked direct edit.
+        # Class teacher may correct even after a cover submit or office direct correction.
         if _is_covered_class_teacher(user, item):
+            return True
+        section = getattr(item, "section", None)
+        if (
+            section is not None
+            and section.class_teacher_id
+            and section.class_teacher.user_id == user.pk
+        ):
             return True
         return _owns_work_item(user, item)
     return False

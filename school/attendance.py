@@ -21,6 +21,7 @@ from workflow.services import (
     submit,
 )
 
+from .calendar import day_status, is_working_day
 from .models import AttendanceMark, Section, Student, User
 
 STATUS_TONE = {
@@ -94,6 +95,8 @@ def sections_for_day(school):
 
 
 def waiting_count(school, day, teacher=None):
+    if not is_working_day(school, day):
+        return 0
     sections = Section.objects.filter(school=school, archived_at__isnull=True).filter(
         students__archived_at__isnull=True
     )
@@ -145,6 +148,8 @@ def can_open_late_entry(user, section, day):
         return False
     if getattr(section, "archived_at", None) is not None:
         return False
+    if not is_working_day(section.school, day):
+        return False
     if live_version(section, day) is not None or open_item_for(section, day) is not None:
         return False
     return user.role in (User.Role.ADMIN, User.Role.COORDINATOR) and user.school_id == section.school_id
@@ -155,6 +160,8 @@ def can_start_cover(user, section, day):
     from school import access
 
     if not access.can_mark_as_cover(user, section, day):
+        return False
+    if not is_working_day(section.school, day):
         return False
     if live_version(section, day) is not None or open_item_for(section, day) is not None:
         return False
@@ -180,6 +187,17 @@ def ensure_register(actor, section, day, *, cover_reason=""):
         raise WorkflowError("You cannot take attendance for a future day.")
     if getattr(section, "archived_at", None) is not None:
         raise WorkflowError("This section is archived.")
+    status = day_status(section.school, day)
+    if not status["working"]:
+        if status["reason"] == "holiday":
+            raise WorkflowError(
+                f"No school on this day ({status['label']}). "
+                "Add a special working day in the calendar if attendance is needed."
+            )
+        raise WorkflowError(
+            "This day is a weekly off. "
+            "Add a special working day in the calendar if attendance is needed."
+        )
     existing = register_for_editor(section, day)
     if existing is not None:
         return existing
@@ -281,6 +299,20 @@ def tally(item):
 
 
 def child_mark(student, day):
+    status = day_status(student.school, day)
+    if not status["working"]:
+        if status["reason"] == "holiday":
+            word = f"No school today — {status['label']}"
+        else:
+            word = "No school today — weekly off"
+        return {
+            "word": word,
+            "tone": "info",
+            "mark": None,
+            "item": None,
+            "no_school": True,
+            "day_status": status,
+        }
     item = live_version(student.section, day)
     if item is None:
         return {"word": "Not marked yet", "tone": "later", "mark": None, "item": None}
@@ -366,6 +398,19 @@ def section_status(section, day, live, open_item, now=None):
     now = now or timezone.now()
     cutoff = rules.attendance_edit_deadline(now, section.school)
     after_cutoff = now >= cutoff
+    status = day_status(section.school, day)
+    if not status["working"]:
+        label = status["label"] if status["reason"] == "holiday" else "Weekly off"
+        if status["reason"] == "holiday":
+            label = "Holiday" if label == "Holiday" else f"Holiday — {label}"
+        return {
+            "label": label,
+            "tone": "info",
+            "missing_after_cutoff": False,
+            "item": None,
+            "no_school": True,
+            "day_status": status,
+        }
     if section.student_count == 0:
         return {"label": "No students", "tone": "info", "missing_after_cutoff": False}
     if open_item is not None and open_item.supersedes_id:
@@ -414,6 +459,45 @@ def start_correction(actor, item, reason):
     return request_correction(item, actor, reason)
 
 
+def can_late_arrival(user, item, now=None):
+    """True when this person may flip Absent→Late on the live register right now."""
+    from workflow.services import _can_record_late_arrival
+
+    now = now or timezone.now()
+    if item is None:
+        return False
+    if item.kind != WorkItem.Kind.ATTENDANCE:
+        return False
+    if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+        return False
+    if item.day != school_today():
+        return False
+    if rules.within_attendance_edit_window(item, now):
+        return False
+    if now >= rules.late_arrival_deadline(now, item.school):
+        return False
+    if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+        return False
+    return _can_record_late_arrival(user, item)
+
+
+def can_direct_correct(user, item, now=None):
+    from school import access
+
+    now = now or timezone.now()
+    if item is None or item.kind != WorkItem.Kind.ATTENDANCE:
+        return False
+    if not rules.is_relaxed_approval(item.school):
+        return False
+    if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+        return False
+    if rules.within_attendance_edit_window(item, now):
+        return False
+    if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+        return False
+    return access.can_review_work_item(user, item)
+
+
 def editor_mode(user, item, now=None):
     """What the signed-in person may do on this register right now."""
     now = now or timezone.now()
@@ -424,9 +508,12 @@ def editor_mode(user, item, now=None):
             "can_correct": False,
             "can_approve": False,
             "can_return": False,
+            "can_late_arrival": False,
+            "can_direct_correct": False,
             "read_only": True,
             "within_cutoff": False,
             "keys": [],
+            "approval_mode": "",
         }
     from school import access
     from workflow.services import actions_for
@@ -444,9 +531,12 @@ def editor_mode(user, item, now=None):
         "can_correct": "correct" in keys,
         "can_approve": "approve" in keys,
         "can_return": "return" in keys,
+        "can_late_arrival": can_late_arrival(user, item, now),
+        "can_direct_correct": can_direct_correct(user, item, now),
         "read_only": not can_edit_marks,
         "within_cutoff": rules.within_attendance_edit_window(item, now),
         "keys": keys,
+        "approval_mode": rules.approval_mode_for(item.school),
     }
 
 

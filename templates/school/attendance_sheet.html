@@ -54,8 +54,30 @@
       {% include "components/banner.html" with tone="attention" heading="No register for this day" text="Open a late-entry register. It is audited." only %}
       {% include "components/button.html" with label="Open late-entry register" only %}
     </form>
-  {% elif not rows %}
-    {% include "components/empty_state.html" with title="No students in this section yet" text="The office has not added pupils to this class." only %}
+  {% elif day_status and not day_status.working and not item and not live %}
+    {% include "components/banner.html" with tone="info" heading=day_status.label text="No attendance on this day. Working days only can have a register." only %}
+  {% endif %}
+
+  {% if recent_working_days and not is_today %}
+    <p class="filter-note">Working days only for late entry:</p>
+    <div class="child-switch">
+      {% for past in recent_working_days %}
+        <a class="child-tab{% if past == day %} is-selected{% endif %}" href="{% url 'attendance_section_day' section.pk past.isoformat %}">{{ past|date:"j M" }}</a>
+      {% endfor %}
+    </div>
+  {% elif recent_working_days and is_today %}
+    <p class="filter-note">Open a past working day for late entry:</p>
+    <div class="child-switch">
+      {% for past in recent_working_days|slice:":7" %}
+        <a class="child-tab" href="{% url 'attendance_section_day' section.pk past.isoformat %}">{{ past|date:"j M" }}</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if not rows and not can_mark_cover and not can_open_late %}
+    {% if day_status.working %}
+      {% include "components/empty_state.html" with title="No students in this section yet" text="The office has not added pupils to this class." only %}
+    {% endif %}
   {% elif can_mark %}
     {% if missing %}
       {% include "components/banner.html" with tone="error" heading="Check this" text="Choose Present, Absent, Late, or On leave for every student." only %}
@@ -131,7 +153,10 @@
       });
     })();
     </script>
-  {% elif mode.can_correct %}
+  {% elif mode.can_correct or mode.can_late_arrival or mode.can_direct_correct or live or item %}
+    {% if day_status and not day_status.working %}
+      {% include "components/banner.html" with tone="info" heading=day_status.label text="No attendance register on this day." only %}
+    {% endif %}
     <div class="data-table-wrap">
       <table class="data-table">
         <caption class="sr-only">Live attendance for {{ section.label }}</caption>
@@ -165,15 +190,62 @@
         </tbody>
       </table>
     </div>
-    <form method="post" class="form-card form-stack" novalidate>
-      {% csrf_token %}
-      <input type="hidden" name="action" value="correct">
-      <h2 class="section-title">Request correction</h2>
-      <p class="stat-subtitle">The edit cutoff has passed. The live register stays until a coordinator approves your correction.</p>
-      {% include "school/_form_errors.html" with form=correction_form %}
-      {% include "components/form_field.html" with field=correction_form.reason only %}
-      {% include "components/button.html" with label="Request correction" only %}
-    </form>
+    {% if mode.can_late_arrival and late_arrival_form %}
+      <form method="post" class="form-card form-stack" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="late_arrival">
+        <h2 class="section-title">Mark late arrival</h2>
+        <p class="stat-subtitle">Change one Absent student to Late for today, until the late-arrival time. Other changes need a correction.</p>
+        {% include "school/_form_errors.html" with form=late_arrival_form %}
+        {% for field in late_arrival_form %}
+          {% include "components/form_field.html" with field=field only %}
+        {% endfor %}
+        {% include "components/button.html" with label="Record late arrival" only %}
+      </form>
+    {% endif %}
+    {% if mode.can_direct_correct %}
+      <form method="post" class="form-card form-stack" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="direct_correct">
+        <h2 class="section-title">Direct correction</h2>
+        <p class="stat-subtitle">Approval mode is relaxed. Your change is published now and labelled “Direct correction, no second approver”.</p>
+        {% include "components/form_field.html" with field=direct_correction_form.reason only %}
+        <div class="mark-list">
+          {% for row in rows %}
+            <fieldset class="mark-row">
+              <legend>
+                <span class="cell-strong">{{ row.student.full_name }}</span>
+              </legend>
+              <div class="mark-choices">
+                <label><input type="radio" name="status-{{ row.student.pk }}" value="present"{% if row.status == "present" %} checked{% endif %}> Present</label>
+                <label><input type="radio" name="status-{{ row.student.pk }}" value="absent"{% if row.status == "absent" %} checked{% endif %}> Absent</label>
+                <label><input type="radio" name="status-{{ row.student.pk }}" value="late"{% if row.status == "late" %} checked{% endif %}> Late</label>
+                <label><input type="radio" name="status-{{ row.student.pk }}" value="on_leave"{% if row.status == "on_leave" %} checked{% endif %}> On leave</label>
+              </div>
+            </fieldset>
+          {% endfor %}
+        </div>
+        {% include "components/button.html" with label="Publish direct correction" only %}
+      </form>
+    {% endif %}
+    {% if mode.can_correct %}
+      <form method="post" class="form-card form-stack" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="correct">
+        <h2 class="section-title">Request correction</h2>
+        <p class="stat-subtitle">
+          The edit cutoff has passed.
+          {% if mode.approval_mode == "relaxed" %}
+            Teachers still need a second approver. Coordinators may use direct correction above.
+          {% else %}
+            The live register stays until a coordinator approves your correction.
+          {% endif %}
+        </p>
+        {% include "school/_form_errors.html" with form=correction_form %}
+        {% include "components/form_field.html" with field=correction_form.reason only %}
+        {% include "components/button.html" with label="Request correction" only %}
+      </form>
+    {% endif %}
   {% elif not item and not live %}
     {% include "components/empty_state.html" with title="Not started" text="The class teacher sends this once the register is taken." only %}
   {% else %}

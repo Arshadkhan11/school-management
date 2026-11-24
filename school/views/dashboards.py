@@ -4,11 +4,15 @@ from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
 
+from django.db import transaction
+
 from ..access import can_open_styleguide, role_required
-from ..forms import SettingsForm, StyleSampleForm
+from ..calendar import record_school_audit, school_settings
+from ..forms import SchoolAttendanceSettingsForm, SettingsForm, StyleSampleForm
 from ..attendance import child_mark, school_today, section_status, sections_for_day, submitted_after_cutoff, tally, waiting_count
-from ..models import Section, Student, Teacher, User
+from ..models import SchoolAuditEvent, SchoolSettings, Section, Student, Teacher, User
 from workflow.models import WorkItem
+from workflow import rules as workflow_rules
 
 LATER = {
     "attendance": {
@@ -207,33 +211,94 @@ def settings_page(request):
     initial = {"full_name": request.user.full_name}
     if include_school:
         initial["school_name"] = request.user.school.name
-    if request.method == "POST":
-        form = SettingsForm(
-            request.POST,
-            include_school=include_school,
-            user=request.user,
+    school = request.user.school
+    settings_row = school_settings(school) if school else None
+    attendance_form = None
+    if include_school and settings_row:
+        attendance_form = SchoolAttendanceSettingsForm(
+            initial={
+                "attendance_edit_cutoff": settings_row.attendance_edit_cutoff,
+                "late_arrival_until": settings_row.late_arrival_until,
+                "approval_mode": settings_row.approval_mode,
+            }
         )
-        if form.is_valid():
-            request.user.full_name = form.cleaned_data["full_name"]
-            password = form.cleaned_data.get("password") or ""
-            if password:
-                request.user.set_password(password)
-            request.user.save()
-            if password:
-                from django.contrib.auth import update_session_auth_hash
+    if request.method == "POST":
+        action = (request.POST.get("action") or "profile").strip()
+        if action == "attendance_settings" and include_school:
+            attendance_form = SchoolAttendanceSettingsForm(request.POST)
+            if attendance_form.is_valid():
+                with transaction.atomic():
+                    old = {
+                        "attendance_edit_cutoff": settings_row.attendance_edit_cutoff.strftime("%H:%M"),
+                        "late_arrival_until": settings_row.late_arrival_until.strftime("%H:%M"),
+                        "approval_mode": settings_row.approval_mode,
+                    }
+                    settings_row.attendance_edit_cutoff = attendance_form.cleaned_data["attendance_edit_cutoff"]
+                    settings_row.late_arrival_until = attendance_form.cleaned_data["late_arrival_until"]
+                    settings_row.approval_mode = attendance_form.cleaned_data["approval_mode"]
+                    settings_row.save()
+                    new = {
+                        "attendance_edit_cutoff": settings_row.attendance_edit_cutoff.strftime("%H:%M"),
+                        "late_arrival_until": settings_row.late_arrival_until.strftime("%H:%M"),
+                        "approval_mode": settings_row.approval_mode,
+                    }
+                    record_school_audit(
+                        school,
+                        request.user,
+                        SchoolAuditEvent.Action.SETTINGS_CHANGE,
+                        note="Attendance settings changed.",
+                        old_value=old,
+                        new_value=new,
+                    )
+                messages.success(request, "Attendance settings saved.")
+                return redirect("settings")
+        else:
+            form = SettingsForm(
+                request.POST,
+                include_school=include_school,
+                user=request.user,
+            )
+            if form.is_valid():
+                request.user.full_name = form.cleaned_data["full_name"]
+                password = form.cleaned_data.get("password") or ""
+                if password:
+                    request.user.set_password(password)
+                request.user.save()
+                if password:
+                    from django.contrib.auth import update_session_auth_hash
 
-                update_session_auth_hash(request, request.user)
-            if include_school:
-                request.user.school.name = form.cleaned_data["school_name"]
-                request.user.school.save(update_fields=["name"])
-            messages.success(request, "Settings saved.")
-            return redirect("settings")
-    else:
-        form = SettingsForm(initial=initial, include_school=include_school, user=request.user)
+                    update_session_auth_hash(request, request.user)
+                if include_school:
+                    request.user.school.name = form.cleaned_data["school_name"]
+                    request.user.school.save(update_fields=["name"])
+                messages.success(request, "Settings saved.")
+                return redirect("settings")
+            return render(
+                request,
+                "school/settings.html",
+                {
+                    "form": form,
+                    "include_school": include_school,
+                    "attendance_form": attendance_form,
+                    "approval_mode": settings_row.approval_mode if settings_row else "strict",
+                    "approval_mode_label": (
+                        settings_row.get_approval_mode_display() if settings_row else "Strict"
+                    ),
+                },
+            )
+    form = SettingsForm(initial=initial, include_school=include_school, user=request.user)
     return render(
         request,
         "school/settings.html",
-        {"form": form, "include_school": include_school},
+        {
+            "form": form,
+            "include_school": include_school,
+            "attendance_form": attendance_form,
+            "approval_mode": settings_row.approval_mode if settings_row else "strict",
+            "approval_mode_label": (
+                settings_row.get_approval_mode_display() if settings_row else "Strict"
+            ),
+        },
     )
 
 

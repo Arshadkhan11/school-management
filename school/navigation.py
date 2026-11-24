@@ -62,12 +62,21 @@ ACTIVE_GROUPS = {
         "attendance_section_day",
         "attendance_register",
         "attendance_corrections",
+        "attendance_report",
+        "attendance_report_picker",
+        "attendance_report_csv",
     },
     "attendance_corrections": {"attendance_corrections"},
+    "attendance_report_picker": {
+        "attendance_report_picker",
+        "attendance_report",
+        "attendance_report_csv",
+    },
+    "school_calendar": {"school_calendar", "school_calendar_edit"},
     "results": {"results"},
     "timetable": {"timetable"},
     "substitutions": {"substitutions"},
-    "reports": {"reports"},
+    "reports": {"reports", "attendance_report_picker", "attendance_report", "attendance_report_csv"},
     "settings": {"settings"},
     "styleguide": {"styleguide"},
     "workflow_sandbox": {"workflow_sandbox", "workflow_item"},
@@ -92,10 +101,12 @@ ADMIN = (
     NavItem("Teachers", "teachers", "graduation-cap"),
     NavItem("Sections", "sections", "layers"),
     NavItem("Attendance", "attendance", "clipboard-check"),
+    NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
+    NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Calendar", "school_calendar", "calendar-days", "Calendar"),
     NavItem("Results", "results", "circle-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
-    NavItem("Reports", "reports", "chart-column"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -108,6 +119,7 @@ TEACHER = (
     NavItem("Dashboard", "home", "layout-dashboard", "Home"),
     NavItem("My classes", "my_classes", "users", "Classes"),
     NavItem("Attendance", "attendance", "clipboard-check"),
+    NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
     NavItem("Settings", "settings", "settings"),
@@ -117,6 +129,7 @@ COORDINATOR = (
     NavItem("Dashboard", "home", "layout-dashboard", "Home"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
+    NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -131,6 +144,7 @@ PARENT = (
 MANAGEMENT = (
     NavItem("Home", "home", "layout-dashboard", "Home"),
     NavItem("Attendance", "attendance", "clipboard-check"),
+    NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -151,11 +165,11 @@ CATALOG = {
 }
 
 BOTTOM = {
-    User.Role.ADMIN: ("home", "students", "school_users"),
+    User.Role.ADMIN: ("home", "students", "attendance_corrections"),
     User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "settings"),
     User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
-    User.Role.MANAGEMENT: ("home", "attendance", "settings"),
+    User.Role.MANAGEMENT: ("home", "attendance", "attendance_report_picker"),
     User.Role.PLATFORM_SUPERUSER: ("platform_schools", "platform_tokens", "platform_audit"),
     User.Role.PLATFORM_SUPPORT: ("platform_schools", "platform_tokens", "platform_audit"),
 }
@@ -166,19 +180,31 @@ MORE = {
         "parents",
         "sections",
         "attendance",
+        "attendance_report_picker",
+        "school_calendar",
         "results",
         "timetable",
         "substitutions",
-        "reports",
         "settings",
     ),
-    User.Role.COORDINATOR: (),
-    User.Role.TEACHER: ("substitutions", "settings"),
+    User.Role.COORDINATOR: ("attendance_report_picker",),
+    User.Role.TEACHER: ("attendance_report_picker", "substitutions", "settings"),
     User.Role.PARENT: ("settings",),
     User.Role.MANAGEMENT: ("settings",),
     User.Role.PLATFORM_SUPERUSER: (),
     User.Role.PLATFORM_SUPPORT: (),
 }
+
+
+def pending_corrections_badge(user):
+    """Pending correction count for admin and coordinator nav badges."""
+    if not user.is_authenticated or user.school_id is None:
+        return 0
+    if user.role not in (User.Role.ADMIN, User.Role.COORDINATOR):
+        return 0
+    from .attendance import pending_corrections
+
+    return pending_corrections(user.school).count()
 
 
 def navigation_for(user, request):
@@ -189,8 +215,10 @@ def navigation_for(user, request):
     current = ""
     if request.resolver_match is not None:
         current = request.resolver_match.url_name or ""
+    badge_count = pending_corrections_badge(user)
 
     def build(item):
+        badge = badge_count if item.url_name == "attendance_corrections" and badge_count else 0
         return {
             "label": item.label,
             "short": item.short_label,
@@ -198,6 +226,7 @@ def navigation_for(user, request):
             "url": reverse(item.url_name),
             "url_name": item.url_name,
             "active": current in ACTIVE_GROUPS.get(item.url_name, {item.url_name}),
+            "badge": badge,
         }
 
     items = [build(item) for item in catalog]

@@ -311,7 +311,8 @@ def request_correction(item, actor, reason):
             )
         if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
             raise WorkflowError("A correction is already in progress for this item.")
-        # The original author keeps the new draft, so they can submit it.
+        # The requester owns the correction draft so they can edit and submit it
+        # (including a class teacher correcting after an office direct correction).
         correction = WorkItem.objects.create(
             school=item.school,
             kind=item.kind,
@@ -323,7 +324,7 @@ def request_correction(item, actor, reason):
             revision=item.revision + 1,
             supersedes=item,
             reason=reason,
-            created_by=item.created_by,
+            created_by=actor,
             due_at=item.due_at,
             content_type=item.content_type,
             object_id=item.object_id,
@@ -460,10 +461,10 @@ def edit_attendance_marks(item, actor, statuses):
             if item.state == WorkItem.State.PUBLISHED and item.superseded_at is None:
                 cutoff = rules.attendance_cutoff_for(item.school).strftime("%H:%M")
                 raise WorkflowError(
-                    f"The {cutoff} edit cutoff has passed. Send a correction request instead of editing this register."
+                    f"This register is locked after the {cutoff} cutoff. Ask for a correction."
                 )
             raise WorkflowError(
-                f"You cannot edit this register while it is {item.get_state_display().lower()}."
+                "This register cannot be edited right now. Open a correction or ask the office."
             )
         allowed = set(AttendanceMark.Status.values)
         cleaned = {}
@@ -513,6 +514,252 @@ def edit_attendance_marks(item, actor, statuses):
             "Attendance marks updated.",
         )
         return item
+
+
+def record_late_arrival(item, actor, student, note=""):
+    """Same-day Absent→Late on a live register, before late_arrival_until.
+
+    Design: publish a new revision that copies marks and flips that one student
+    to Late, then supersede the previous live register. The original submitted
+    marks stay intact on the superseded row; audit events name who changed what.
+    """
+    from school.models import AttendanceMark, Student
+
+    note = " ".join((note or "").split())
+    with transaction.atomic():
+        item = _lock(item)
+        _require_full(item.school)
+        if item.kind != rules.ATTENDANCE:
+            raise WorkflowError("Only an attendance register can record a late arrival.")
+        if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+            raise WorkflowError("Late arrival can only be recorded on today's live register.")
+        if item.day != timezone.localdate():
+            raise WorkflowError("Late arrival is only for today. Ask for a correction for another day.")
+        now = timezone.now()
+        if now >= rules.late_arrival_deadline(now, item.school):
+            until = rules.late_arrival_until_for(item.school).strftime("%H:%M")
+            raise WorkflowError(
+                f"Late arrivals close at {until}. Ask for a correction to change this mark."
+            )
+        if rules.within_attendance_edit_window(item, now):
+            raise WorkflowError(
+                "You can still edit this register until the cutoff. Change the mark there instead."
+            )
+        if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+            raise WorkflowError("A correction is already in progress for this register.")
+        # Class teacher, cover marker who submitted, or cover for this section today.
+        if not _can_record_late_arrival(actor, item):
+            raise PermissionDenied
+        try:
+            student_obj = Student.objects.get(
+                pk=student.pk if hasattr(student, "pk") else int(student),
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            )
+        except (Student.DoesNotExist, TypeError, ValueError) as exc:
+            raise WorkflowError("Choose a student from this class.") from exc
+        mark = AttendanceMark.objects.filter(work_item=item, student=student_obj).first()
+        if mark is None or mark.status != AttendanceMark.Status.ABSENT:
+            raise WorkflowError("Only a student marked Absent can be changed to Late this way.")
+        students = list(
+            Student.objects.filter(
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            ).order_by("pk")
+        )
+        old_marks = {
+            m.student_id: m.status for m in AttendanceMark.objects.filter(work_item=item)
+        }
+        new_marks = dict(old_marks)
+        new_marks[student_obj.pk] = AttendanceMark.Status.LATE
+        revision = WorkItem.objects.create(
+            school=item.school,
+            kind=item.kind,
+            title=item.title,
+            section=item.section,
+            day=item.day,
+            late_entry=item.late_entry,
+            cover_for=item.cover_for,
+            cover_reason=item.cover_reason,
+            state=WorkItem.State.PUBLISHED,
+            revision=item.revision + 1,
+            supersedes=item,
+            reason=note or "Late arrival",
+            created_by=item.created_by,
+            submitted_by=actor,
+            submitted_at=now,
+            published_by=actor,
+            published_at=now,
+            edit_until=item.edit_until,
+        )
+        _copy_attendance_marks(item, revision)
+        AttendanceMark.objects.filter(work_item=revision, student=student_obj).update(
+            status=AttendanceMark.Status.LATE
+        )
+        audit_note = "Late arrival: Absent → Late."
+        if note:
+            audit_note = f"{audit_note} {note}"
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.CREATE,
+            "",
+            None,
+            {
+                **_values(revision),
+                "marks": _marks_payload(new_marks, students),
+            },
+            audit_note,
+        )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.PUBLISH,
+            WorkItem.State.DRAFT,
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            audit_note,
+        )
+        _release_predecessor(revision, actor, now)
+        return revision
+
+
+def apply_direct_correction(item, actor, statuses, reason):
+    """Relaxed mode: coordinator/admin publish a correction without a second approver."""
+    from school.models import AttendanceMark, Student
+
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise WorkflowError("A direct correction needs a reason.")
+    with transaction.atomic():
+        item = _lock(item)
+        _require_full(item.school)
+        if not rules.is_relaxed_approval(item.school):
+            raise WorkflowError(
+                "This school uses strict approval. Ask for a correction that a second person can approve."
+            )
+        if not access.can_review_work_item(actor, item):
+            raise PermissionDenied
+        if item.kind != rules.ATTENDANCE:
+            raise WorkflowError("Only an attendance register can be corrected this way.")
+        if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+            raise WorkflowError("Only the live published register can be corrected directly.")
+        now = timezone.now()
+        if rules.within_attendance_edit_window(item, now):
+            raise WorkflowError(
+                "You can still edit this register until the cutoff. A correction is not needed yet."
+            )
+        if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+            raise WorkflowError("A correction is already in progress for this register.")
+        allowed = set(AttendanceMark.Status.values)
+        cleaned = {}
+        for student_id, status in (statuses or {}).items():
+            status = (status or "").strip()
+            if status not in allowed:
+                raise WorkflowError("Choose Present, Absent, Late, or On leave for every student.")
+            cleaned[int(student_id)] = status
+        students = list(
+            Student.objects.filter(
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            ).order_by("pk")
+        )
+        if not students:
+            raise WorkflowError("This section has no students yet.")
+        missing = [s.pk for s in students if s.pk not in cleaned]
+        if missing:
+            raise WorkflowError("Choose a status for every student.")
+        old_marks = {
+            mark.student_id: mark.status
+            for mark in AttendanceMark.objects.filter(work_item=item)
+        }
+        new_marks = {student.pk: cleaned[student.pk] for student in students}
+        if old_marks == new_marks:
+            raise WorkflowError("There is nothing to change.")
+        label = "Direct correction, no second approver"
+        revision = WorkItem.objects.create(
+            school=item.school,
+            kind=item.kind,
+            title=item.title,
+            section=item.section,
+            day=item.day,
+            late_entry=item.late_entry,
+            cover_for=item.cover_for,
+            cover_reason=item.cover_reason,
+            state=WorkItem.State.PUBLISHED,
+            revision=item.revision + 1,
+            supersedes=item,
+            reason=f"{label}. {reason}",
+            created_by=actor,
+            submitted_by=actor,
+            submitted_at=now,
+            approved_by=actor,
+            approved_at=now,
+            published_by=actor,
+            published_at=now,
+            edit_until=item.edit_until,
+        )
+        for student in students:
+            AttendanceMark.objects.create(
+                school=item.school,
+                work_item=revision,
+                student=student,
+                status=cleaned[student.pk],
+            )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.CORRECTION,
+            "",
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            f"{label}. {reason}",
+        )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.PUBLISH,
+            WorkItem.State.DRAFT,
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            f"{label}. {reason}",
+        )
+        current = _values(item)
+        _record(
+            item,
+            actor,
+            AuditEvent.Action.CORRECTION,
+            item.state,
+            current,
+            current,
+            f"{label}. {reason}",
+        )
+        _release_predecessor(revision, actor, now)
+        return revision
+
+
+def _can_record_late_arrival(actor, item):
+    """Class teacher for the section, or the person who submitted a cover register."""
+    from school.models import User
+
+    if not actor.is_authenticated or actor.school_id != item.school_id:
+        return False
+    if item.section_id is None:
+        return False
+    if item.school.access_state() != item.school.Access.FULL:
+        return False
+    section = item.section
+    if (
+        actor.role == User.Role.TEACHER
+        and section.class_teacher_id
+        and section.class_teacher.user_id == actor.pk
+    ):
+        return True
+    # Cover marker (office or teacher) who submitted this live cover register.
+    return bool(item.is_cover and item.submitted_by_id == actor.pk)
 
 
 def _copy_attendance_marks(source, target):

@@ -51,6 +51,9 @@ ALL_KINDS = LIVE_ON_SUBMIT | NEEDS_APPROVAL
 ATTENDANCE_EDIT_CUTOFF = time(11, 0)
 
 
+LATE_ARRIVAL_UNTIL = time(14, 0)
+
+
 def attendance_cutoff_for(school):
     """The school's own cutoff, or 11:00 when that school has no settings row yet."""
     if school is None:
@@ -63,10 +66,43 @@ def attendance_cutoff_for(school):
     return row.attendance_edit_cutoff
 
 
+def late_arrival_until_for(school):
+    """Latest local time same-day Absent→Late is allowed without a full correction."""
+    if school is None:
+        return LATE_ARRIVAL_UNTIL
+    from school.models import SchoolSettings
+
+    row = SchoolSettings.objects.filter(school=school).only("late_arrival_until").first()
+    if row is None or row.late_arrival_until is None:
+        return LATE_ARRIVAL_UNTIL
+    return row.late_arrival_until
+
+
+def approval_mode_for(school):
+    from school.models import SchoolSettings
+
+    row = SchoolSettings.objects.filter(school=school).only("approval_mode").first()
+    if row is None:
+        return SchoolSettings.ApprovalMode.STRICT
+    return row.approval_mode or SchoolSettings.ApprovalMode.STRICT
+
+
+def is_relaxed_approval(school):
+    from school.models import SchoolSettings
+
+    return approval_mode_for(school) == SchoolSettings.ApprovalMode.RELAXED
+
+
 def attendance_edit_deadline(moment, school=None):
     local = timezone.localtime(moment)
     cutoff = attendance_cutoff_for(school)
     return local.replace(hour=cutoff.hour, minute=cutoff.minute, second=0, microsecond=0)
+
+
+def late_arrival_deadline(moment, school=None):
+    local = timezone.localtime(moment)
+    until = late_arrival_until_for(school)
+    return local.replace(hour=until.hour, minute=until.minute, second=0, microsecond=0)
 
 
 def within_attendance_edit_window(item, now):

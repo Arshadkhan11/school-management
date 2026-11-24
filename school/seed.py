@@ -16,7 +16,8 @@ from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from .accounts import apply_temporary_password
 from .demo import SECOND_PARENT_EMAIL
-from .models import ParentLink, School, SchoolSettings, Section, Student, Teacher, User
+from .calendar import seed_holidays
+from .models import CalendarEntry, ParentLink, School, SchoolSettings, Section, Student, Teacher, User
 from .tenancy import tenant_context
 
 TEACHERS = (
@@ -59,6 +60,7 @@ STUDENTS = (
 _APPEND_ONLY_TABLES = (
     "workflow_auditevent",
     "school_securityevent",
+    "school_schoolauditevent",
     "school_subscriptionpayment",
     "platform_platformauditevent",
 )
@@ -98,6 +100,7 @@ def reset_demo():
         from .models import AttendanceMark
 
         AttendanceMark.unscoped.all().delete()
+        CalendarEntry.unscoped.all().delete()
         Student.unscoped.all().delete()
         Section.unscoped.update(class_teacher=None)
         Section.unscoped.all().delete()
@@ -235,6 +238,7 @@ def seed_demo(*, allow_production=False):
                 ("P902114", SECOND_PARENT_EMAIL, "Rahul Gupta"),
                 credentials,
             )
+            seed_holidays(sunrise, today.year)
         lakeview = _school("Lakeview Academy", "lakeview", today - timedelta(days=1), School.Status.ACTIVE)
         with tenant_context(lakeview):
             SchoolSettings.objects.create(school=lakeview)
@@ -248,6 +252,7 @@ def seed_demo(*, allow_production=False):
                 ("P902114", "rahul.gupta@lakeview.test", "Rahul Gupta"),
                 credentials,
             )
+            seed_holidays(lakeview, today.year)
         _superuser, super_device, super_code, super_codes = _platform_user(
             "super", "Arun Mehta", User.Role.PLATFORM_SUPERUSER, credentials
         )

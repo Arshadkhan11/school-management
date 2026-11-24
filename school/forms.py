@@ -6,7 +6,8 @@ from django.contrib.auth.forms import AuthenticationForm
 from django.core.exceptions import ValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
-from .models import Section, Student, Teacher, User
+from .calendar import WEEKDAY_LABELS
+from .models import CalendarEntry, Section, Student, Teacher, User
 
 
 def clean_phone(value, required=False):
@@ -658,3 +659,113 @@ class StyleSampleForm(StyledForm):
         if not value:
             raise ValidationError("Choose a section.")
         return value
+
+
+class WeeklyOffsForm(StyledForm):
+    weekly_offs = forms.MultipleChoiceField(
+        label="Weekly days off",
+        choices=[(str(i), WEEKDAY_LABELS[i]) for i in range(7)],
+        widget=forms.CheckboxSelectMultiple,
+        required=False,
+        help_text="Days with no school every week. Default is Sunday.",
+    )
+
+    def clean_weekly_offs(self):
+        values = self.cleaned_data.get("weekly_offs") or []
+        return [int(v) for v in values]
+
+
+class CalendarEntryForm(StyledForm):
+    name = forms.CharField(
+        label="Name",
+        max_length=120,
+        error_messages={"required": "Enter a name."},
+    )
+    entry_type = forms.ChoiceField(
+        label="Type",
+        choices=CalendarEntry.EntryType.choices,
+        error_messages={"required": "Choose a type."},
+    )
+    start_date = forms.DateField(
+        label="Start date",
+        error_messages={"required": "Enter the start date.", "invalid": "Enter a date like 2026-01-26."},
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+    end_date = forms.DateField(
+        label="End date",
+        required=False,
+        help_text="Leave blank for a single day.",
+        error_messages={"invalid": "Enter a date like 2026-01-26."},
+        widget=forms.DateInput(attrs={"type": "date"}),
+    )
+
+    def clean_name(self):
+        name = " ".join((self.cleaned_data.get("name") or "").split())
+        if len(name) < 2:
+            raise ValidationError("Enter a name.")
+        return name
+
+    def clean(self):
+        cleaned = super().clean()
+        start = cleaned.get("start_date")
+        end = cleaned.get("end_date") or start
+        cleaned["end_date"] = end
+        if start and end and end < start:
+            self.add_error("end_date", "End date cannot be before the start date.")
+        return cleaned
+
+
+class BulkCalendarForm(StyledForm):
+    dates = forms.CharField(
+        label="Dates",
+        widget=forms.Textarea(attrs={"rows": 6}),
+        help_text="One per line: 2026-01-26 or 2026-01-26,Republic Day or 2026-10-20,2026-10-22,Diwali,holiday",
+        error_messages={"required": "Paste at least one date."},
+    )
+
+
+class SchoolAttendanceSettingsForm(StyledForm):
+    attendance_edit_cutoff = forms.TimeField(
+        label="Attendance edit cutoff",
+        help_text="Teachers can edit a submitted register until this time on the same day.",
+        widget=forms.TimeInput(attrs={"type": "time"}),
+    )
+    late_arrival_until = forms.TimeField(
+        label="Late arrival until",
+        help_text="Class teachers may change Absent to Late until this time, without a full correction.",
+        widget=forms.TimeInput(attrs={"type": "time"}),
+    )
+    approval_mode = forms.ChoiceField(
+        label="Correction approval",
+        choices=[
+            ("strict", "Strict — every correction needs a second approver"),
+            ("relaxed", "Relaxed — coordinators and admins may correct directly"),
+        ],
+        help_text="Teacher requests always need approval. Only the school admin can change this.",
+    )
+
+
+class LateArrivalForm(StyledForm):
+    student = forms.ChoiceField(
+        label="Student",
+        error_messages={"required": "Choose the student who arrived late."},
+    )
+    note = forms.CharField(
+        label="Note",
+        required=False,
+        max_length=200,
+        help_text="Optional.",
+    )
+
+    def __init__(self, *args, choices=(), **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields["student"].choices = [("", "Choose a student")] + list(choices)
+
+
+class DirectCorrectionForm(StyledForm):
+    reason = forms.CharField(
+        label="Reason",
+        widget=forms.Textarea(attrs={"rows": 3}),
+        error_messages={"required": "Say why you are correcting this register."},
+        help_text="Required. This is recorded as a direct correction with no second approver.",
+    )

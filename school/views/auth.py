@@ -36,9 +36,48 @@ def logout_view(request):
     return redirect("login")
 
 
+def _error_context(request):
+    school = getattr(request, "school", None) or getattr(getattr(request, "user", None), "school", None)
+    return {
+        "school_name": school.name if school else "",
+        "contact_office": "Contact your school office",
+    }
+
+
 def forbidden_page(request, exception=None):
-    return render(request, "403.html", status=403)
+    return render(
+        request,
+        "403.html",
+        {
+            **_error_context(request),
+            "title": "You do not have access to that page.",
+            "message": "You are signed in, but this page is not open to your role. Go back or contact your school office.",
+        },
+        status=403,
+    )
 
 
 def not_found_page(request, exception):
-    return render(request, "404.html", status=404)
+    return render(
+        request,
+        "404.html",
+        {
+            **_error_context(request),
+            "title": "That page is not here.",
+            "message": "Check the address, go back, or contact your school office if you expected to find something here.",
+        },
+        status=404,
+    )
+
+
+def server_error_page(request):
+    return render(
+        request,
+        "500.html",
+        {
+            **_error_context(request),
+            "title": "Something went wrong",
+            "message": "Please try again in a moment. If it keeps happening, contact your school office.",
+        },
+        status=500,
+    )

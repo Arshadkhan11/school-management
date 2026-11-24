@@ -81,10 +81,27 @@ class School(models.Model):
         return add_months(anchor, months)
 
 
+def default_weekly_offs():
+    """Sunday only (Python weekday 6)."""
+    return [6]
+
+
 class SchoolSettings(TenantModel):
-    """One row per school. attendance_edit_cutoff is local time."""
+    """One row per school. Times are local (Asia/Kolkata by default)."""
+
+    class ApprovalMode(models.TextChoices):
+        STRICT = "strict", "Strict"
+        RELAXED = "relaxed", "Relaxed"
 
     attendance_edit_cutoff = models.TimeField(default="11:00")
+    late_arrival_until = models.TimeField(default="14:00")
+    approval_mode = models.CharField(
+        max_length=20,
+        choices=ApprovalMode.choices,
+        default=ApprovalMode.STRICT,
+    )
+    # Python weekday numbers: Monday=0 … Sunday=6.
+    weekly_offs = models.JSONField(default=default_weekly_offs)
 
     class Meta:
         constraints = [
@@ -93,6 +110,18 @@ class SchoolSettings(TenantModel):
 
     def __str__(self):
         return f"Settings for {self.school_id}"
+
+    def weekly_off_weekdays(self):
+        values = self.weekly_offs if isinstance(self.weekly_offs, list) else default_weekly_offs()
+        cleaned = []
+        for item in values:
+            try:
+                day = int(item)
+            except (TypeError, ValueError):
+                continue
+            if 0 <= day <= 6 and day not in cleaned:
+                cleaned.append(day)
+        return cleaned or default_weekly_offs()
 
 
 class SubscriptionPaymentQuerySet(AppendOnlyQuerySet):
@@ -446,3 +475,87 @@ class ParentLink(TenantModel):
 
     def __str__(self):
         return f"{self.parent} → {self.student}"
+
+
+class CalendarEntry(TenantModel):
+    """Holiday, exam, event, or special working day for one school."""
+
+    class EntryType(models.TextChoices):
+        HOLIDAY = "holiday", "Holiday"
+        EXAM = "exam", "Exam"
+        EVENT = "event", "Event"
+        SPECIAL_WORKING = "special_working", "Special working day"
+
+    name = models.CharField(max_length=120)
+    entry_type = models.CharField(max_length=20, choices=EntryType.choices)
+    start_date = models.DateField()
+    end_date = models.DateField()
+
+    class Meta:
+        ordering = ["start_date", "pk"]
+        indexes = [models.Index(fields=["school", "start_date", "end_date"])]
+
+    def clean(self):
+        super().clean()
+        if self.end_date and self.start_date and self.end_date < self.start_date:
+            raise ValidationError({"end_date": "End date cannot be before the start date."})
+        if not (self.name or "").strip():
+            raise ValidationError({"name": "Enter a name."})
+
+    def save(self, *args, **kwargs):
+        self.name = " ".join((self.name or "").split())
+        if self.end_date is None and self.start_date is not None:
+            self.end_date = self.start_date
+        self.full_clean()
+        super().save(*args, **kwargs)
+
+    def covers(self, day):
+        return self.start_date <= day <= self.end_date
+
+    def __str__(self):
+        return f"{self.name} ({self.get_entry_type_display()})"
+
+
+class SchoolAuditEventQuerySet(AppendOnlyQuerySet):
+    pass
+
+
+class SchoolAuditEventManager(TenantManager):
+    queryset_class = SchoolAuditEventQuerySet
+
+
+class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
+    """School-scoped audit for calendar and settings (not tied to a work item)."""
+
+    class Action(models.TextChoices):
+        CALENDAR_CREATE = "calendar_create", "Calendar entry added"
+        CALENDAR_EDIT = "calendar_edit", "Calendar entry changed"
+        CALENDAR_DELETE = "calendar_delete", "Calendar entry removed"
+        SETTINGS_CHANGE = "settings_change", "Settings changed"
+        REPORT_EXPORT = "report_export", "Attendance report exported"
+
+    actor = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="school_audit_events",
+    )
+    action = models.CharField(max_length=32, choices=Action.choices)
+    note = models.TextField(blank=True)
+    old_value = models.JSONField(null=True, blank=True)
+    new_value = models.JSONField(null=True, blank=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    objects = SchoolAuditEventManager()
+    unscoped = UnscopedManager.from_queryset(SchoolAuditEventQuerySet)()
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+        indexes = [models.Index(fields=["school", "at"])]
+
+    def check_same_school(self):
+        _same(self.school_id, self.actor, "The actor")
+
+    def __str__(self):
+        return f"{self.get_action_display()} at {self.at}"

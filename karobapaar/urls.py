@@ -10,3 +10,4 @@ urlpatterns = [
 
 handler403 = "school.views.forbidden_page"
 handler404 = "school.views.not_found_page"
+handler500 = "school.views.server_error_page"

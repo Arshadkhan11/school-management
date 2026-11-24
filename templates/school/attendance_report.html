@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+{% block title %}{{ report.section.label }} · {{ month_label }} · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header report-toolbar no-print">
+    <div>
+      <h1 class="page-title">{{ report.section.label }}</h1>
+      <p class="lede">{{ month_label }}. Live registers only. Drafts and superseded revisions are not counted.</p>
+    </div>
+    <div class="mark-actions">
+      <a class="btn btn-secondary" href="{% url 'attendance_report_csv' report.section.pk %}?year={{ report.year }}&month={{ report.month }}">Download CSV</a>
+      <button type="button" class="btn btn-primary" onclick="window.print()">Print</button>
+    </div>
+  </div>
+
+  <p class="result-count">{{ report.working_days|length }} working day{{ report.working_days|length|pluralize }} in this month.</p>
+
+  <div class="stat-grid report-summary">
+    {% for row in report.rows %}
+      <article class="summary-card">
+        <h2>{{ row.student.full_name }}</h2>
+        <p class="stat-subtitle">Roll {{ row.student.roll_number }} · {{ row.student.admission_number }}</p>
+        <dl>
+          <div><dt>Working days</dt><dd>{{ row.working_days }}</dd></div>
+          <div><dt>Present</dt><dd>{{ row.present }}</dd></div>
+          <div><dt>Absent</dt><dd>{{ row.absent }}</dd></div>
+          <div><dt>Late</dt><dd>{{ row.late }}</dd></div>
+          <div><dt>On leave</dt><dd>{{ row.on_leave }}</dd></div>
+          <div><dt>Attendance</dt><dd>{{ row.percent }}%</dd></div>
+        </dl>
+      </article>
+    {% empty %}
+      {% include "components/empty_state.html" with title="No students" text="This section has no active students." only %}
+    {% endfor %}
+  </div>
+
+  <section class="dash-section">
+    <h2 class="section-title">Day-by-day</h2>
+    <div class="report-grid-wrap">
+      <table class="data-table report-grid">
+        <caption class="sr-only">Day by day attendance</caption>
+        <thead>
+          <tr>
+            <th scope="col">Student</th>
+            {% for day in report.days %}
+              <th scope="col">{{ day|date:"j" }}</th>
+            {% endfor %}
+            <th scope="col">%</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in report.rows %}
+            <tr>
+              <td data-label="Student" class="cell-strong">{{ row.student.full_name }}</td>
+              {% for cell in row.grid %}
+                <td data-label="{{ cell.day|date:'j M' }}" title="{{ cell.label }}">
+                  {% if cell.code == "present" %}P
+                  {% elif cell.code == "absent" %}A
+                  {% elif cell.code == "late" %}L
+                  {% elif cell.code == "on_leave" %}O
+                  {% elif cell.code == "off" %}—
+                  {% else %}·{% endif %}
+                </td>
+              {% endfor %}
+              <td data-label="%">{{ row.percent }}%</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

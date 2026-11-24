@@ -9,6 +9,7 @@
       <a class="nav-link{% if item.active %} is-active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>
         {% icon item.icon %}
         <span>{{ item.label }}</span>
+        {% if item.badge %}<span class="nav-badge" aria-label="{{ item.badge }} pending">{{ item.badge }}</span>{% endif %}
       </a>
     {% endfor %}
   </nav>

@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}Something went wrong · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="{% if not user.is_authenticated %}auth-card{% endif %}">
+    {% if school_name %}<p class="brand-mark">{{ school_name }}</p>{% endif %}
+    <h1 class="page-title">{{ title|default:"Something went wrong" }}</h1>
+    <p class="lede">{{ message|default:"Please try again in a moment." }}</p>
+    <div class="button-stack">
+      <a class="btn btn-secondary" href="javascript:history.back()">Back</a>
+      <a class="btn btn-primary" href="/">Go to your start page</a>
+    </div>
+    <p class="empty-text" style="margin-top:1rem">{{ contact_office|default:"Contact your school office" }}</p>
+  </div>
+{% endblock %}

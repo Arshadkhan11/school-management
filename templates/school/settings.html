@@ -4,6 +4,7 @@
   {% include "components/page_header.html" with title="Settings" lede="Your name is used in the greeting." only %}
   <form method="post" class="form-card" novalidate>
     {% csrf_token %}
+    <input type="hidden" name="action" value="profile">
     {% include "school/_form_errors.html" %}
     <div class="form-stack">
       {% for field in form %}
@@ -12,4 +13,29 @@
       {% include "components/button.html" with label="Save changes" only %}
     </div>
   </form>
+
+  {% if include_school and attendance_form %}
+    <section class="dash-section" style="margin-top:2rem">
+      {% include "components/page_header.html" with title="Attendance rules" lede="Cutoff, late arrivals, and how corrections are approved." only %}
+      <p class="lede">Current approval mode: <strong>{{ approval_mode_label }}</strong>.</p>
+      <form method="post" class="form-card" novalidate>
+        {% csrf_token %}
+        <input type="hidden" name="action" value="attendance_settings">
+        <div class="form-stack">
+          {% for field in attendance_form %}
+            {% include "components/form_field.html" with field=field only %}
+          {% endfor %}
+          {% include "components/button.html" with label="Save attendance settings" only %}
+        </div>
+      </form>
+      <p class="empty-text" style="margin-top:1rem">
+        <a class="text-link" href="{% url 'school_calendar' %}">Manage the school calendar</a>
+      </p>
+    </section>
+  {% elif approval_mode_label %}
+    <section class="dash-section" style="margin-top:2rem">
+      <h2 class="section-title">Attendance rules</h2>
+      <p class="lede">Correction approval is <strong>{{ approval_mode_label }}</strong>. Only the school admin can change it.</p>
+    </section>
+  {% endif %}
 {% endblock %}

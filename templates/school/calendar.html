@@ -1,0 +1,84 @@
+{% extends "base.html" %}
+{% block title %}School calendar · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="School calendar" lede="Weekly offs, holidays, exams, events, and special working days." only %}
+
+  <section class="dash-section">
+    <h2 class="section-title">Weekly days off</h2>
+    <form method="post" class="form-card" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="weekly_offs">
+      <div class="form-stack">
+        {% include "components/form_field.html" with field=weekly_form.weekly_offs only %}
+        {% include "components/button.html" with label="Save weekly offs" only %}
+      </div>
+    </form>
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Add an entry</h2>
+    <form method="post" class="form-card" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_entry">
+      <div class="form-stack">
+        {% for field in entry_form %}
+          {% include "components/form_field.html" with field=field only %}
+        {% endfor %}
+        {% include "components/button.html" with label="Add entry" only %}
+      </div>
+    </form>
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Bulk add</h2>
+    <form method="post" class="form-card" novalidate>
+      {% csrf_token %}
+      <input type="hidden" name="action" value="bulk_add">
+      <div class="form-stack">
+        {% include "components/form_field.html" with field=bulk_form.dates only %}
+        {% include "components/button.html" with label="Add dates" variant="secondary" only %}
+      </div>
+    </form>
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Entries</h2>
+    {% if not entries %}
+      {% include "components/empty_state.html" with title="No calendar entries yet" text="Add a holiday or special working day above." only %}
+    {% else %}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <caption class="sr-only">Calendar entries</caption>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Type</th>
+              <th scope="col">From</th>
+              <th scope="col">To</th>
+              <th scope="col">Actions</th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for entry in entries %}
+              <tr>
+                <td data-label="Name" class="cell-strong">{{ entry.name }}</td>
+                <td data-label="Type">{{ entry.get_entry_type_display }}</td>
+                <td data-label="From">{{ entry.start_date|date:"j M Y" }}</td>
+                <td data-label="To">{{ entry.end_date|date:"j M Y" }}</td>
+                <td data-label="Actions" class="table-action">
+                  <a href="{% url 'school_calendar_edit' entry.pk %}">Edit</a>
+                  <form method="post" style="display:inline">
+                    {% csrf_token %}
+                    <input type="hidden" name="action" value="delete_entry">
+                    <input type="hidden" name="entry" value="{{ entry.pk }}">
+                    <button type="submit" class="text-link" style="background:none;border:0;padding:0;cursor:pointer;color:#9f1239;font-weight:700;min-height:44px">Remove</button>
+                  </form>
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

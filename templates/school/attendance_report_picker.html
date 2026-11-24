@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Attendance reports · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Attendance reports" lede="Monthly summary and day-by-day grid from live registers only." only %}
+  {% if not sections %}
+    {% include "components/empty_state.html" with title="No classes yet" text="When sections are set up, monthly reports will appear here." only %}
+  {% else %}
+    <div class="form-stack">
+      {% for section in sections %}
+        <article class="form-card">
+          <h2 class="section-title">{{ section.label }}</h2>
+          <form method="get" action="{% url 'attendance_report' section.pk %}" class="search-form">
+            <div class="search-field field">
+              <label class="field-label" for="month-{{ section.pk }}">Month</label>
+              <select class="field-input" id="month-{{ section.pk }}" name="month">
+                {% for num, label in months %}
+                  <option value="{{ num }}"{% if num == month %} selected{% endif %}>{{ label }}</option>
+                {% endfor %}
+              </select>
+            </div>
+            <div class="search-field field">
+              <label class="field-label" for="year-{{ section.pk }}">Year</label>
+              <input class="field-input" id="year-{{ section.pk }}" type="number" name="year" value="{{ year }}" min="2000" max="2100">
+            </div>
+            {% include "components/button.html" with label="Open report" only %}
+          </form>
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

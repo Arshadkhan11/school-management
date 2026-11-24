@@ -109,6 +109,26 @@ The stylesheet is already built at `static/css/app.css`. Rebuild it without Node
 
 That script downloads the Tailwind standalone CLI for your machine into `bin/` (gitignored) and writes `static/css/app.css`.
 
+## Responsive audit screenshots
+
+`docs/screenshots/` is gitignored (local captures only). With the app running on port 8741 and demo credentials in `/tmp/demo-creds.json` (written by a local seed helper, never committed):
+
+```bash
+# Install Playwright once (Chromium)
+npm install --no-save playwright
+npx playwright install chromium
+
+# Seed demo schools, capture passwords once
+.venv/bin/python manage.py seed --reset
+# Copy printed passwords into /tmp/demo-creds.json as {"A184220":"…","T184220":"…",…}
+
+SECTION_ID=<class-6-a-section-pk> node scripts/responsive-audit.mjs
+# Optional tighter layout pass:
+SECTION_ID=<class-6-a-section-pk> node scripts/responsive-audit-precise.mjs
+```
+
+Screenshots land in `docs/screenshots/`. Re-run after CSS or layout changes.
+
 ## Tests
 
 ```bash

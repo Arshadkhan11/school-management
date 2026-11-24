@@ -1,6 +1,6 @@
 """Attendance screens. State changes go through workflow.services only."""
 
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
@@ -11,7 +11,13 @@ from django.utils import timezone
 
 from workflow.forms import CorrectionForm, ReturnForm
 from workflow.models import WorkItem
-from workflow.services import WorkflowError, approve, return_to_author
+from workflow.services import (
+    WorkflowError,
+    apply_direct_correction,
+    approve,
+    record_late_arrival,
+    return_to_author,
+)
 
 from ..access import eligible_approvers, role_required
 from ..attendance import (
@@ -40,7 +46,9 @@ from ..attendance import (
     submitted_after_cutoff,
     tally,
 )
-from ..models import Section, Student, User
+from ..calendar import day_status, is_working_day
+from ..forms import DirectCorrectionForm, LateArrivalForm
+from ..models import AttendanceMark, Section, Student, User
 
 
 def attendance_home(request):
@@ -163,10 +171,18 @@ def attendance_corrections(request):
                 "no_eligible_approver": not approvers,
             }
         )
+    from workflow import rules as workflow_rules
+
+    mode = workflow_rules.approval_mode_for(school)
     return render(
         request,
         "school/attendance_corrections.html",
-        {"rows": rows, "return_form": ReturnForm()},
+        {
+            "rows": rows,
+            "return_form": ReturnForm(),
+            "approval_mode": mode,
+            "approval_mode_label": "Relaxed" if mode == "relaxed" else "Strict",
+        },
     )
 
 
@@ -355,6 +371,7 @@ def _parent_attendance(request):
 
 def _show_register(request, section, day, missing_ids=(), chosen=None, form_error=""):
     read_only = request.user.role == User.Role.MANAGEMENT
+    status = day_status(section.school, day)
     item = register_for_editor(section, day)
     live = live_version(section, day)
     students = list(active_students(section))
@@ -364,19 +381,46 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
         not read_only
         and item is None
         and day == school_today()
+        and status["working"]
         and can_mark(request.user, section, day)
         and students
     ):
         try:
             item = ensure_register(request.user, section, day)
         except (WorkflowError, PermissionDenied) as exc:
-            messages.error(request, str(exc) if isinstance(exc, WorkflowError) else "Not allowed.")
+            messages.error(
+                request,
+                str(exc) if isinstance(exc, WorkflowError) else "You do not have access to do that. Ask the school office.",
+            )
             return redirect("attendance")
-    mode = editor_mode(request.user, item)
+    display = item or live
+    mode = editor_mode(request.user, display)
     if read_only:
-        mode = {**mode, "can_edit": False, "can_submit": False, "can_correct": False, "read_only": True}
+        mode = {
+            **mode,
+            "can_edit": False,
+            "can_submit": False,
+            "can_correct": False,
+            "can_late_arrival": False,
+            "can_direct_correct": False,
+            "read_only": True,
+        }
     can_edit = bool(students) and mode["can_edit"] and not read_only
-    cover_item = item or live
+    cover_item = display
+    absent_choices = [
+        (str(row["student"].pk), row["student"].full_name)
+        for row in mark_rows(section, display)
+        if row["status"] == AttendanceMark.Status.ABSENT
+    ]
+    late_form = LateArrivalForm(choices=absent_choices) if mode.get("can_late_arrival") else None
+    # Recent working days for late-entry navigation (past 14 calendar days).
+    recent_working = []
+    if request.user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
+        today = school_today()
+        for offset in range(1, 15):
+            past = today - timedelta(days=offset)
+            if is_working_day(section.school, past):
+                recent_working.append(past)
     return render(
         request,
         "school/attendance_sheet.html",
@@ -385,8 +429,8 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             "day": day,
             "item": item,
             "live": live,
-            "rows": mark_rows(section, item or live, missing_ids, chosen),
-            "counts": tally(item or live),
+            "rows": mark_rows(section, display, missing_ids, chosen),
+            "counts": tally(display),
             "can_mark": can_edit,
             "mode": mode,
             "missing": bool(missing_ids),
@@ -394,9 +438,15 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             "is_today": day == school_today(),
             "late_entry": bool(item and item.late_entry),
             "can_open_late": (not read_only) and can_open_late_entry(request.user, section, day),
-            "can_mark_cover": (not read_only) and can_start_cover(request.user, section, day),
+            "can_mark_cover": (not read_only)
+            and status["working"]
+            and can_start_cover(request.user, section, day),
             "cover_label": cover_item.cover_label if cover_item and cover_item.is_cover else "",
             "correction_form": CorrectionForm(),
+            "late_arrival_form": late_form,
+            "direct_correction_form": DirectCorrectionForm(),
+            "day_status": status,
+            "recent_working_days": recent_working,
             "read_only": read_only,
             "detail_url": reverse("attendance_register", args=[item.pk]) if item else (
                 reverse("attendance_register", args=[live.pk]) if live else ""
@@ -468,6 +518,67 @@ def _handle_section_post(request, section, day):
             request,
             "Correction started. The original stays live until this one is approved.",
         )
+        return _section_redirect(section, day)
+
+    if action == "late_arrival":
+        item = live_version(section, day)
+        if item is None:
+            raise Http404
+        absent_choices = [
+            (str(row["student"].pk), row["student"].full_name)
+            for row in mark_rows(section, item)
+            if row["status"] == AttendanceMark.Status.ABSENT
+        ]
+        form = LateArrivalForm(request.POST, choices=absent_choices)
+        if not form.is_valid():
+            return _show_register(
+                request,
+                section,
+                day,
+                form_error="Choose the student who arrived late.",
+            )
+        try:
+            student = Student.objects.get(
+                pk=form.cleaned_data["student"],
+                school=request.user.school,
+                section=section,
+            )
+            record_late_arrival(item, request.user, student, form.cleaned_data.get("note") or "")
+        except PermissionDenied:
+            raise
+        except (Student.DoesNotExist, WorkflowError) as exc:
+            messages.error(
+                request,
+                str(exc) if isinstance(exc, WorkflowError) else "Choose a student from this class.",
+            )
+            return _section_redirect(section, day)
+        messages.success(request, "Late arrival recorded.")
+        return _section_redirect(section, day)
+
+    if action == "direct_correct":
+        item = live_version(section, day)
+        if item is None:
+            raise Http404
+        form = DirectCorrectionForm(request.POST)
+        students = list(active_students(section))
+        chosen, missing = posted_statuses(students, request.POST)
+        if not form.is_valid() or missing:
+            return _show_register(
+                request,
+                section,
+                day,
+                missing_ids=missing,
+                chosen=chosen,
+                form_error="A direct correction needs a reason and a status for every student.",
+            )
+        try:
+            apply_direct_correction(item, request.user, chosen, form.cleaned_data["reason"])
+        except PermissionDenied:
+            raise
+        except WorkflowError as exc:
+            messages.error(request, str(exc))
+            return _section_redirect(section, day)
+        messages.success(request, "Direct correction published. No second approver.")
         return _section_redirect(section, day)
 
     item = register_for_editor(section, day)

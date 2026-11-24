@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Edit calendar entry · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Edit calendar entry" lede=entry.name only %}
+  <form method="post" class="form-card" novalidate>
+    {% csrf_token %}
+    <div class="form-stack">
+      {% for field in form %}
+        {% include "components/form_field.html" with field=field only %}
+      {% endfor %}
+      {% include "components/button.html" with label="Save entry" only %}
+      <a class="text-link" href="{% url 'school_calendar' %}">Back to calendar</a>
+    </div>
+  </form>
+{% endblock %}

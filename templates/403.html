@@ -2,6 +2,13 @@
 {% block title %}No access · KaroBapaar{% endblock %}
 {% block content %}
   <div class="{% if not user.is_authenticated %}auth-card{% endif %}">
-    {% include "components/empty_state.html" with title="You do not have access to that page." text="If you need it, ask the school office." action_label="Go to your start page" action_url="/" only %}
+    {% if school_name %}<p class="brand-mark">{{ school_name }}</p>{% endif %}
+    <h1 class="page-title">{{ title|default:"You do not have access to that page." }}</h1>
+    <p class="lede">{{ message|default:"If you need it, ask the school office." }}</p>
+    <div class="button-stack">
+      <a class="btn btn-secondary" href="javascript:history.back()">Back</a>
+      <a class="btn btn-primary" href="{% url 'home' %}">Go to your start page</a>
+    </div>
+    <p class="empty-text" style="margin-top:1rem">{{ contact_office|default:"Contact your school office" }}</p>
   </div>
 {% endblock %}

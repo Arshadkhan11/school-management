@@ -227,7 +227,11 @@ class AttendanceWorkflowTests(TestCase):
         )
 
     def test_late_entry_by_admin_is_flagged_and_audited(self):
-        past = self.day - timedelta(days=2)
+        from school.calendar import is_working_day
+
+        past = self.day - timedelta(days=1)
+        while not is_working_day(self.school, past):
+            past -= timedelta(days=1)
         self.client.force_login(self.admin)
         url = reverse("attendance_section_day", args=[self.section.pk, past.isoformat()])
         opened = self.client.post(url, {"action": "open_late"}, follow=True)

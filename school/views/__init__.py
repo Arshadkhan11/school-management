@@ -1,6 +1,8 @@
 from .accounts import password_change, school_user_active, school_user_reset, school_users
 from .attendance import attendance_corrections, attendance_home, attendance_register, attendance_section
-from .auth import SignInView, forbidden_page, logout_view, not_found_page
+from .auth import SignInView, forbidden_page, logout_view, not_found_page, server_error_page
+from .calendar_views import calendar_edit, calendar_home
+from .report_views import attendance_report, attendance_report_csv, attendance_report_picker
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
 from .people import (
     my_class,
@@ -32,7 +34,12 @@ __all__ = [
     "attendance_corrections",
     "attendance_home",
     "attendance_register",
+    "attendance_report",
+    "attendance_report_csv",
+    "attendance_report_picker",
     "attendance_section",
+    "calendar_edit",
+    "calendar_home",
     "forbidden_page",
     "home",
     "later_page",
@@ -54,6 +61,7 @@ __all__ = [
     "school_user_active",
     "school_user_reset",
     "school_users",
+    "server_error_page",
     "settings_page",
     "student_archive",
     "student_create",

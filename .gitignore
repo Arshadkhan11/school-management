@@ -13,3 +13,5 @@ staticfiles/
 node_modules/
 package-lock.json
 package.json
+docs/screenshots/**
+!docs/screenshots/.gitkeep
