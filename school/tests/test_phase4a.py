@@ -411,7 +411,10 @@ class ApprovalAndLateTests(OfficeCase):
             revised = record_late_arrival(live, self.teacher.user, self.s1, "Traffic")
         mark = AttendanceMark.objects.get(work_item=revised, student=self.s1)
         self.assertEqual(mark.status, AttendanceMark.Status.LATE)
-        self.assertTrue(revised.events.filter(note__icontains="Late arrival").exists())
+        self.assertIn(f"Late arrival: {self.s1.full_name}", revised.reason)
+        self.assertTrue(
+            revised.events.filter(note__startswith=f"Late arrival: {self.s1.full_name}").exists()
+        )
         live.refresh_from_db()
         self.assertIsNotNone(live.superseded_at)
 

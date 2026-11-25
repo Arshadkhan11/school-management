@@ -574,6 +574,7 @@ def record_late_arrival(item, actor, student, note=""):
         }
         new_marks = dict(old_marks)
         new_marks[student_obj.pk] = AttendanceMark.Status.LATE
+        label = f"Late arrival: {student_obj.full_name}"
         revision = WorkItem.objects.create(
             school=item.school,
             kind=item.kind,
@@ -586,7 +587,7 @@ def record_late_arrival(item, actor, student, note=""):
             state=WorkItem.State.PUBLISHED,
             revision=item.revision + 1,
             supersedes=item,
-            reason=note or "Late arrival",
+            reason=f"{label}. {note}" if note else label,
             created_by=item.created_by,
             submitted_by=actor,
             submitted_at=now,
@@ -598,9 +599,9 @@ def record_late_arrival(item, actor, student, note=""):
         AttendanceMark.objects.filter(work_item=revision, student=student_obj).update(
             status=AttendanceMark.Status.LATE
         )
-        audit_note = "Late arrival: Absent → Late."
+        audit_note = label
         if note:
-            audit_note = f"{audit_note} {note}"
+            audit_note = f"{audit_note}. {note}"
         _record(
             revision,
             actor,
