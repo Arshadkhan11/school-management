@@ -7,7 +7,11 @@ staticfiles/
 .DS_Store
 .env
 .env.local
+.env.staging
+.env.production
 *.pem
+*.key
+deploy/certs/
 .gitleaks.toml.bak
 /tmp/
 node_modules/

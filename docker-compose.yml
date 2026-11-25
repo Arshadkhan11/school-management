@@ -1,0 +1,128 @@
+# Staging (and later production) stack for one DigitalOcean droplet.
+# Config comes from an env file on the server (see env_file). Never commit secrets.
+#
+# Proxy: Caddy — see deploy/Caddyfile for why (origin cert mount + short config).
+# Swap Postgres for a managed database later by pointing DATABASE_URL at it and
+# removing the `db` service dependency.
+
+name: karobapaar
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${ORIGIN_CERT_DIR:-/etc/karobapaar/certs}:/etc/caddy/certs:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    environment:
+      CADDY_ACME_EMAIL: ${CADDY_ACME_EMAIL:-ops@example.com}
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.50"
+    networks:
+      - edge
+
+  app:
+    image: ${APP_IMAGE:-ghcr.io/arshadkhan11/school-management:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-/etc/karobapaar/staging.env}
+    environment:
+      APP_ENV: ${APP_ENV:-staging}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 40s
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: "1.0"
+    networks:
+      - edge
+      - data
+
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-karobapaar}
+      POSTGRES_USER: ${POSTGRES_USER:-karobapaar}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in the env file}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    # Database is never published to the host — only reachable on the data network.
+    expose:
+      - "5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: "0.75"
+    networks:
+      - data
+
+  backup:
+    build:
+      context: ./deploy/backup
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-/etc/karobapaar/staging.env}
+    environment:
+      DATABASE_URL: postgres://${POSTGRES_USER:-karobapaar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-karobapaar}
+    depends_on:
+      db:
+        condition: service_healthy
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.25"
+    networks:
+      - data
+
+volumes:
+  pgdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  edge:
+  # Not published on the host; backup needs egress to Spaces for uploads.
+  data:

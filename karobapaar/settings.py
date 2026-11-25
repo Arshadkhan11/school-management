@@ -114,6 +114,9 @@ INSTALLED_APPS = [
 
 MIDDLEWARE = [
     "django.middleware.security.SecurityMiddleware",
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    "school.middleware.CloudflareClientIPMiddleware",
+    "school.middleware.RequestLogMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -273,25 +276,121 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+if DEBUG or RUNNING_TESTS:
+    _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
+elif os.environ.get("KAROBAPAAR_BUILD") == "1":
+    # Build image: compress without strict manifest cross-checks.
+    _static_backend = "whitenoise.storage.CompressedStaticFilesStorage"
+else:
+    _static_backend = "whitenoise.storage.CompressedManifestStaticFilesStorage"
+STORAGES = {
+    "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
+    "staticfiles": {"BACKEND": _static_backend},
+}
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+# Behind Cloudflare + Caddy: trust the proxy proto/host headers.
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+_SECURE_SSL_REDIRECT = os.environ.get(
+    "DJANGO_SECURE_SSL_REDIRECT",
+    "0" if (DEBUG or RUNNING_TESTS or os.environ.get("KAROBAPAAR_BUILD") == "1") else "1",
+) == "1"
+SECURE_SSL_REDIRECT = _SECURE_SSL_REDIRECT
+SECURE_HSTS_SECONDS = 0 if (DEBUG or RUNNING_TESTS) else int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not (DEBUG or RUNNING_TESTS)
+SECURE_HSTS_PRELOAD = False
+SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = "same-origin"
+X_FRAME_OPTIONS = "DENY"
 
 _csrf_default = (
     "http://127.0.0.1:8741,http://localhost:8741"
     if DEBUG or RUNNING_TESTS
     else ""
 )
-CSRF_TRUSTED_ORIGINS = [
-    origin
+_csrf_from_env = [
+    origin.strip()
     for origin in os.environ.get("CSRF_TRUSTED_ORIGINS", _csrf_default).split(",")
-    if origin
+    if origin.strip()
 ]
+# Wildcard school subdomains (Django 4+ supports https://*.example.com).
+if BASE_DOMAIN and not (DEBUG or RUNNING_TESTS):
+    for candidate in (
+        f"https://{BASE_DOMAIN}",
+        f"https://*.{BASE_DOMAIN}",
+        f"https://admin.{BASE_DOMAIN}",
+    ):
+        if candidate not in _csrf_from_env:
+            _csrf_from_env.append(candidate)
+CSRF_TRUSTED_ORIGINS = _csrf_from_env
 
 # Optional: show sample usernames on the sign-in page (never passwords).
 SHOW_DEMO_LOGINS = DEBUG and os.environ.get("SHOW_DEMO_LOGINS", "0") == "1"
 
+# Staging banner (also shown on the login page). Empty = no banner.
+TEST_BANNER_TEXT = os.environ.get("TEST_BANNER_TEXT", "").strip()
+
+# Structured JSON logs to stdout (request id, school slug, user id — never names).
+LOGGING = {
+    "version": 1,
+    "disable_existing_loggers": False,
+    "filters": {
+        "request_context": {
+            "()": "school.logging_utils.RequestContextFilter",
+        },
+    },
+    "formatters": {
+        "json": {
+            "()": "school.logging_utils.JsonFormatter",
+        },
+        "simple": {
+            "format": "%(levelname)s %(name)s %(message)s",
+        },
+    },
+    "handlers": {
+        "console": {
+            "class": "logging.StreamHandler",
+            "filters": ["request_context"],
+            "formatter": "json" if not (DEBUG or RUNNING_TESTS) else "simple",
+        },
+    },
+    "root": {
+        "handlers": ["console"],
+        "level": os.environ.get("LOG_LEVEL", "INFO"),
+    },
+    "loggers": {
+        "django.request": {"level": "WARNING", "propagate": True},
+        "django.security": {"level": "WARNING", "propagate": True},
+        "karobapaar.request": {"level": "INFO", "propagate": False, "handlers": ["console"]},
+        "axes": {"level": "WARNING", "propagate": True},
+    },
+}
+
+# Sentry (optional). Never send PII; scrub common sensitive keys.
+_sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
+if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
+    import sentry_sdk
+    from sentry_sdk.integrations.django import DjangoIntegration
+
+    def _sentry_before_send(event, hint):
+        from school.logging_utils import scrub_value
+
+        return scrub_value(event)
+
+    sentry_sdk.init(
+        dsn=_sentry_dsn,
+        integrations=[DjangoIntegration()],
+        send_default_pii=False,
+        traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
+        environment=os.environ.get("SENTRY_ENVIRONMENT", os.environ.get("APP_ENV", "staging")),
+        before_send=_sentry_before_send,
+    )
+
 # Fail fast in production if a required value is still a placeholder.
-if not DEBUG and not RUNNING_TESTS:
+# Build-time collectstatic sets KAROBAPAAR_BUILD=1 and may use throwaways.
+if not DEBUG and not RUNNING_TESTS and os.environ.get("KAROBAPAAR_BUILD") != "1":
     for name in ("DJANGO_SECRET_KEY", "ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"):
         raw = os.environ.get(name, "").strip()
         if not raw or _is_placeholder(raw):

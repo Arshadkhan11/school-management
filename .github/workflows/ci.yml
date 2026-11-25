@@ -1,0 +1,57 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests + migration safety + image build
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: karobapaar_test
+          POSTGRES_USER: karobapaar
+          POSTGRES_PASSWORD: karobapaar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U karobapaar -d karobapaar_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: karobapaar.test_settings
+      DJANGO_SECRET_KEY: ci-only-throwaway-key-not-for-deployment
+      DJANGO_DEBUG: "0"
+      ALLOWED_HOSTS: testserver,localhost,127.0.0.1,.localhost
+      BASE_DOMAIN: localhost
+      DATABASE_URL: postgres://karobapaar:karobapaar@localhost:5432/karobapaar_test
+      KAROBAPAAR_TESTING: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+
+      - name: Install dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Migration safety
+        run: python scripts/check-migration-safety.py
+
+      - name: Run tests
+        run: python manage.py test --verbosity=1
+
+      - name: Build image
+        run: docker build -t karobapaar:ci-${{ github.sha }} .

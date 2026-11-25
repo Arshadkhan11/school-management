@@ -21,6 +21,20 @@ Every secret and host-specific value comes from the environment (or a local `.en
 | `CSRF_TRUSTED_ORIGINS` | Often | Comma-separated origins for CSRF, e.g. `https://school.example.com`. |
 | `SHOW_DEMO_LOGINS` | No | `1` only with DEBUG to show sample usernames on sign-in (never passwords). |
 | `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. |
+| `TEST_BANNER_TEXT` | No | When set, shows a banner on every page (staging: `TEST VERSION. Do not enter real data.`). |
+| `SENTRY_DSN` | No | Error tracking. Empty disables. `send_default_pii` is off. |
+
+## Staging deploy
+
+Docker Compose on a DigitalOcean droplet behind Cloudflare (Full / strict, Origin Certificate). See:
+
+- [docs/deploy.md](docs/deploy.md) — droplet, DNS, certs, GitHub secrets, first school
+- [docs/runbook.md](docs/runbook.md) — deploy, roll back, restore, morning checks
+- [docs/restore.md](docs/restore.md) — encrypted backup restore
+- [docs/monitoring.md](docs/monitoring.md) — alerts and Grafana Alloy sketch
+- [docs/migrations.md](docs/migrations.md) — expand/contract rule
+
+Proxy is **Caddy** (short Origin Certificate config). Env file lives on the server only (`.env.staging.example`).
 
 Copy `.env.example` to `.env` and generate a secret key:
 

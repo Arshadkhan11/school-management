@@ -5,3 +5,7 @@ django-otp>=1.5,<2
 django-axes>=7,<9
 argon2-cffi>=23,<26
 python-dotenv>=1.0,<2
+gunicorn>=23,<25
+whitenoise>=6.7,<7
+sentry-sdk>=2.19,<3
+psycopg[binary]>=3.2,<4

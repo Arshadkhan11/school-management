@@ -12,6 +12,11 @@
 </head>
 <body class="{% if user.is_authenticated %}app{% else %}auth-page{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a class="skip-link" href="#main">Skip to content</a>
+  {% if test_banner_text %}
+    <div class="banner banner-warning test-banner" role="status" style="border-radius:0;margin:0;justify-content:center;text-align:center">
+      <p><strong>{{ test_banner_text }}</strong></p>
+    </div>
+  {% endif %}
   {% if user.is_authenticated %}
   <div class="app-shell">
     {% include "school/_sidebar.html" %}

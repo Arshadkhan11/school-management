@@ -1,16 +1,24 @@
 """Resolve the school from the host, then enforce subscription and password rules."""
 
+from __future__ import annotations
+
+import logging
+import time
+import uuid
+
 from django.conf import settings
 from django.contrib.auth import logout
 from django.shortcuts import redirect, render
-from django.urls import reverse
 
+from .cloudflare import client_ip_from_request
 from .models import School
 from .tenancy import tenant_context
 
 # These posts stay available when the school is read-only.
 _READ_ONLY_ALLOWED = ("/login/", "/logout/", "/account/password/")
-_PLATFORM_PREFIXES = ("/platform/", "/api/", "/admin/", "/login/", "/logout/", "/account/", "/static/")
+_PLATFORM_PREFIXES = ("/platform/", "/api/", "/admin/", "/login/", "/logout/", "/account/", "/static/", "/health")
+
+request_logger = logging.getLogger("karobapaar.request")
 
 
 def host_name(request):
@@ -30,11 +38,77 @@ def school_slug_from_host(host):
     return None
 
 
+class CloudflareClientIPMiddleware:
+    """Rewrite REMOTE_ADDR from CF-Connecting-IP only when the peer is Cloudflare.
+
+    Must run before django-axes and any rate limiter so one school's failures
+    cannot lock every school behind the shared proxy IP.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        real_ip = client_ip_from_request(request.META)
+        if real_ip:
+            request.META["REMOTE_ADDR"] = real_ip
+            request.client_ip = real_ip
+        else:
+            request.client_ip = request.META.get("REMOTE_ADDR") or ""
+        return self.get_response(request)
+
+
+class RequestLogMiddleware:
+    """Assign a request id and emit one structured access log line per response."""
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        request.request_id = request_id
+        started = time.perf_counter()
+        response = self.get_response(request)
+        duration_ms = int((time.perf_counter() - started) * 1000)
+        response["X-Request-ID"] = request_id
+
+        user = getattr(request, "user", None)
+        user_id = "-"
+        if user is not None and getattr(user, "is_authenticated", False):
+            user_id = str(user.pk)
+
+        school = getattr(request, "school", None)
+        school_slug = school.slug if school is not None else (
+            "admin" if getattr(request, "is_platform_host", False) else "-"
+        )
+
+        request_logger.info(
+            "request",
+            extra={
+                "request_id": request_id,
+                "school_slug": school_slug,
+                "user_id": user_id,
+                "path": request.path,
+                "method": request.method,
+                "status_code": response.status_code,
+                "duration_ms": duration_ms,
+                "client_ip": getattr(request, "client_ip", request.META.get("REMOTE_ADDR", "-")),
+            },
+        )
+        return response
+
+
 class TenantMiddleware:
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
+        # Health is host-agnostic: load balancers and Compose hit it without a school.
+        if request.path == "/health":
+            request.school = None
+            request.is_platform_host = False
+            return self.get_response(request)
+
         slug = school_slug_from_host(host_name(request))
         request.school = None
         request.is_platform_host = False
@@ -90,7 +164,7 @@ class TenantMiddleware:
         if not user.is_authenticated:
             return None
         path = request.path
-        if path.startswith("/logout") or path.startswith("/static/"):
+        if path.startswith("/logout") or path.startswith("/static/") or path == "/health":
             return None
         if user.must_change_password and not path.startswith("/account/password/"):
             return redirect("password_change")

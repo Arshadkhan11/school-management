@@ -1,0 +1,175 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target environment
+        required: true
+        default: staging
+        type: choice
+        options: [staging, production]
+      force:
+        description: Bypass 07:00–12:00 IST working-day window
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    name: Deploy window guard
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check window
+        run: |
+          FORCE_FLAG=""
+          if [[ "${{ github.event.inputs.force || 'false' }}" == "true" ]]; then
+            FORCE_FLAG="--force"
+          fi
+          python scripts/deploy-window-guard.py $FORCE_FLAG
+
+  test:
+    name: Tests
+    needs: guard
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: karobapaar_test
+          POSTGRES_USER: karobapaar
+          POSTGRES_PASSWORD: karobapaar
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U karobapaar -d karobapaar_test"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DJANGO_SETTINGS_MODULE: karobapaar.test_settings
+      DJANGO_SECRET_KEY: ci-only-throwaway-key-not-for-deployment
+      ALLOWED_HOSTS: testserver,localhost,127.0.0.1,.localhost
+      BASE_DOMAIN: localhost
+      DATABASE_URL: postgres://karobapaar:karobapaar@localhost:5432/karobapaar_test
+      KAROBAPAAR_TESTING: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - run: python scripts/check-migration-safety.py
+      - run: python manage.py test --verbosity=1
+
+  build:
+    name: Build and push image
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image: ${{ steps.meta.outputs.image }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image name
+        id: meta
+        run: |
+          OWNER_LC='${{ github.repository_owner }}'
+          OWNER_LC="${OWNER_LC,,}"
+          REPO_LC='${{ github.event.repository.name }}'
+          REPO_LC="${REPO_LC,,}"
+          echo "image=ghcr.io/${OWNER_LC}/${REPO_LC}:${{ github.sha }}" >>"$GITHUB_OUTPUT"
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: ${{ steps.meta.outputs.image }}
+
+  deploy:
+    name: Deploy to environment
+    needs: build
+    runs-on: ubuntu-latest
+    environment: ${{ github.event.inputs.environment || 'staging' }}
+    env:
+      APP_IMAGE: ${{ needs.build.outputs.image }}
+      DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/karobapaar' }}
+      ENV_FILE: ${{ vars.ENV_FILE || '/etc/karobapaar/staging.env' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          chmod 600 ~/.ssh/id_ed25519
+          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
+
+      - name: Deploy over SSH
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          IMAGE="${APP_IMAGE}"
+          ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" bash -s <<EOF
+          set -euo pipefail
+          cd "${DEPLOY_PATH}"
+          PREV="\$(grep -E '^APP_IMAGE=' "${ENV_FILE}" | tail -n1 | cut -d= -f2- || true)"
+          echo "Previous image: \${PREV:-none}"
+          echo "New image: ${IMAGE}"
+
+          # Pre-deploy backup (best-effort if backup service exists).
+          docker compose --env-file "${ENV_FILE}" run --rm backup once || \
+            echo "WARN: pre-deploy backup skipped or failed"
+
+          # Point env file at the new image tag.
+          if grep -q '^APP_IMAGE=' "${ENV_FILE}"; then
+            sed -i "s|^APP_IMAGE=.*|APP_IMAGE=${IMAGE}|" "${ENV_FILE}"
+          else
+            echo "APP_IMAGE=${IMAGE}" >> "${ENV_FILE}"
+          fi
+
+          docker compose --env-file "${ENV_FILE}" pull app
+          docker compose --env-file "${ENV_FILE}" run --rm app python manage.py migrate --noinput
+          docker compose --env-file "${ENV_FILE}" up -d
+          sleep 8
+
+          set +e
+          BASE_DOMAIN="\$(grep -E '^BASE_DOMAIN=' "${ENV_FILE}" | cut -d= -f2-)"
+          export BASE_DOMAIN
+          export SMOKE_BASE_URL="http://127.0.0.1"
+          export SMOKE_SCHEME=http
+          bash "${DEPLOY_PATH}/scripts/smoke-test.sh"
+          SMOKE=\$?
+          set -e
+
+          if [[ "\$SMOKE" -ne 0 ]]; then
+            echo "Smoke failed — rolling back to \${PREV}"
+            if [[ -n "\${PREV}" ]]; then
+              sed -i "s|^APP_IMAGE=.*|APP_IMAGE=\${PREV}|" "${ENV_FILE}"
+              docker compose --env-file "${ENV_FILE}" pull app
+              docker compose --env-file "${ENV_FILE}" up -d
+            fi
+            exit 1
+          fi
+          echo "Deploy OK: ${IMAGE}"
+          EOF
