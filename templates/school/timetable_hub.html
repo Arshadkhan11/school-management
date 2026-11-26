@@ -1,0 +1,34 @@
+{% extends "base.html" %}
+{% block title %}Timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Timetable" lede="Shared bell times, class grids, and live published weeks." only %}
+
+  {% if can_setup %}
+    <div class="mark-actions" style="margin-bottom:1.5rem">
+      <a class="btn btn-secondary" href="{% url 'timetable_periods' %}">Periods ({{ period_count }})</a>
+      <a class="btn btn-secondary" href="{% url 'timetable_subjects' %}">Subjects ({{ subject_count }})</a>
+      <a class="btn btn-secondary" href="{% url 'timetable_review' %}">Review queue{% if pending_count %} ({{ pending_count }}){% endif %}</a>
+      <a class="btn btn-secondary" href="{% url 'timetable_office' %}">Office / print</a>
+    </div>
+  {% endif %}
+
+  <h2 class="section-title">Classes</h2>
+  {% if not rows %}
+    {% include "components/empty_state.html" with title="No sections yet" text="Add academic years and sections first." only %}
+  {% else %}
+    <ul>
+      {% for row in rows %}
+        <li>
+          <a href="{% url 'timetable_section' row.section.pk %}">{{ row.section.label }}</a>
+          {% if row.live %}
+            <span class="chip chip-ready">Live r{{ row.live.revision }}</span>
+          {% elif row.open %}
+            <span class="chip">{{ row.open.get_state_display }}</span>
+          {% else %}
+            <span class="chip chip-later">No timetable</span>
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+{% endblock %}

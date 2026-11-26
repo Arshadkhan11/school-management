@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Subjects · Timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Subjects" lede="Subjects available for timetable slots across the school." only %}
+  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+
+  <form method="post" class="form-card form-stack" style="max-width:36rem;margin-bottom:2rem">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="add">
+    <h2 class="section-title">Add subject</h2>
+    <label>Name <input type="text" name="name" required placeholder="Mathematics"></label>
+    <label>Code <input type="text" name="code" required placeholder="MATH" maxlength="16"></label>
+    {% include "components/button.html" with label="Add subject" only %}
+  </form>
+
+  {% if teachers and subjects %}
+    <form method="post" class="form-card form-stack" style="max-width:36rem;margin-bottom:2rem">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="link">
+      <h2 class="section-title">Teacher can teach</h2>
+      <label>Teacher
+        <select name="teacher" required>
+          <option value="">Choose…</option>
+          {% for t in teachers %}
+            <option value="{{ t.pk }}">{{ t.user.full_name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Subject
+        <select name="subject" required>
+          <option value="">Choose…</option>
+          {% for s in subjects %}
+            <option value="{{ s.pk }}">{{ s.code }} · {{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% include "components/button.html" with label="Link teacher to subject" variant="secondary" only %}
+    </form>
+  {% endif %}
+
+  {% if links %}
+    <h2 class="section-title">Teacher · subject links</h2>
+    <ul>
+      {% for link in links %}
+        <li>{{ link.teacher.user.full_name }} · {{ link.subject.code }}</li>
+      {% endfor %}
+    </ul>
+  {% endif %}
+
+  {% if not subjects %}
+    {% include "components/empty_state.html" with title="No subjects yet" text="Add subjects before building class grids." only %}
+  {% else %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr><th>Code</th><th>Name</th><th></th></tr>
+        </thead>
+        <tbody>
+          {% for s in subjects %}
+            <tr>
+              <td data-label="Code">{{ s.code }}</td>
+              <td data-label="Name">{{ s.name }}</td>
+              <td data-label="" class="table-action">
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="subject" value="{{ s.pk }}">
+                  <button type="submit" class="btn btn-secondary">Remove</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

@@ -170,6 +170,11 @@ class WorkItem(TenantModel):
                 condition=models.Q(kind="attendance", day__isnull=False),
                 name="one_attendance_revision_per_section_day",
             ),
+            models.UniqueConstraint(
+                fields=["school", "section", "revision"],
+                condition=models.Q(kind="timetable", section__isnull=False),
+                name="one_timetable_revision_per_section",
+            ),
         ]
 
     def check_same_school(self):

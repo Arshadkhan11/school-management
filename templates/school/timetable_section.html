@@ -1,0 +1,75 @@
+{% extends "base.html" %}
+{% block title %}{{ section.label }} · Timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=section.label lede="Weekly grid. Leave a cell empty for a free period. Breaks cannot hold a subject." only %}
+  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+  {% if item %}
+    <p class="lede">Revision {{ item.revision }} · {{ item.get_state_display }}{% if item.reason %} · {{ item.reason }}{% endif %}</p>
+  {% elif live %}
+    <p class="lede">Live revision {{ live.revision }}.</p>
+  {% else %}
+    <p class="lede">No timetable yet. Saving will create a draft.</p>
+  {% endif %}
+
+  {% if not periods %}
+    {% include "components/empty_state.html" with title="Add periods first" text="Set up shared bell times before building a class grid." only %}
+  {% elif can_edit %}
+    <form method="post" class="form-stack">
+      {% csrf_token %}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Period</th>
+              {% for col in weekday_cols %}<th scope="col">{{ col.label }}</th>{% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in rows %}
+              <tr>
+                <th scope="row">
+                  {{ row.period.name }}{% if row.period.is_break %} <span class="chip chip-later">Break</span>{% endif %}
+                  <br><span class="stat-subtitle">{{ row.period.start_time|time:"H:i" }}–{{ row.period.end_time|time:"H:i" }}</span>
+                </th>
+                {% for cell in row.cells %}
+                  <td data-label="{{ cell.label }}">
+                    {% if row.period.is_break %}
+                      <span class="empty-text">—</span>
+                    {% else %}
+                      <label class="sr-only">Subject {{ row.period.name }} {{ cell.label }}</label>
+                      <select name="subject_{{ cell.day }}_{{ row.period.pk }}">
+                        <option value="">—</option>
+                        {% for s in subjects %}
+                          <option value="{{ s.pk }}"{% if cell.slot and cell.slot.subject_id == s.pk %} selected{% endif %}>{{ s.code }}</option>
+                        {% endfor %}
+                      </select>
+                      <label class="sr-only">Teacher {{ row.period.name }} {{ cell.label }}</label>
+                      <select name="teacher_{{ cell.day }}_{{ row.period.pk }}">
+                        <option value="">—</option>
+                        {% for t in teachers %}
+                          <option value="{{ t.pk }}"{% if cell.slot and cell.slot.teacher_id == t.pk %} selected{% endif %}>{{ t.user.full_name }}</option>
+                        {% endfor %}
+                      </select>
+                    {% endif %}
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="mark-actions">
+        <button type="submit" name="action" value="save" class="btn btn-secondary">Save draft</button>
+        <button type="submit" name="action" value="submit" class="btn btn-primary">Save and submit</button>
+      </div>
+    </form>
+  {% else %}
+    {% include "school/_timetable_grid_rows.html" with rows=rows only %}
+    {% if item and item.state == 'published' %}
+      <form method="post" class="mark-actions" style="margin-top:1rem">
+        {% csrf_token %}
+        <button type="submit" name="action" value="open" class="btn btn-primary">Open a new draft revision</button>
+      </form>
+    {% endif %}
+  {% endif %}
+{% endblock %}

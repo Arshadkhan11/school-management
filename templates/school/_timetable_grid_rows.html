@@ -1,0 +1,32 @@
+{# Expects: rows (from grid_rows), optional show_section #}
+<div class="data-table-wrap">
+  <table class="data-table">
+    <thead>
+      <tr>
+        <th scope="col">Period</th>
+        {% if rows %}{% for cell in rows.0.cells %}<th scope="col">{{ cell.label }}</th>{% endfor %}{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in rows %}
+        <tr>
+          <th scope="row">
+            {{ row.period.name }}{% if row.period.is_break %} <span class="chip chip-later">Break</span>{% endif %}
+          </th>
+          {% for cell in row.cells %}
+            <td data-label="{{ cell.label }}">
+              {% if cell.slot %}
+                <strong>{{ cell.slot.subject.code }}</strong><br>
+                <span class="stat-subtitle">{{ cell.slot.teacher.user.full_name }}{% if show_section %} · {{ cell.slot.section.label }}{% endif %}</span>
+              {% elif row.period.is_break %}
+                Break
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>

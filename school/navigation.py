@@ -74,7 +74,18 @@ ACTIVE_GROUPS = {
     },
     "school_calendar": {"school_calendar", "school_calendar_edit"},
     "results": {"results"},
-    "timetable": {"timetable"},
+    "timetable": {
+        "timetable",
+        "timetable_periods",
+        "timetable_subjects",
+        "timetable_section",
+        "timetable_review",
+        "timetable_mine",
+        "timetable_child",
+        "timetable_office",
+        "timetable_print_class",
+        "timetable_print_teacher",
+    },
     "substitutions": {"substitutions"},
     "reports": {"reports", "attendance_report_picker", "attendance_report", "attendance_report_csv"},
     "settings": {"settings"},
@@ -130,6 +141,7 @@ COORDINATOR = (
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -145,6 +157,7 @@ MANAGEMENT = (
     NavItem("Home", "home", "layout-dashboard", "Home"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -166,10 +179,10 @@ CATALOG = {
 
 BOTTOM = {
     User.Role.ADMIN: ("home", "students", "attendance_corrections"),
-    User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "settings"),
+    User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "timetable"),
     User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
-    User.Role.MANAGEMENT: ("home", "attendance", "attendance_report_picker"),
+    User.Role.MANAGEMENT: ("home", "attendance", "attendance_report_picker", "timetable"),
     User.Role.PLATFORM_SUPERUSER: ("platform_schools", "platform_tokens", "platform_audit"),
     User.Role.PLATFORM_SUPPORT: ("platform_schools", "platform_tokens", "platform_audit"),
 }
@@ -187,7 +200,7 @@ MORE = {
         "substitutions",
         "settings",
     ),
-    User.Role.COORDINATOR: ("attendance_report_picker",),
+    User.Role.COORDINATOR: ("attendance_report_picker", "settings"),
     User.Role.TEACHER: ("attendance_report_picker", "substitutions", "settings"),
     User.Role.PARENT: ("settings",),
     User.Role.MANAGEMENT: ("settings",),

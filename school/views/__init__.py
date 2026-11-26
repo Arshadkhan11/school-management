@@ -4,6 +4,18 @@ from .auth import SignInView, forbidden_page, logout_view, not_found_page, serve
 from .calendar_views import calendar_edit, calendar_home
 from .report_views import attendance_report, attendance_report_csv, attendance_report_picker
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
+from .timetable_views import (
+    timetable_child,
+    timetable_home,
+    timetable_mine,
+    timetable_office,
+    timetable_periods,
+    timetable_print_class,
+    timetable_print_teacher,
+    timetable_review,
+    timetable_section,
+    timetable_subjects,
+)
 from .people import (
     my_class,
     my_classes,
@@ -75,4 +87,14 @@ __all__ = [
     "teacher_edit",
     "teacher_list",
     "teacher_restore",
+    "timetable_child",
+    "timetable_home",
+    "timetable_mine",
+    "timetable_office",
+    "timetable_periods",
+    "timetable_print_class",
+    "timetable_print_teacher",
+    "timetable_review",
+    "timetable_section",
+    "timetable_subjects",
 ]

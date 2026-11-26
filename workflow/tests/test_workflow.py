@@ -14,7 +14,9 @@ from django.test import RequestFactory, TestCase, TransactionTestCase, override_
 from django.urls import reverse
 from django.utils import timezone
 
-from school.models import School, User
+from datetime import time
+
+from school.models import Period, School, Subject, TimetableSlot, User
 from school.seed import reset_demo, seed_demo
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import make_section, make_teacher, make_user, open_school
@@ -58,10 +60,41 @@ class WorkflowCase(TestCase):
         )
         self.parent = make_user(self.school, "Meera Kulkarni", "meera@sampleschool.edu.in", User.Role.PARENT)
         self.section = make_section(self.school, "6", "A")
+        self._teacher_profile = self.teacher.teacher_profile
+
+    def _seed_timetable_slot(self, item):
+        """Workflow tests need one real slot before submit (Phase 5 rule)."""
+        period, _ = Period.objects.get_or_create(
+            school=self.school,
+            number=1,
+            defaults={
+                "name": "Period 1",
+                "start_time": time(9, 0),
+                "end_time": time(9, 45),
+                "is_break": False,
+            },
+        )
+        subject, _ = Subject.objects.get_or_create(
+            school=self.school,
+            code="MATH",
+            defaults={"name": "Mathematics"},
+        )
+        TimetableSlot.objects.get_or_create(
+            school=self.school,
+            work_item=item,
+            weekday=0,
+            period=period,
+            defaults={
+                "section": item.section,
+                "subject": subject,
+                "teacher": self._teacher_profile,
+            },
+        )
+        return item
 
     def draft(self, kind, owner=None, title=None):
         owner = owner or self.teacher
-        return create_item(
+        item = create_item(
             actor=owner,
             owner=owner,
             school=self.school,
@@ -69,6 +102,9 @@ class WorkflowCase(TestCase):
             title=title or f"Test {kind}",
             section=self.section,
         )
+        if kind == WorkItem.Kind.TIMETABLE:
+            self._seed_timetable_slot(item)
+        return item
 
 class RulesTests(WorkflowCase):
     def test_rules_name_every_kind(self):
@@ -353,6 +389,8 @@ class MakerCheckerTests(WorkflowCase):
                     title=f"Admin {kind}",
                     section=self.section,
                 )
+                if kind == WorkItem.Kind.TIMETABLE:
+                    self._seed_timetable_slot(item)
                 item = submit(item, self.admin)
                 with self.assertRaises(WorkflowError) as caught:
                     approve(item, self.admin)

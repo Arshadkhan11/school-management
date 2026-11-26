@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Office timetables · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Office print views" lede="Print-friendly class and teacher timetables from live published revisions." only %}
+  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+
+  <div class="form-stack" style="max-width:40rem">
+    <div class="form-card form-stack">
+      <h2 class="section-title">Class timetable</h2>
+      {% if not sections %}
+        <p class="empty-text">No sections yet.</p>
+      {% else %}
+        <ul>
+          {% for s in sections %}
+            <li><a href="{% url 'timetable_print_class' s.pk %}">{{ s.label }}</a></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+    <div class="form-card form-stack">
+      <h2 class="section-title">Teacher timetable</h2>
+      {% if not teachers %}
+        <p class="empty-text">No teachers yet.</p>
+      {% else %}
+        <ul>
+          {% for t in teachers %}
+            <li><a href="{% url 'timetable_print_teacher' t.pk %}">{{ t.user.full_name }}</a></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </div>
+  </div>
+{% endblock %}

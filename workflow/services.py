@@ -59,6 +59,8 @@ def create_item(
             raise WorkflowError("Choose a teacher from this school.")
         if not cover_reason:
             raise WorkflowError("Say why you are marking this as cover.")
+    if kind == rules.TIMETABLE and section is None:
+        raise WorkflowError("A timetable needs a section.")
     revision = 1
     if kind == rules.ATTENDANCE and day is not None and section is not None:
         latest = (
@@ -67,6 +69,19 @@ def create_item(
                 kind=rules.ATTENDANCE,
                 section=section,
                 day=day,
+            )
+            .order_by("-revision")
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if latest:
+            revision = latest + 1
+    elif kind == rules.TIMETABLE and section is not None:
+        latest = (
+            WorkItem.objects.filter(
+                school=school,
+                kind=rules.TIMETABLE,
+                section=section,
             )
             .order_by("-revision")
             .values_list("revision", flat=True)
@@ -118,6 +133,8 @@ def submit(item, actor):
         if item.kind == rules.ATTENDANCE:
             mark_old, mark_new = _attendance_submit_mark_payloads(item)
             old = {**old, "marks": mark_old}
+        if item.kind == rules.TIMETABLE:
+            _assert_timetable_ready_to_submit(item)
         item.submitted_by = actor
         item.submitted_at = now
         if rules.live_on_submit(item):
@@ -331,6 +348,10 @@ def request_correction(item, actor, reason):
         )
         if item.kind == rules.ATTENDANCE:
             _copy_attendance_marks(item, correction)
+        elif item.kind == rules.TIMETABLE:
+            from school.timetable import copy_timetable_slots
+
+            copy_timetable_slots(item, correction)
         _record(
             correction,
             actor,
@@ -906,3 +927,25 @@ def _clean_title(title):
     if not title:
         raise WorkflowError("Enter a title.")
     return title
+
+
+def _assert_timetable_ready_to_submit(item):
+    """Clash-check the draft grid against live and other pending versions before submit."""
+    from school.timetable import validate_slot_batch
+
+    if item.section_id is None:
+        raise WorkflowError("A timetable needs a section.")
+    entries = [
+        {
+            "weekday": slot.weekday,
+            "period": slot.period,
+            "subject": slot.subject,
+            "teacher": slot.teacher,
+        }
+        for slot in item.timetable_slots.select_related("period", "subject", "teacher__user")
+    ]
+    if not entries:
+        raise WorkflowError("Add at least one class period before submitting this timetable.")
+    clashes = validate_slot_batch(item.school, item.section, entries, exclude_item=item)
+    if clashes:
+        raise WorkflowError(" ".join(clashes))

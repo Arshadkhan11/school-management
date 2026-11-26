@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}{% if child %}{{ child.full_name }}{% else %}Child{% endif %} timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Class timetable" lede="Your child's published weekly timetable." only %}
+
+  {% if links|length > 1 %}
+    <div class="child-switch" style="margin-bottom:1.5rem">
+      {% for link in links %}
+        <a class="child-tab{% if child and child.pk == link.student_id %} is-selected{% endif %}"
+           href="{% url 'timetable_child' %}?child={{ link.student_id }}">{{ link.student.full_name }}</a>
+      {% endfor %}
+    </div>
+  {% endif %}
+
+  {% if not child %}
+    {% include "components/empty_state.html" with title="No linked children" text="Ask the office to link your account to a student." only %}
+  {% else %}
+    <p class="lede">{{ child.full_name }} · {{ child.section.label }}</p>
+
+    <section style="margin-bottom:2rem">
+      <h2 class="section-title">Today · {{ today_label }} {{ today|date:"j M Y" }}</h2>
+      {% if today_view.no_school %}
+        {% include "components/banner.html" with tone="info" heading="No school" text=today_view.label only %}
+      {% elif not today_view.slots %}
+        <p class="empty-text">No periods scheduled for this class today.</p>
+      {% else %}
+        <ul>
+          {% for slot in today_view.slots %}
+            <li><strong>{{ slot.period.name }}</strong> ({{ slot.period.start_time|time:"H:i" }}–{{ slot.period.end_time|time:"H:i" }}) · {{ slot.subject.name }} · {{ slot.teacher.user.full_name }}</li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    </section>
+
+    <h2 class="section-title">This week</h2>
+    {% if not item %}
+      {% include "components/empty_state.html" with title="No published timetable" text="Office has not published a timetable for this class yet." only %}
+    {% else %}
+      <p class="lede">Live revision {{ item.revision }}.</p>
+      {% include "school/_timetable_grid_rows.html" with rows=rows only %}
+    {% endif %}
+  {% endif %}
+{% endblock %}

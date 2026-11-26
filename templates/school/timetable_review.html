@@ -1,0 +1,48 @@
+{% extends "base.html" %}
+{% block title %}Timetable review · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Timetable review" lede="Approve or return submitted class timetables. Approving publishes them." only %}
+  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+  {% if not rows %}
+    {% include "components/empty_state.html" with title="Nothing waiting" text="When a timetable is submitted, it will show up here." only %}
+  {% else %}
+    <div class="form-stack">
+      {% for row in rows %}
+        <article class="form-card">
+          <h2 class="section-title">{{ row.item.section.label }}</h2>
+          <p class="stat-subtitle">
+            Revision {{ row.item.revision }}
+            {% if row.item.submitted_by %} · {{ row.item.submitted_by.full_name }}{% endif %}
+            · {{ row.slot_count }} period{{ row.slot_count|pluralize }}
+          </p>
+          {% if row.item.reason %}<p><strong>Reason:</strong> {{ row.item.reason }}</p>{% endif %}
+          <p><a href="{% url 'timetable_section' row.item.section_id %}">Open grid</a></p>
+          {% if row.no_eligible_approver %}
+            {% include "components/banner.html" with tone="error" heading="No eligible approver" text="The requester cannot approve their own timetable, and no other admin or coordinator is available." only %}
+          {% elif row.is_own_request %}
+            {% include "components/banner.html" with tone="attention" heading="Waiting for another approver" text="You submitted this, so you cannot approve it." only %}
+          {% endif %}
+          {% if row.can_approve %}
+            <div class="mark-actions">
+              <form method="post">
+                {% csrf_token %}
+                <input type="hidden" name="item" value="{{ row.item.pk }}">
+                <input type="hidden" name="action" value="approve">
+                {% include "components/button.html" with label="Approve" only %}
+              </form>
+              <form method="post" class="form-stack">
+                {% csrf_token %}
+                <input type="hidden" name="item" value="{{ row.item.pk }}">
+                <input type="hidden" name="action" value="return">
+                <label>Return reason
+                  <textarea name="note" required rows="2"></textarea>
+                </label>
+                {% include "components/button.html" with label="Return" variant="secondary" only %}
+              </form>
+            </div>
+          {% endif %}
+        </article>
+      {% endfor %}
+    </div>
+  {% endif %}
+{% endblock %}

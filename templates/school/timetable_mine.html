@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block title %}My timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="My timetable" lede="Your teaching week from the live published timetables." only %}
+
+  <section style="margin-bottom:2rem">
+    <h2 class="section-title">Today · {{ today_label }} {{ today|date:"j M Y" }}</h2>
+    {% if today_view.no_school %}
+      {% include "components/banner.html" with tone="info" heading="No school" text=today_view.label only %}
+    {% elif not today_view.slots %}
+      <p class="empty-text">No periods assigned to you today.</p>
+    {% else %}
+      <ul>
+        {% for slot in today_view.slots %}
+          <li><strong>{{ slot.period.name }}</strong> ({{ slot.period.start_time|time:"H:i" }}–{{ slot.period.end_time|time:"H:i" }}) · {{ slot.section.label }} · {{ slot.subject.name }}</li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+
+  <h2 class="section-title">This week</h2>
+  {% if not slots %}
+    {% include "components/empty_state.html" with title="No teaching periods yet" text="When office publishes class timetables that include you, they will show here." only %}
+  {% else %}
+    {% include "school/_timetable_grid_rows.html" with rows=rows show_section=True only %}
+  {% endif %}
+{% endblock %}

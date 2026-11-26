@@ -1,0 +1,50 @@
+{% extends "base.html" %}
+{% block title %}Periods · Timetable · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Periods" lede="Shared bell times for every class. Breaks are not assignable." only %}
+  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+
+  <form method="post" class="form-card form-stack" style="max-width:36rem;margin-bottom:2rem">
+    {% csrf_token %}
+    <input type="hidden" name="action" value="add">
+    <h2 class="section-title">Add period</h2>
+    <label>Number <input type="number" name="number" min="1" required></label>
+    <label>Name <input type="text" name="name" required placeholder="Period 1"></label>
+    <label>Start <input type="time" name="start_time" required></label>
+    <label>End <input type="time" name="end_time" required></label>
+    <label><input type="checkbox" name="is_break" value="1"> This is a break (no subject)</label>
+    {% include "components/button.html" with label="Add period" only %}
+  </form>
+
+  {% if not periods %}
+    {% include "components/empty_state.html" with title="No periods yet" text="Add the school day bell times once; every class shares them." only %}
+  {% else %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>#</th><th>Name</th><th>Time</th><th>Type</th><th></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for p in periods %}
+            <tr>
+              <td data-label="#">{{ p.number }}</td>
+              <td data-label="Name">{{ p.name }}</td>
+              <td data-label="Time">{{ p.start_time|time:"H:i" }}–{{ p.end_time|time:"H:i" }}</td>
+              <td data-label="Type">{% if p.is_break %}<span class="chip chip-later">Break</span>{% else %}Lesson{% endif %}</td>
+              <td data-label="" class="table-action">
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="action" value="delete">
+                  <input type="hidden" name="period" value="{{ p.pk }}">
+                  <button type="submit" class="btn btn-secondary">Remove</button>
+                </form>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

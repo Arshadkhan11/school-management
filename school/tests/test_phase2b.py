@@ -194,6 +194,65 @@ class IsolationTests(PhaseCase):
                 new_value={"x": 2},
             )
 
+        def period_row(school, mark):
+            from datetime import time
+
+            from school.models import Period
+
+            return Period.objects.create(
+                school=school,
+                number=10 + (ord(mark[0]) % 40),
+                name=f"Period {mark}",
+                start_time=time(9, 0),
+                end_time=time(9, 45),
+            )
+
+        def subject_row(school, mark):
+            from school.models import Subject
+
+            return Subject.objects.create(school=school, name=f"Subject {mark}", code=f"S{mark[:3].upper()}")
+
+        def teacher_subject_row(school, mark):
+            from school.models import Subject, TeacherSubject
+
+            teacher = Teacher.objects.filter(school=school).first() or teacher_row(school, mark)
+            subject = Subject.objects.filter(school=school).first() or subject_row(school, mark)
+            return TeacherSubject.objects.create(school=school, teacher=teacher, subject=subject)
+
+        def timetable_slot_row(school, mark):
+            from datetime import time
+
+            from school.models import Period, Subject, TimetableSlot
+
+            owner = self.admin if school == self.school else admin_b
+            section = Section.objects.filter(school=school).first() or make_section(school, "8", mark[:1].upper())
+            item = create_item(
+                actor=owner,
+                owner=owner,
+                school=school,
+                kind=WorkItem.Kind.TIMETABLE,
+                title=f"Timetable {mark}",
+                section=section,
+            )
+            period = Period.objects.filter(school=school).first() or Period.objects.create(
+                school=school,
+                number=20 + (ord(mark[0]) % 30),
+                name=f"P-{mark}",
+                start_time=time(10, 0),
+                end_time=time(10, 45),
+            )
+            subject = Subject.objects.filter(school=school).first() or subject_row(school, mark)
+            teacher = Teacher.objects.filter(school=school).first() or teacher_row(school, mark)
+            return TimetableSlot.objects.create(
+                school=school,
+                work_item=item,
+                section=section,
+                weekday=0,
+                period=period,
+                subject=subject,
+                teacher=teacher,
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -207,6 +266,10 @@ class IsolationTests(PhaseCase):
             audit_row,
             calendar_row,
             school_audit_row,
+            period_row,
+            subject_row,
+            teacher_subject_row,
+            timetable_slot_row,
         ]
         seen = set()
         for build in builders:

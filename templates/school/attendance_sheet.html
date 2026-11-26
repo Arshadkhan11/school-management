@@ -38,6 +38,29 @@
     {% include "components/banner.html" with tone="error" heading="Check this" text=form_error only %}
   {% endif %}
 
+  {% if timetable_today %}
+    <section class="form-card" style="margin-bottom:1.25rem">
+      <h2 class="section-title">Today's periods</h2>
+      {% if timetable_today.no_school %}
+        <p class="empty-text">No school · {{ timetable_today.label }}</p>
+      {% elif not timetable_today.slots %}
+        <p class="empty-text">No published periods for this class on this day.</p>
+      {% else %}
+        <ul>
+          {% for slot in timetable_today.slots %}
+            <li>
+              <strong>{{ slot.period.name }}</strong>
+              ({{ slot.period.start_time|time:"H:i" }}–{{ slot.period.end_time|time:"H:i" }})
+              · {{ slot.subject.name }}
+              · {{ slot.teacher.user.full_name }}
+            </li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+      <p class="stat-subtitle">For context only. Attendance is still one register per day.</p>
+    </section>
+  {% endif %}
+
   {% if can_mark_cover %}
     <form method="post" class="form-card form-stack" novalidate>
       {% csrf_token %}

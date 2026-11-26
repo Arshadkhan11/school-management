@@ -48,6 +48,7 @@ from ..attendance import (
 )
 from ..calendar import day_status, is_working_day
 from ..forms import DirectCorrectionForm, LateArrivalForm
+from ..timetable import today_slots_for_section
 from ..models import AttendanceMark, Section, Student, User
 
 
@@ -451,6 +452,8 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             "detail_url": reverse("attendance_register", args=[item.pk]) if item else (
                 reverse("attendance_register", args=[live.pk]) if live else ""
             ),
+            # Read-only context only — does not change attendance rules.
+            "timetable_today": today_slots_for_section(section, day),
         },
     )
 

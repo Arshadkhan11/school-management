@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}{{ teacher.user.full_name }} · Print · KaroBapaar{% endblock %}
+{% block content %}
+  <style>
+    @media print {
+      .app-nav, .flash-stack, .mark-actions, .page-header .btn, a[href] { display: none !important; }
+      body { background: #fff; }
+    }
+  </style>
+  {% include "components/page_header.html" with title=teacher.user.full_name lede="Teacher timetable · print view" only %}
+  <p class="mark-actions"><a href="{% url 'timetable_office' %}">Back</a> · <button type="button" class="btn btn-secondary" onclick="window.print()">Print</button></p>
+  {% if not slots %}
+    {% include "components/empty_state.html" with title="Nothing to print" text="No live teaching periods for this teacher yet." only %}
+  {% else %}
+    {% include "school/_timetable_grid_rows.html" with rows=rows show_section=True only %}
+  {% endif %}
+{% endblock %}

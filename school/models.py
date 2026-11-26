@@ -457,6 +457,111 @@ class AttendanceMark(TenantModel):
         return f"{self.student} {self.status}"
 
 
+class Period(TenantModel):
+    """Shared bell times for the whole school. Breaks are not assignable."""
+
+    number = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=64)
+    start_time = models.TimeField()
+    end_time = models.TimeField()
+    is_break = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["number", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "number"],
+                name="unique_period_number_per_school",
+            )
+        ]
+
+    def __str__(self):
+        return self.name
+
+
+class Subject(TenantModel):
+    name = models.CharField(max_length=120)
+    code = models.CharField(max_length=32)
+
+    class Meta:
+        ordering = ["name", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "code"],
+                name="unique_subject_code_per_school",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.code})"
+
+
+class TeacherSubject(TenantModel):
+    """Optional map of which teachers may teach which subjects."""
+
+    teacher = models.ForeignKey(Teacher, on_delete=models.CASCADE, related_name="subject_links")
+    subject = models.ForeignKey(Subject, on_delete=models.CASCADE, related_name="teacher_links")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "teacher", "subject"],
+                name="unique_teacher_subject_per_school",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.teacher, "The teacher")
+        _same(self.school_id, self.subject, "The subject")
+
+    def __str__(self):
+        return f"{self.teacher} · {self.subject}"
+
+
+class TimetableSlot(TenantModel):
+    """One cell on a section timetable WorkItem (kind=timetable)."""
+
+    work_item = models.ForeignKey(
+        "workflow.WorkItem",
+        on_delete=models.CASCADE,
+        related_name="timetable_slots",
+    )
+    section = models.ForeignKey(Section, on_delete=models.PROTECT, related_name="timetable_slots")
+    # Python weekday: 0=Monday … 6=Sunday. Assignable days follow school weekly offs.
+    weekday = models.PositiveSmallIntegerField()
+    period = models.ForeignKey(Period, on_delete=models.PROTECT, related_name="timetable_slots")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="timetable_slots")
+    teacher = models.ForeignKey(Teacher, on_delete=models.PROTECT, related_name="timetable_slots")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["work_item", "weekday", "period"],
+                name="one_slot_per_period_weekday_on_item",
+            )
+        ]
+        indexes = [
+            models.Index(
+                fields=["school", "teacher", "weekday", "period"],
+                name="timetable_teacher_clash",
+            ),
+            models.Index(
+                fields=["school", "section", "weekday", "period"],
+                name="timetable_section_clash",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.work_item, "The timetable")
+        _same(self.school_id, self.section, "The section")
+        _same(self.school_id, self.period, "The period")
+        _same(self.school_id, self.subject, "The subject")
+        _same(self.school_id, self.teacher, "The teacher")
+
+    def __str__(self):
+        return f"{self.section} wd{self.weekday} p{self.period_id}"
+
+
 class ParentLink(TenantModel):
     parent = models.ForeignKey(User, on_delete=models.CASCADE, related_name="child_links")
     student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="parent_links")
