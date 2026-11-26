@@ -2,6 +2,27 @@
 
 You run every cloud step. The repo only ships files and scripts.
 
+## Parked until deploy
+
+GitHub Actions are **manual-only** for now (`workflow_dispatch`). Nothing runs on push or pull request.
+
+**To re-enable automatic pipelines**, restore the triggers in:
+
+- `.github/workflows/ci.yml` — put back `push:` and `pull_request:`
+- `.github/workflows/deploy.yml` — put back `push:` to `main` (keep `workflow_dispatch` for force/manual)
+
+Dockerfile, Compose, Caddy, backup scripts, and this doc stay as they are.
+
+**Manual steps still left before a real staging cutover:**
+
+1. DigitalOcean droplet (Bangalore, 2 GB) + `scripts/bootstrap-server.sh`
+2. Cloudflare DNS (`*` and `admin`) and SSL mode Full (strict)
+3. Cloudflare Origin Certificate on the server (`/etc/karobapaar/certs/`)
+4. Server env file `/etc/karobapaar/staging.env` from `.env.staging.example`
+5. GitHub Environment secrets (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) and GHCR pull login on the droplet
+6. Spaces bucket + backup encryption passphrase (and optional heartbeat URL)
+7. First deploy (Actions → Run workflow, or compose by hand) and first school via the tech panel
+
 ## Architecture
 
 - One Ubuntu droplet in **Bangalore (BLR1)**, 2 GB RAM.

@@ -1,8 +1,9 @@
+# PARKED until deploy phase.
+# To re-enable, restore the push/pull_request triggers.
 name: CI
 
 on:
-  push:
-  pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ci-${{ github.ref }}
