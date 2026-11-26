@@ -2,6 +2,7 @@
 
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied
+from django.http import Http404
 from django.shortcuts import get_object_or_404, redirect, render
 
 from workflow import rules
@@ -347,11 +348,15 @@ def timetable_child(request):
     )
     child_id = request.GET.get("child")
     chosen = None
-    for link in links:
-        if child_id and str(link.student_id) == str(child_id):
-            chosen = link.student
-            break
-    if chosen is None and links:
+    if child_id:
+        for link in links:
+            if str(link.student_id) == str(child_id):
+                chosen = link.student
+                break
+        if chosen is None:
+            # Asking for a child that is not linked to this parent is not found.
+            raise Http404
+    elif links:
         chosen = links[0].student
     slots, item = ([], None)
     today_view = None

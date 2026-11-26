@@ -130,8 +130,8 @@ class AccessTests(OfficeCase):
         parent = make_user(self.school, "Meera Kulkarni", "meera.kulkarni@sampleschool.edu.in", User.Role.PARENT)
         self.assertEqual(self.client.get(reverse("attendance")).status_code, 200)
         self.client.force_login(teacher.user)
-        # Teachers land on /timetable/mine/ via redirect from the hub.
-        self.assertEqual(self.client.get(reverse("timetable"), follow=True).status_code, 200)
+        # Teachers are redirected from the hub to their own week view.
+        self.assertRedirects(self.client.get(reverse("timetable")), reverse("timetable_mine"))
         self.assertEqual(self.client.get(reverse("substitutions")).status_code, 200)
         self.client.force_login(parent)
         self.assertEqual(self.client.get(reverse("results")).status_code, 200)

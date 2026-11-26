@@ -1,7 +1,12 @@
 """Phase 5: timetable models, clash rules, workflow, screens, tenant isolation."""
 
+import threading
+import traceback
 from datetime import date, time
 
+from django.core.exceptions import PermissionDenied
+from django.db import close_old_connections
+from django.test import TransactionTestCase
 from django.urls import reverse
 
 from school.models import (
@@ -27,7 +32,9 @@ from school.timetable import (
     ensure_timetable_draft,
     find_clashes,
     live_timetable,
+    pending_timetable_reviews,
     save_timetable_slots,
+    teacher_week_slots,
     today_slots_for_section,
     today_slots_for_teacher,
     validate_slot_batch,
@@ -382,3 +389,240 @@ class ModelTests(TimetableFixtures):
         view = today_slots_for_teacher(self.teacher_a, sunday)
         self.assertTrue(view["no_school"])
         self.assertEqual(view["label"], "Weekly off")
+
+
+class VerificationProofTests(TimetableFixtures):
+    """Explicit proofs for Phase 5 verification checklist."""
+
+    def test_admin_cannot_approve_own_submitted_timetable(self):
+        """(a) Same user cannot submit and approve, even as admin."""
+        draft = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft, self.admin, [_entry(0, self.p1, self.math, self.teacher_a)]
+        )
+        item = submit(draft, self.admin)
+        with self.assertRaises(WorkflowError) as ctx:
+            approve(item, self.admin)
+        self.assertIn("cannot approve", str(ctx.exception).lower())
+        item.refresh_from_db()
+        self.assertEqual(item.state, WorkItem.State.SUBMITTED)
+        published = approve(item, self.coordinator)
+        self.assertEqual(published.state, WorkItem.State.PUBLISHED)
+
+    def test_teacher_clash_against_submitted_version(self):
+        """(b) Clash against submitted-but-not-approved."""
+        draft_a = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft_a, self.admin, [_entry(2, self.p1, self.math, self.teacher_a)]
+        )
+        draft_a = submit(draft_a, self.admin)
+        self.assertEqual(draft_a.state, WorkItem.State.SUBMITTED)
+        draft_b = ensure_timetable_draft(self.admin, self.section_b)
+        with self.assertRaises(WorkflowError) as ctx:
+            save_timetable_slots(
+                draft_b, self.admin, [_entry(2, self.p1, self.eng, self.teacher_a)]
+            )
+        self.assertIn("already teaches", str(ctx.exception))
+
+    def test_teacher_clash_against_live_version(self):
+        """(b) Clash against live published version."""
+        draft_a = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft_a, self.admin, [_entry(3, self.p2, self.math, self.teacher_a)]
+        )
+        submit(draft_a, self.admin)
+        approve(draft_a, self.coordinator)
+        self.assertEqual(live_timetable(self.section_a).state, WorkItem.State.PUBLISHED)
+        draft_b = ensure_timetable_draft(self.admin, self.section_b)
+        with self.assertRaises(WorkflowError) as ctx:
+            save_timetable_slots(
+                draft_b, self.admin, [_entry(3, self.p2, self.eng, self.teacher_a)]
+            )
+        self.assertIn("already teaches", str(ctx.exception))
+
+    def test_school_b_never_sees_school_a_in_clash_screens_or_review(self):
+        """(c) School A teacher/section/slots never appear in school B."""
+        draft = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft, self.admin, [_entry(0, self.p1, self.math, self.teacher_a)]
+        )
+        submit(draft, self.admin)
+
+        other = open_school("Verify Other", "verifyother")
+        with tenant_context(other):
+            SchoolSettings.objects.get_or_create(school=other)
+            other_admin = make_user(other, "OA", "oa@verify.test", User.Role.ADMIN)
+            other_coord = make_user(other, "OC", "oc@verify.test", User.Role.COORDINATOR)
+            other_teacher = make_teacher(other, "OB Teacher", "ob@verify.test", "T-OB")
+            other_section = make_section(other, "8", "Z", other_teacher)
+            op = _period(other, 1, "Period 1", time(9, 0), time(9, 45))
+            osbj = _subject(other, "Mathematics", "MATH")
+            # Same weekday/period shape — must not clash with school A.
+            other_draft = ensure_timetable_draft(other_admin, other_section)
+            save_timetable_slots(
+                other_draft, other_admin, [_entry(0, op, osbj, other_teacher)]
+            )
+            # Review queue for school B must not list school A's submitted item.
+            pending = list(pending_timetable_reviews(other))
+            self.assertEqual(pending, [])
+            self.client.defaults["HTTP_HOST"] = "verifyother.localhost"
+            self.client.force_login(other_coord)
+            review = self.client.get(reverse("timetable_review"))
+            self.assertEqual(review.status_code, 200)
+            self.assertNotContains(review, f"/timetable/section/{self.section_a.pk}/")
+            self.assertNotContains(review, "Rao Teacher")
+            hub = self.client.get(reverse("timetable"))
+            self.assertContains(hub, other_section.label)
+            self.assertNotContains(hub, f"/timetable/section/{self.section_a.pk}/")
+            # Section pk from school A is not found on school B host.
+            foreign = self.client.get(reverse("timetable_section", args=[self.section_a.pk]))
+            self.assertEqual(foreign.status_code, 404)
+
+        # Restore host for other tests in this process.
+        self.client.defaults["HTTP_HOST"] = "sample.localhost"
+        self.client.force_login(self.admin)
+
+    def test_parent_sees_only_own_child_other_parent_gets_404(self):
+        """(d) Parent sees own child; other-class parent cannot request that child."""
+        student_a = make_student(self.school, self.section_a, "Aisha Own", "ADM-OWN")
+        student_b = make_student(self.school, self.section_b, "Bina Other", "ADM-OTH")
+        parent_a = make_user(self.school, "Parent A", "pa@x.test", User.Role.PARENT)
+        parent_b = make_user(self.school, "Parent B", "pb@x.test", User.Role.PARENT)
+        ParentLink.objects.create(school=self.school, parent=parent_a, student=student_a)
+        ParentLink.objects.create(school=self.school, parent=parent_b, student=student_b)
+        draft = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft, self.admin, [_entry(0, self.p1, self.math, self.teacher_a)]
+        )
+        submit(draft, self.admin)
+        approve(draft, self.coordinator)
+
+        self.client.force_login(parent_a)
+        own = self.client.get(reverse("timetable_child"))
+        self.assertEqual(own.status_code, 200)
+        self.assertContains(own, "Aisha Own")
+        self.assertContains(own, "MATH")
+        self.assertNotContains(own, "Bina Other")
+
+        self.client.force_login(parent_b)
+        denied = self.client.get(reverse("timetable_child"), {"child": student_a.pk})
+        self.assertEqual(denied.status_code, 404)
+        own_b = self.client.get(reverse("timetable_child"))
+        self.assertEqual(own_b.status_code, 200)
+        self.assertContains(own_b, "Bina Other")
+        self.assertNotContains(own_b, "Aisha Own")
+        self.assertNotContains(own_b, "MATH")
+
+    def test_teacher_mine_is_only_own_teaching_load(self):
+        """(e) Teacher mine shows only their slots; cannot open office teacher print."""
+        draft_a = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft_a, self.admin, [_entry(0, self.p1, self.math, self.teacher_a)]
+        )
+        submit(draft_a, self.admin)
+        approve(draft_a, self.coordinator)
+        draft_b = ensure_timetable_draft(self.admin, self.section_b)
+        save_timetable_slots(
+            draft_b, self.admin, [_entry(1, self.p1, self.eng, self.teacher_b)]
+        )
+        submit(draft_b, self.admin)
+        approve(draft_b, self.coordinator)
+
+        self.client.force_login(self.teacher_a.user)
+        mine = self.client.get(reverse("timetable_mine"))
+        self.assertEqual(mine.status_code, 200)
+        self.assertContains(mine, "MATH")
+        self.assertNotContains(mine, "ENG")
+        self.assertNotContains(mine, "Mehta Teacher")
+        # There is no other-teacher mine URL; office print of another teacher is forbidden.
+        self.assertEqual(
+            self.client.get(reverse("timetable_print_teacher", args=[self.teacher_b.pk])).status_code,
+            403,
+        )
+        own_slots = teacher_week_slots(self.teacher_a)
+        self.assertTrue(all(s.teacher_id == self.teacher_a.pk for s in own_slots))
+        self.assertFalse(any(s.teacher_id == self.teacher_b.pk for s in own_slots))
+
+    def test_published_edit_creates_superseding_revision_kept_in_history(self):
+        """(g) New revision supersedes; old stays in history."""
+        draft = ensure_timetable_draft(self.admin, self.section_a)
+        save_timetable_slots(
+            draft, self.admin, [_entry(0, self.p1, self.math, self.teacher_a)]
+        )
+        submit(draft, self.admin)
+        live_v1 = approve(draft, self.coordinator)
+        old_pk = live_v1.pk
+        correction = request_correction(live_v1, self.admin, "Swap teacher on Monday")
+        self.assertEqual(correction.revision, live_v1.revision + 1)
+        self.assertEqual(correction.supersedes_id, old_pk)
+        save_timetable_slots(
+            correction, self.admin, [_entry(0, self.p1, self.eng, self.teacher_b)]
+        )
+        submit(correction, self.admin)
+        live_v2 = approve(correction, self.coordinator)
+        live_v1.refresh_from_db()
+        self.assertEqual(live_timetable(self.section_a).pk, live_v2.pk)
+        self.assertIsNotNone(live_v1.superseded_at)
+        self.assertTrue(WorkItem.objects.filter(pk=old_pk).exists())
+        self.assertEqual(WorkItem.objects.get(pk=old_pk).state, WorkItem.State.PUBLISHED)
+        self.assertEqual(AuditEvent.objects.filter(item_id=old_pk).count() >= 1, True)
+
+
+class ConcurrentApproveTests(TransactionTestCase):
+    """(f) Two simultaneous approvals yield one live version."""
+
+    def test_two_concurrent_approves_create_one_live_version_only(self):
+        school = open_school(name="Race School", slug="raceschool")
+        with tenant_context(school):
+            SchoolSettings.objects.get_or_create(school=school)
+            admin = make_user(school, "Admin Race", "ar@race.test", User.Role.ADMIN)
+            coord1 = make_user(school, "Coord One", "c1@race.test", User.Role.COORDINATOR)
+            coord2 = make_user(school, "Coord Two", "c2@race.test", User.Role.COORDINATOR)
+            teacher = make_teacher(school, "Race Teacher", "rt@race.test", "T-R")
+            section = make_section(school, "6", "A", teacher)
+            period = _period(school, 1, "Period 1", time(9, 0), time(9, 45))
+            subject = _subject(school, "Mathematics", "MATH")
+            draft = ensure_timetable_draft(admin, section)
+            save_timetable_slots(
+                draft, admin, [_entry(0, period, subject, teacher)]
+            )
+            item = submit(draft, admin)
+            barrier = threading.Barrier(2)
+            results = []
+
+            def run(actor):
+                close_old_connections()
+                try:
+                    with tenant_context(school):
+                        barrier.wait(timeout=5)
+                        approve(item, actor)
+                        results.append(("ok", actor.pk))
+                except (WorkflowError, PermissionDenied) as exc:
+                    results.append(("blocked", str(exc)))
+                except Exception:
+                    results.append(("error", traceback.format_exc()))
+                finally:
+                    close_old_connections()
+
+            threads = [
+                threading.Thread(target=run, args=(coord1,)),
+                threading.Thread(target=run, args=(coord2,)),
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join(10)
+
+            self.assertFalse(any(row[0] == "error" for row in results), results)
+            self.assertEqual(sorted(row[0] for row in results), ["blocked", "ok"])
+            item.refresh_from_db()
+            self.assertEqual(item.state, WorkItem.State.PUBLISHED)
+            self.assertIsNone(item.superseded_at)
+            live_count = WorkItem.objects.filter(
+                school=school,
+                kind=WorkItem.Kind.TIMETABLE,
+                section=section,
+                state=WorkItem.State.PUBLISHED,
+                superseded_at__isnull=True,
+            ).count()
+            self.assertEqual(live_count, 1)
