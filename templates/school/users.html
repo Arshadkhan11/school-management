@@ -1,7 +1,11 @@
 {% extends "base.html" %}
 {% block title %}Users · KaroBapaar{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Users" lede="Reset a password or turn a login on or off. The tech team creates new logins. You cannot change another school admin." %}
+  {% include "components/page_header.html" with title="Users" lede="Create teachers, parents, and coordinators; reset passwords; or turn a login on or off. You cannot change another school admin." %}
+  <p>
+    <a class="btn btn-primary" href="{% url 'user_create' %}">Add user</a>
+    <a class="btn btn-secondary" href="{% url 'bulk_import' %}">Bulk import CSV</a>
+  </p>
   <div class="data-table-wrap">
     <table class="data-table">
       <caption class="sr-only">School users</caption>

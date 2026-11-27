@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede %}
+  <p>
+    <a class="btn btn-secondary" href="{{ template_url }}">Download template</a>
+    <a class="btn btn-secondary" href="{% url 'bulk_import' %}">All import types</a>
+  </p>
+  <form method="post" enctype="multipart/form-data" class="form-stack">
+    {% csrf_token %}
+    <div class="field">
+      <label class="field-label" for="id_file">CSV file</label>
+      <input class="field-input" type="file" name="file" id="id_file" accept=".csv,text/csv" required>
+    </div>
+    <div class="field">
+      <label class="field-label" for="id_mode">If a row already exists</label>
+      <select class="field-input" name="mode" id="id_mode">
+        {% for value, label in modes %}
+          <option value="{{ value }}">{{ label }}</option>
+        {% endfor %}
+      </select>
+      <p class="field-help">Skip leaves existing people alone. Update changes them — never silently overwrite without this choice.</p>
+    </div>
+    <button type="submit" class="btn btn-primary">Run dry run</button>
+  </form>
+{% endblock %}

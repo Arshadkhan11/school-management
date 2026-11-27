@@ -7,7 +7,7 @@ from django.core.exceptions import ValidationError
 from django.core.exceptions import ValidationError as DjangoValidationError
 
 from .calendar import WEEKDAY_LABELS
-from .models import CalendarEntry, Section, Student, Teacher, User
+from .models import CalendarEntry, Section, Student, Subject, Teacher, User
 
 
 def clean_phone(value, required=False):
@@ -769,3 +769,89 @@ class DirectCorrectionForm(StyledForm):
         error_messages={"required": "Say why you are correcting this register."},
         help_text="Required. This is recorded as a direct correction with no second approver.",
     )
+
+
+class SchoolUserCreateForm(StyledForm):
+    """Admin creates a teacher, parent, or coordinator with a suggested username."""
+
+    role = forms.ChoiceField(
+        label="Role",
+        choices=[
+            (User.Role.TEACHER, "Teacher"),
+            (User.Role.PARENT, "Parent"),
+            (User.Role.COORDINATOR, "Coordinator"),
+        ],
+    )
+    full_name = forms.CharField(label="Full name", max_length=120)
+    username = forms.CharField(
+        label="Username",
+        max_length=150,
+        help_text="Suggested from the name. You can edit it before saving.",
+    )
+    email = forms.EmailField(label="Email", required=False)
+    phone = forms.CharField(label="Phone", required=False)
+    employee_code = forms.CharField(
+        label="Employee code",
+        required=False,
+        help_text="Teachers only. Defaults to the username if left blank.",
+    )
+    subjects = forms.ModelMultipleChoiceField(
+        label="Subjects",
+        queryset=Subject.unscoped.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "choice-list"}),
+        help_text="Teachers only.",
+    )
+    sections = forms.ModelMultipleChoiceField(
+        label="Class teacher for",
+        queryset=Section.unscoped.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "choice-list"}),
+        help_text="Teachers only.",
+    )
+    students = forms.ModelMultipleChoiceField(
+        label="Children",
+        queryset=Student.unscoped.none(),
+        required=False,
+        widget=forms.CheckboxSelectMultiple(attrs={"class": "choice-list"}),
+        help_text="Parents only.",
+    )
+
+    def __init__(self, *args, school, **kwargs):
+        self.school = school
+        super().__init__(*args, **kwargs)
+        self.fields["subjects"].queryset = Subject.objects.filter(school=school).order_by("name")
+        self.fields["sections"].queryset = Section.objects.filter(
+            school=school, archived_at__isnull=True
+        )
+        self.fields["sections"].label_from_instance = lambda s: s.label
+        self.fields["students"].queryset = Student.objects.filter(
+            school=school, archived_at__isnull=True
+        ).select_related("section")
+        self.fields["students"].label_from_instance = (
+            lambda student: f"{student.full_name} · {student.section.label}"
+        )
+        apply_widget_state(self)
+
+    def clean_full_name(self):
+        name = " ".join(self.cleaned_data["full_name"].split())
+        if len(name) < 2:
+            raise ValidationError("Enter the person’s full name.")
+        return name
+
+    def clean_username(self):
+        return (self.cleaned_data.get("username") or "").strip()
+
+    def clean_phone(self):
+        return clean_phone(self.cleaned_data.get("phone", ""))
+
+    def clean_email(self):
+        return (self.cleaned_data.get("email") or "").strip().lower()
+
+    def clean(self):
+        cleaned = super().clean()
+        role = cleaned.get("role")
+        if role == User.Role.PARENT and not cleaned.get("students"):
+            # Links optional at create; admin can add later.
+            pass
+        return cleaned

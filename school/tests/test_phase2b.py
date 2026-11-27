@@ -367,6 +367,54 @@ class IsolationTests(PhaseCase):
                 term=f"R{mark[:1]}",
             )
 
+        def student_section_history_row(school, mark):
+            from school.models import StudentSectionHistory
+
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            other = make_section(school, "8", mark[:1].upper())
+            return StudentSectionHistory.objects.create(
+                school=school,
+                student=student,
+                from_section=student.section,
+                to_section=other,
+                moved_by=None,
+                note=f"move-{mark}",
+            )
+
+        def bulk_import_batch_row(school, mark):
+            from school.models import BulkImportBatch
+
+            actor = self.admin if school == self.school else admin_b
+            return BulkImportBatch.objects.create(
+                school=school,
+                kind=BulkImportBatch.Kind.TEACHERS,
+                status=BulkImportBatch.Status.PREVIEW,
+                mode=BulkImportBatch.Mode.SKIP,
+                row_count=0,
+                error_count=0,
+                preview=[],
+                created_by=actor,
+                expires_at=timezone.now() + timedelta(hours=1),
+            )
+
+        def credentials_sheet_row(school, mark):
+            from school.models import BulkImportBatch, CredentialsSheet
+
+            batch = (
+                BulkImportBatch.objects.filter(school=school).first()
+                or bulk_import_batch_row(school, mark)
+            )
+            if hasattr(batch, "credentials_sheet"):
+                return batch.credentials_sheet
+            return CredentialsSheet.objects.create(
+                school=school,
+                batch=batch,
+                token=f"tok-{school.pk}-{mark}",
+                payload="signed",
+                created_by=batch.created_by,
+                expires_at=timezone.now() + timedelta(hours=1),
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -393,6 +441,9 @@ class IsolationTests(PhaseCase):
             report_card_row,
             co_scholastic_row,
             release_schedule_row,
+            student_section_history_row,
+            bulk_import_batch_row,
+            credentials_sheet_row,
         ]
         seen = set()
         for build in builders:

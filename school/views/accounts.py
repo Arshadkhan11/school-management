@@ -8,11 +8,10 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 
-from karobapaar.platform.services import reset_password, set_user_active
-
 from ..access import role_required
 from ..forms import WidgetStyleMixin
 from ..models import User
+from ..people_services import PeopleError, reset_school_user_password, set_school_user_active
 
 
 class OfficePasswordForm(WidgetStyleMixin, PasswordChangeForm):
@@ -59,14 +58,16 @@ def _managed_user(request, pk):
 def school_user_reset(request, pk):
     target = _managed_user(request, pk)
     try:
-        password = reset_password(
+        password = reset_school_user_password(
             actor=request.user,
+            school=request.user.school,
             user=target,
-            source="school",
-            school_admin=True,
         )
     except PermissionDenied:
         raise PermissionDenied
+    except PeopleError as exc:
+        messages.error(request, exc.messages[0] if getattr(exc, "messages", None) else str(exc))
+        return redirect("school_users")
     return render(
         request,
         "platform/revealed.html",
@@ -86,14 +87,16 @@ def school_user_reset(request, pk):
 def school_user_active(request, pk, active):
     target = _managed_user(request, pk)
     try:
-        set_user_active(
+        set_school_user_active(
             actor=request.user,
+            school=request.user.school,
             user=target,
             active=active,
-            source="school",
-            school_admin=True,
         )
     except PermissionDenied:
         raise PermissionDenied
+    except PeopleError as exc:
+        messages.error(request, exc.messages[0] if getattr(exc, "messages", None) else str(exc))
+        return redirect("school_users")
     messages.success(request, f"{target.username} is {'active' if active else 'inactive'}.")
     return redirect("school_users")

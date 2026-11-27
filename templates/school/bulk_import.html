@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Bulk import · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede %}
+  <p><a class="btn btn-secondary" href="{% url 'school_users' %}">Back to users</a></p>
+  <ul class="stack">
+    {% for item in kinds %}
+      <li class="stack-item">
+        <h2 class="h3">{{ item.label }}</h2>
+        <p>{{ item.help }}</p>
+        <p>
+          <a class="btn btn-secondary" href="{% url 'bulk_template' item.kind %}">Download template</a>
+          <a class="btn btn-primary" href="{% url 'bulk_upload' item.kind %}">Upload CSV</a>
+        </p>
+      </li>
+    {% endfor %}
+  </ul>
+{% endblock %}

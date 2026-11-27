@@ -887,7 +887,7 @@ class SchoolAuditEventManager(TenantManager):
 
 
 class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
-    """School-scoped audit for calendar and settings (not tied to a work item)."""
+    """School-scoped audit for calendar, settings, and people admin (not work items)."""
 
     class Action(models.TextChoices):
         CALENDAR_CREATE = "calendar_create", "Calendar entry added"
@@ -895,6 +895,13 @@ class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
         CALENDAR_DELETE = "calendar_delete", "Calendar entry removed"
         SETTINGS_CHANGE = "settings_change", "Settings changed"
         REPORT_EXPORT = "report_export", "Attendance report exported"
+        USER_CREATE = "user_create", "User created"
+        USER_UPDATE = "user_update", "User updated"
+        USER_RESET = "user_reset", "Password reset"
+        USER_DEACTIVATE = "user_deactivate", "User deactivated"
+        USER_REACTIVATE = "user_reactivate", "User reactivated"
+        STUDENT_MOVE = "student_move", "Student moved section"
+        BULK_IMPORT = "bulk_import", "Bulk import committed"
 
     actor = models.ForeignKey(
         User,
@@ -921,3 +928,122 @@ class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
 
     def __str__(self):
         return f"{self.get_action_display()} at {self.at}"
+
+
+class StudentSectionHistory(TenantModel):
+    """Where a student sat before a move. Rows are kept; students are never hard-deleted."""
+
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="section_history")
+    from_section = models.ForeignKey(
+        Section,
+        on_delete=models.PROTECT,
+        related_name="moves_from",
+    )
+    to_section = models.ForeignKey(
+        Section,
+        on_delete=models.PROTECT,
+        related_name="moves_to",
+    )
+    moved_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="student_moves",
+    )
+    note = models.CharField(max_length=200, blank=True)
+    moved_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-moved_at", "-pk"]
+        indexes = [models.Index(fields=["school", "student", "moved_at"])]
+
+    def check_same_school(self):
+        _same(self.school_id, self.student, "The student")
+        _same(self.school_id, self.from_section, "The previous section")
+        _same(self.school_id, self.to_section, "The new section")
+        _same(self.school_id, self.moved_by, "The person who moved them")
+
+    def __str__(self):
+        return f"{self.student_id}: {self.from_section_id} → {self.to_section_id}"
+
+
+class BulkImportBatch(TenantModel):
+    """One CSV upload: dry-run preview, then optional all-or-nothing commit."""
+
+    class Kind(models.TextChoices):
+        TEACHERS = "teachers", "Teachers"
+        PARENTS = "parents", "Parents"
+        STUDENTS = "students", "Students"
+        LINKS = "links", "Parent–student links"
+
+    class Status(models.TextChoices):
+        PREVIEW = "preview", "Preview"
+        COMMITTED = "committed", "Committed"
+        CANCELLED = "cancelled", "Cancelled"
+        EXPIRED = "expired", "Expired"
+
+    class Mode(models.TextChoices):
+        SKIP = "skip", "Skip existing"
+        UPDATE = "update", "Update existing"
+
+    kind = models.CharField(max_length=16, choices=Kind.choices)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PREVIEW)
+    mode = models.CharField(max_length=16, choices=Mode.choices, default=Mode.SKIP)
+    row_count = models.PositiveIntegerField(default=0)
+    error_count = models.PositiveIntegerField(default=0)
+    preview = models.JSONField(default=list, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="bulk_imports",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    confirmed_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def check_same_school(self):
+        _same(self.school_id, self.created_by, "The uploader")
+
+    def __str__(self):
+        return f"{self.kind} {self.status} ({self.row_count})"
+
+
+class CredentialsSheet(TenantModel):
+    """One-time download of temporary passwords after a successful bulk create."""
+
+    batch = models.OneToOneField(
+        BulkImportBatch,
+        on_delete=models.CASCADE,
+        related_name="credentials_sheet",
+    )
+    token = models.CharField(max_length=64, unique=True)
+    # Signed JSON list of {username, full_name, role, password}. Never logged.
+    payload = models.TextField()
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="credentials_sheets",
+    )
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    downloaded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def check_same_school(self):
+        _same(self.school_id, self.batch, "The import batch")
+        _same(self.school_id, self.created_by, "The creator")
+
+    @property
+    def is_available(self):
+        if self.downloaded_at is not None:
+            return False
+        return timezone.now() < self.expires_at
+
+    def __str__(self):
+        return f"credentials for batch {self.batch_id}"

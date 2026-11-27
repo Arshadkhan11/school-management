@@ -1,4 +1,14 @@
 from .accounts import password_change, school_user_active, school_user_reset, school_users
+from .bulk_users import (
+    bulk_confirm,
+    bulk_credentials,
+    bulk_credentials_download,
+    bulk_import_home,
+    bulk_preview,
+    bulk_template,
+    bulk_upload,
+)
+from .user_create import user_create, username_suggest
 from .attendance import attendance_corrections, attendance_home, attendance_register, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page, server_error_page
 from .calendar_views import calendar_edit, calendar_home
@@ -84,9 +94,18 @@ __all__ = [
     "section_edit",
     "section_list",
     "section_restore",
+    "bulk_confirm",
+    "bulk_credentials",
+    "bulk_credentials_download",
+    "bulk_import_home",
+    "bulk_preview",
+    "bulk_template",
+    "bulk_upload",
     "school_user_active",
     "school_user_reset",
     "school_users",
+    "user_create",
+    "username_suggest",
     "server_error_page",
     "settings_page",
     "student_archive",

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+{% block title %}Import preview · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=title lede=lede %}
+  <p>{{ batch.row_count }} row{{ batch.row_count|pluralize }} · {{ batch.error_count }} with errors · mode {{ batch.get_mode_display }}</p>
+  <div class="data-table-wrap">
+    <table class="data-table">
+      <caption class="sr-only">Dry-run preview</caption>
+      <thead>
+        <tr>
+          <th scope="col">Line</th>
+          <th scope="col">Action</th>
+          <th scope="col">Summary</th>
+          <th scope="col">Errors</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr>
+            <td data-label="Line">{{ row.line }}</td>
+            <td data-label="Action">{{ row.action }}</td>
+            <td data-label="Summary">
+              {% if row.data.full_name %}{{ row.data.full_name }}{% endif %}
+              {% if row.data.username %} · {{ row.data.username }}{% endif %}
+              {% if row.data.admission_number %} · {{ row.data.admission_number }}{% endif %}
+              {% if row.data.parent_username %}{{ row.data.parent_username }} → {{ row.data.admission_number }}{% endif %}
+            </td>
+            <td data-label="Errors">
+              {% if row.errors %}
+                <ul>{% for err in row.errors %}<li>{{ err }}</li>{% endfor %}</ul>
+              {% else %}
+                —
+              {% endif %}
+            </td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p>
+    <a class="btn btn-secondary" href="{% url 'bulk_import' %}">Cancel</a>
+    {% if not batch.error_count and batch.status == "preview" %}
+      <form method="post" action="{% url 'bulk_confirm' batch.pk %}" style="display:inline">
+        {% csrf_token %}
+        <button type="submit" class="btn btn-primary">Confirm import</button>
+      </form>
+    {% endif %}
+  </p>
+{% endblock %}

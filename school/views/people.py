@@ -110,6 +110,8 @@ def student_list(request):
 
 
 def _student_form(request, student=None):
+    from ..people_services import PeopleError, create_student_record, move_student
+
     school = request.user.school
     if not Section.objects.filter(school=school, archived_at__isnull=True).exists() and student is None:
         return render(
@@ -127,12 +129,43 @@ def _student_form(request, student=None):
     if request.method == "POST":
         form = StudentForm(request.POST, school=school, instance=student)
         if form.is_valid():
-            saved = form.save()
-            if student is None:
-                messages.success(request, f"{saved.full_name} was added to the roll.")
+            data = form.cleaned_data
+            try:
+                if student is None:
+                    saved = create_student_record(
+                        actor=request.user,
+                        school=school,
+                        full_name=data["full_name"],
+                        admission_number=data["admission_number"],
+                        roll_number=data["roll_number"],
+                        section=data["section"],
+                        guardian_name=data.get("guardian_name") or "",
+                        guardian_phone=data.get("guardian_phone") or "",
+                    )
+                    messages.success(request, f"{saved.full_name} was added to the roll.")
+                else:
+                    new_section = data["section"]
+                    if student.section_id != new_section.pk:
+                        saved = move_student(
+                            actor=request.user,
+                            school=school,
+                            student=student,
+                            to_section=new_section,
+                            roll_number=data["roll_number"],
+                            note="Moved from student edit",
+                        )
+                        saved.full_name = data["full_name"]
+                        saved.admission_number = data["admission_number"]
+                        saved.guardian_name = data.get("guardian_name") or ""
+                        saved.guardian_phone = data.get("guardian_phone") or ""
+                        saved.save()
+                    else:
+                        saved = form.save()
+                    messages.success(request, f"{saved.full_name} was saved.")
+            except PeopleError as exc:
+                form.add_error(None, exc.messages[0] if getattr(exc, "messages", None) else str(exc))
             else:
-                messages.success(request, f"{saved.full_name} was saved.")
-            return redirect("students")
+                return redirect("students")
     else:
         initial = {}
         if student is None:
