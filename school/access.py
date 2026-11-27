@@ -70,9 +70,9 @@ def can_create_sandbox_item(user):
 def can_create_work_item(user, owner):
     if not can_use_workflow(user) or not _same_school(user, getattr(owner, "school_id", None)):
         return False
-    if owner.role not in (User.Role.ADMIN, User.Role.TEACHER):
+    if owner.role not in (User.Role.ADMIN, User.Role.TEACHER, User.Role.COORDINATOR):
         return False
-    # Admin and coordinator open office items (including late attendance). Teachers own their own.
+    # Admin and coordinator open office items (including late attendance and marks). Teachers own their own.
     if user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
         return True
     if user.role == User.Role.TEACHER:

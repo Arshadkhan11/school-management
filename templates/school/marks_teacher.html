@@ -1,0 +1,41 @@
+{% extends "base.html" %}
+{% block title %}My marks · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="My marks" lede="Enter marks for the subjects and classes assigned to you." only %}
+  {% if not assignments %}
+    {% include "components/empty_state.html" with title="No assignments yet" text="Ask the office to link your subjects and publish a timetable for your classes." only %}
+  {% else %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Class</th>
+            <th scope="col">Subject</th>
+            <th scope="col">Exam</th>
+            <th scope="col">Open</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in assignments %}
+            {% for exam in exams %}
+              <tr>
+                <td data-label="Class">{{ row.section.label }}</td>
+                <td data-label="Subject">{{ row.subject.name }}</td>
+                <td data-label="Exam">{{ exam.name }}</td>
+                <td data-label="Open">
+                  <a href="{% url 'marks_grid' exam.pk row.section.pk row.subject.pk %}">Enter marks</a>
+                </td>
+              </tr>
+            {% empty %}
+              <tr>
+                <td data-label="Class">{{ row.section.label }}</td>
+                <td data-label="Subject">{{ row.subject.name }}</td>
+                <td colspan="2">No exams set up yet.</td>
+              </tr>
+            {% endfor %}
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

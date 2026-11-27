@@ -1,0 +1,86 @@
+{% extends "base.html" %}
+{% block title %}Marks review · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Marks review" lede="Approve or return submitted sheets. Check the class summary for missing entries." only %}
+
+  <section class="dash-section">
+    <h2 class="section-title">Waiting for review</h2>
+    {% if not pending %}
+      {% include "components/empty_state.html" with title="Inbox clear" text="No marks sheets are waiting for approval." only %}
+    {% else %}
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Sheet</th>
+              <th scope="col">Submitted by</th>
+              <th scope="col"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for item in pending %}
+              <tr>
+                <td data-label="Sheet">{{ item.title }}</td>
+                <td data-label="Submitted by">{{ item.submitted_by.full_name }}</td>
+                <td><a href="{% url 'marks_sheet' item.pk %}">Review</a></td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Class summary</h2>
+    <form method="get" class="form-card form-stack">
+      <label>Exam
+        <select name="exam">
+          <option value="">Choose exam</option>
+          {% for e in exams %}
+            <option value="{{ e.pk }}"{% if exam and exam.pk == e.pk %} selected{% endif %}>{{ e.name }} ({{ e.academic_year }})</option>
+          {% endfor %}
+        </select>
+      </label>
+      <label>Section
+        <select name="section">
+          <option value="">Choose section</option>
+          {% for s in sections %}
+            <option value="{{ s.pk }}"{% if section and section.pk == s.pk %} selected{% endif %}>{{ s.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+      <button type="submit" class="btn btn-secondary">Show summary</button>
+    </form>
+    {% if summary %}
+      <div class="data-table-wrap" style="margin-top:1rem">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col">Subject</th>
+              <th scope="col">Status</th>
+              <th scope="col">Missing</th>
+              <th scope="col"></th>
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in summary %}
+              <tr>
+                <td data-label="Subject">{{ row.subject.name }}</td>
+                <td data-label="Status">{{ row.status }}</td>
+                <td data-label="Missing">{{ row.missing_entries }}</td>
+                <td>
+                  {% if row.item %}
+                    <a href="{% url 'marks_sheet' row.item.pk %}">Open</a>
+                  {% else %}
+                    <a href="{% url 'marks_grid' exam.pk section.pk row.subject.pk %}">Enter</a>
+                  {% endif %}
+                </td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </section>
+{% endblock %}

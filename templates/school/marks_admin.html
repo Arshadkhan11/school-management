@@ -1,0 +1,126 @@
+{% extends "base.html" %}
+{% block title %}Results setup · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Results setup" lede="Exams, grade bands, report cards, and parent release." only %}
+  <p><a href="{% url 'marks_office' %}">Class result sheets</a> · <a href="{% url 'marks_review' %}">Review queue</a></p>
+
+  <section class="dash-section">
+    <h2 class="section-title">Exams</h2>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Year</th>
+            <th scope="col">Name</th>
+            <th scope="col">Term</th>
+            <th scope="col">Weight</th>
+            <th scope="col">Subjects</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for exam in exams %}
+            <tr>
+              <td data-label="Year">{{ exam.academic_year }}</td>
+              <td data-label="Name">{{ exam.name }}</td>
+              <td data-label="Term">{{ exam.term }}</td>
+              <td data-label="Weight">{{ exam.weight }}</td>
+              <td data-label="Subjects">
+                {% for es in exam.exam_subjects.all %}
+                  {{ es.subject.code }} ({{ es.max_marks }}){% if not forloop.last %}, {% endif %}
+                {% empty %}None{% endfor %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5">No exams yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <form method="post" class="form-card form-stack" style="margin-top:1rem">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_exam">
+      <label>Academic year <input name="academic_year" placeholder="2025-26" required></label>
+      <label>Name <input name="name" required></label>
+      <label>Term <input name="term" placeholder="1" required></label>
+      <label>Weight <input name="weight" type="number" step="0.01" value="1" required></label>
+      <button class="btn btn-primary" type="submit">Add exam</button>
+    </form>
+    <form method="post" class="form-card form-stack" style="margin-top:1rem">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="add_exam_subject">
+      <label>Exam
+        <select name="exam" required>
+          {% for exam in exams %}<option value="{{ exam.pk }}">{{ exam.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Subject
+        <select name="subject" required>
+          {% for s in subjects %}<option value="{{ s.pk }}">{{ s.name }}</option>{% endfor %}
+        </select>
+      </label>
+      <label>Max marks <input name="max_marks" type="number" step="0.01" value="100" required></label>
+      <button class="btn btn-secondary" type="submit">Add subject to exam</button>
+    </form>
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Grade bands</h2>
+    <p class="lede">Pass mark: {{ scale.pass_mark }}%</p>
+    <form method="post" class="form-card form-stack">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save_pass_mark">
+      <label>Pass mark <input name="pass_mark" type="number" step="0.01" value="{{ scale.pass_mark }}"></label>
+      <button class="btn btn-secondary" type="submit">Save pass mark</button>
+    </form>
+    <div class="data-table-wrap" style="margin-top:1rem">
+      <table class="data-table">
+        <thead><tr><th>Code</th><th>Min %</th><th>Max %</th></tr></thead>
+        <tbody>
+          {% for band in bands %}
+            <tr>
+              <td>{{ band.code }}</td>
+              <td>{{ band.min_percent }}</td>
+              <td>{{ band.max_percent }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">Report cards</h2>
+    <form method="post" class="form-card form-stack">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="open_report_cards">
+      <label>Academic year <input name="academic_year" placeholder="2025-26" required></label>
+      <label>Term <input name="term" placeholder="1" required></label>
+      <label>Section
+        <select name="section" required>
+          {% for s in sections %}<option value="{{ s.pk }}">{{ s.label }}</option>{% endfor %}
+        </select>
+      </label>
+      <button class="btn btn-primary" type="submit">Open drafts for section</button>
+    </form>
+    {% if can_release %}
+      <form method="post" class="form-card form-stack" style="margin-top:1rem">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="release">
+        <label>Academic year <input name="academic_year" required></label>
+        <label>Term <input name="term" required></label>
+        <label>Release at <input type="datetime-local" name="release_at"></label>
+        <label><input type="checkbox" name="release_now" value="1"> Release now</label>
+        <button class="btn btn-primary" type="submit">Set release</button>
+      </form>
+    {% endif %}
+    {% if schedules %}
+      <ul>
+        {% for s in schedules %}
+          <li>{{ s.term }} {{ s.academic_year }}
+            {% if s.released_at %}· released {{ s.released_at }}{% elif s.release_at %}· scheduled {{ s.release_at }}{% endif %}
+          </li>
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </section>
+{% endblock %}

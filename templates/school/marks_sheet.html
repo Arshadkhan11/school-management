@@ -1,0 +1,83 @@
+{% extends "base.html" %}
+{% block title %}{{ item.title }} · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ item.title }}</h1>
+      <p class="lede">
+        {% if sheet %}{{ sheet.section.label }} · {{ sheet.exam.name }} · {{ sheet.subject.name }} · {% endif %}
+        Revision {{ item.revision }}
+      </p>
+    </div>
+    {% include "components/chip.html" with tone=item.chip.tone label=item.chip.label only %}
+  </div>
+
+  {% if "approve" in actions or "return" in actions or "publish" in actions or "correct" in actions %}
+    <section class="dash-section" aria-labelledby="actions-heading">
+      <h2 id="actions-heading" class="section-title">Actions</h2>
+      <div class="form-stack">
+        {% if "approve" in actions %}
+          <form method="post" class="form-card">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="approve">
+            <p class="stat-subtitle">Approving does not release marks to parents. Publishing is a separate step.</p>
+            {% include "components/button.html" with label="Approve" only %}
+          </form>
+        {% endif %}
+        {% if "return" in actions %}
+          <form method="post" class="form-card" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="return">
+            {% include "school/_form_errors.html" with form=return_form %}
+            {% include "components/form_field.html" with field=return_form.note only %}
+            {% include "components/button.html" with label="Return" variant="secondary" only %}
+          </form>
+        {% endif %}
+        {% if "publish" in actions %}
+          <form method="post" class="form-card">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="publish">
+            {% include "components/button.html" with label="Publish marks" only %}
+          </form>
+        {% endif %}
+        {% if "correct" in actions %}
+          <form method="post" class="form-card" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="correct">
+            {% include "school/_form_errors.html" with form=correction_form %}
+            {% include "components/form_field.html" with field=correction_form.reason only %}
+            {% include "components/button.html" with label="Request correction" only %}
+          </form>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="dash-section">
+    <h2 class="section-title">Entries</h2>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Roll</th>
+            <th scope="col">Name</th>
+            <th scope="col">Status</th>
+            <th scope="col">Marks</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td data-label="Roll">{{ row.student.roll_number }}</td>
+              <td data-label="Name">{{ row.student.full_name }}</td>
+              <td data-label="Status">{{ row.get_status_display }}</td>
+              <td data-label="Marks">{% if row.status == "scored" %}{{ row.marks }}{% else %}—{% endif %}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4">No entries yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

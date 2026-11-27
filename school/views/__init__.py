@@ -16,6 +16,20 @@ from .timetable_views import (
     timetable_section,
     timetable_subjects,
 )
+from .marks_views import (
+    marks_admin,
+    marks_co_scholastic,
+    marks_grid,
+    marks_office,
+    marks_office_csv,
+    marks_parent,
+    marks_report_card,
+    marks_review,
+    marks_sheet,
+    marks_teacher,
+    report_card_review,
+    results_home,
+)
 from .people import (
     my_class,
     my_classes,
@@ -97,4 +111,16 @@ __all__ = [
     "timetable_review",
     "timetable_section",
     "timetable_subjects",
+    "results_home",
+    "marks_admin",
+    "marks_co_scholastic",
+    "marks_grid",
+    "marks_office",
+    "marks_office_csv",
+    "marks_parent",
+    "marks_report_card",
+    "marks_review",
+    "marks_sheet",
+    "marks_teacher",
+    "report_card_review",
 ]

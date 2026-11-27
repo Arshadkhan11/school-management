@@ -38,6 +38,11 @@ def create_item(
     late_entry=False,
     cover_for=None,
     cover_reason="",
+    exam=None,
+    subject=None,
+    student=None,
+    academic_year="",
+    term="",
 ):
     _require_full(school)
     if not access.can_create_work_item(actor, owner):
@@ -61,6 +66,10 @@ def create_item(
             raise WorkflowError("Say why you are marking this as cover.")
     if kind == rules.TIMETABLE and section is None:
         raise WorkflowError("A timetable needs a section.")
+    if kind == rules.MARKS and exam is not None and subject is not None and section is None:
+        raise WorkflowError("A marks sheet needs a section.")
+    if kind == rules.REPORT_CARD and student is not None and student.school_id != school.id:
+        raise WorkflowError("Choose a student from this school.")
     revision = 1
     if kind == rules.ATTENDANCE and day is not None and section is not None:
         latest = (
@@ -89,6 +98,36 @@ def create_item(
         )
         if latest:
             revision = latest + 1
+    elif kind == rules.MARKS and exam is not None and subject is not None and section is not None:
+        latest = (
+            WorkItem.objects.filter(
+                school=school,
+                kind=rules.MARKS,
+                section=section,
+                marks_sheet__exam=exam,
+                marks_sheet__subject=subject,
+            )
+            .order_by("-revision")
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if latest:
+            revision = latest + 1
+    elif kind == rules.REPORT_CARD and student is not None and academic_year and term:
+        latest = (
+            WorkItem.objects.filter(
+                school=school,
+                kind=rules.REPORT_CARD,
+                report_card__student=student,
+                report_card__academic_year=academic_year,
+                report_card__term=term,
+            )
+            .order_by("-revision")
+            .values_list("revision", flat=True)
+            .first()
+        )
+        if latest:
+            revision = latest + 1
     with transaction.atomic():
         item = WorkItem.objects.create(
             school=school,
@@ -104,6 +143,26 @@ def create_item(
             created_by=owner,
             due_at=due_at,
         )
+        if kind == rules.MARKS and exam is not None and subject is not None and section is not None:
+            from school.models import MarksSheet
+
+            MarksSheet.objects.create(
+                school=school,
+                work_item=item,
+                exam=exam,
+                subject=subject,
+                section=section,
+            )
+        if kind == rules.REPORT_CARD and student is not None and academic_year and term:
+            from school.models import ReportCard
+
+            ReportCard.objects.create(
+                school=school,
+                work_item=item,
+                student=student,
+                academic_year=academic_year,
+                term=term,
+            )
         if cover_for is not None:
             note = f"Cover for {cover_for.user.full_name}. {cover_reason}"
         elif late_entry:
@@ -135,6 +194,12 @@ def submit(item, actor):
             old = {**old, "marks": mark_old}
         if item.kind == rules.TIMETABLE:
             _assert_timetable_ready_to_submit(item)
+        if item.kind == rules.MARKS:
+            from school.marks import assert_marks_ready_to_submit
+
+            assert_marks_ready_to_submit(item)
+            mark_old = _academic_marks_payload(item)
+            old = {**old, "marks": mark_old}
         item.submitted_by = actor
         item.submitted_at = now
         if rules.live_on_submit(item):
@@ -162,6 +227,8 @@ def submit(item, actor):
         new = _values(item)
         if mark_new is not None:
             new = {**new, "marks": mark_new}
+        if item.kind == rules.MARKS and getattr(item, "marks_sheet", None) is not None:
+            new = {**new, "marks": _academic_marks_payload(item)}
         _record(item, actor, AuditEvent.Action.SUBMIT, before, old, new, note)
         return item
 
@@ -260,6 +327,14 @@ def approve(item, actor, note=""):
         _record(item, actor, AuditEvent.Action.APPROVE, before, old, _values(item), note or extra)
         if item.state == WorkItem.State.PUBLISHED:
             _release_predecessor(item, actor, now)
+        if item.kind == rules.MARKS:
+            from school.marks import recompute_report_cards_for_marks
+
+            recompute_report_cards_for_marks(item)
+        if item.kind == rules.REPORT_CARD:
+            from school.marks import recompute_report_card
+
+            recompute_report_card(item)
         return item
 
 
@@ -352,6 +427,12 @@ def request_correction(item, actor, reason):
             from school.timetable import copy_timetable_slots
 
             copy_timetable_slots(item, correction)
+        elif item.kind == rules.MARKS:
+            from school.marks import copy_mark_entries
+
+            copy_mark_entries(item, correction)
+        elif item.kind == rules.REPORT_CARD:
+            _copy_report_card(item, correction)
         _record(
             correction,
             actor,
@@ -949,3 +1030,27 @@ def _assert_timetable_ready_to_submit(item):
     clashes = validate_slot_batch(item.school, item.section, entries, exclude_item=item)
     if clashes:
         raise WorkflowError(" ".join(clashes))
+
+
+def _academic_marks_payload(item):
+    from school.marks import _entry_payload
+
+    return _entry_payload(item)
+
+
+def _copy_report_card(source, target):
+    from school.models import ReportCard
+
+    source_card = getattr(source, "report_card", None)
+    if source_card is None:
+        return
+    if ReportCard.objects.filter(work_item=target).exists():
+        return
+    ReportCard.objects.create(
+        school=target.school,
+        work_item=target,
+        student_id=source_card.student_id,
+        academic_year=source_card.academic_year,
+        term=source_card.term,
+        snapshot=source_card.snapshot,
+    )

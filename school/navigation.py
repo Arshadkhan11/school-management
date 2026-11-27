@@ -73,7 +73,20 @@ ACTIVE_GROUPS = {
         "attendance_report_csv",
     },
     "school_calendar": {"school_calendar", "school_calendar_edit"},
-    "results": {"results"},
+    "results": {
+        "results",
+        "marks_teacher",
+        "marks_review",
+        "marks_admin",
+        "marks_parent",
+        "marks_office",
+        "marks_office_csv",
+        "marks_grid",
+        "marks_sheet",
+        "marks_report_card",
+        "report_card_review",
+        "marks_co_scholastic",
+    },
     "timetable": {
         "timetable",
         "timetable_periods",
@@ -131,6 +144,7 @@ TEACHER = (
     NavItem("My classes", "my_classes", "users", "Classes"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Results", "results", "circle-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Substitutions", "substitutions", "arrow-left-right"),
     NavItem("Settings", "settings", "settings"),
@@ -141,6 +155,7 @@ COORDINATOR = (
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Corrections", "attendance_corrections", "circle-check", "Inbox"),
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Results", "results", "circle-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Settings", "settings", "settings"),
 )
@@ -157,6 +172,7 @@ MANAGEMENT = (
     NavItem("Home", "home", "layout-dashboard", "Home"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
+    NavItem("Results", "results", "circle-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
     NavItem("Settings", "settings", "settings"),
 )
@@ -179,10 +195,10 @@ CATALOG = {
 
 BOTTOM = {
     User.Role.ADMIN: ("home", "students", "attendance_corrections"),
-    User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "timetable"),
-    User.Role.TEACHER: ("home", "my_classes", "attendance", "timetable"),
+    User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "results"),
+    User.Role.TEACHER: ("home", "my_classes", "attendance", "results"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
-    User.Role.MANAGEMENT: ("home", "attendance", "attendance_report_picker", "timetable"),
+    User.Role.MANAGEMENT: ("home", "attendance", "results", "timetable"),
     User.Role.PLATFORM_SUPERUSER: ("platform_schools", "platform_tokens", "platform_audit"),
     User.Role.PLATFORM_SUPPORT: ("platform_schools", "platform_tokens", "platform_audit"),
 }
@@ -200,10 +216,10 @@ MORE = {
         "substitutions",
         "settings",
     ),
-    User.Role.COORDINATOR: ("attendance_report_picker", "settings"),
-    User.Role.TEACHER: ("attendance_report_picker", "substitutions", "settings"),
+    User.Role.COORDINATOR: ("attendance_report_picker", "timetable", "settings"),
+    User.Role.TEACHER: ("attendance_report_picker", "timetable", "substitutions", "settings"),
     User.Role.PARENT: ("settings",),
-    User.Role.MANAGEMENT: ("settings",),
+    User.Role.MANAGEMENT: ("attendance_report_picker", "settings"),
     User.Role.PLATFORM_SUPERUSER: (),
     User.Role.PLATFORM_SUPPORT: (),
 }

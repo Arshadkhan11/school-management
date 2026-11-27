@@ -1,0 +1,88 @@
+{% extends "base.html" %}
+{% block title %}Report card · KaroBapaar{% endblock %}
+{% block content %}
+  {% if print %}
+    <style>@media print { .app-shell nav, .topbar, .mark-actions, .sidebar { display:none !important; } }</style>
+  {% endif %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Report card</h1>
+      <p class="lede">
+        {{ snapshot.student.name }} · {{ snapshot.student.section }} · Term {{ snapshot.term }} · {{ snapshot.academic_year }}
+      </p>
+    </div>
+    {% include "components/chip.html" with tone=item.chip.tone label=item.chip.label only %}
+  </div>
+
+  {% if review_mode and actions %}
+    <section class="dash-section">
+      <h2 class="section-title">Actions</h2>
+      <div class="form-stack mark-actions">
+        {% if "submit" in actions %}
+          <form method="post">{% csrf_token %}<button class="btn btn-primary" name="action" value="submit">Submit</button></form>
+        {% endif %}
+        {% if "approve" in actions %}
+          <form method="post">{% csrf_token %}<button class="btn btn-primary" name="action" value="approve">Approve</button></form>
+        {% endif %}
+        {% if "return" in actions %}
+          <form method="post" class="form-card" novalidate>
+            {% csrf_token %}
+            <input type="hidden" name="action" value="return">
+            {% include "components/form_field.html" with field=return_form.note only %}
+            <button class="btn btn-secondary" type="submit">Return</button>
+          </form>
+        {% endif %}
+        {% if "publish" in actions %}
+          <form method="post">{% csrf_token %}<button class="btn btn-primary" name="action" value="publish">Release to parents</button></form>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
+  <section class="dash-section">
+    <h2 class="section-title">Results</h2>
+    <p class="lede">
+      Weighted total:
+      {% if snapshot.total %}{{ snapshot.total }}% · Grade {{ snapshot.grade }}
+        {% if snapshot.passed %}· Pass{% else %}· Below pass mark ({{ snapshot.pass_mark }}%){% endif %}
+      {% else %}Not enough approved marks yet.{% endif %}
+    </p>
+    {% for line in snapshot.lines %}
+      <h3 class="section-title">{{ line.exam }} (weight {{ line.weight }})</h3>
+      <p class="stat-subtitle">{% if line.percent %}{{ line.percent }}%{% else %}Excluded{% endif %}</p>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Subject</th><th>Marks</th><th>Max</th><th>Status</th><th>%</th></tr></thead>
+          <tbody>
+            {% for s in line.subjects %}
+              <tr>
+                <td>{{ s.subject }}</td>
+                <td>{% if s.marks %}{{ s.marks }}{% else %}—{% endif %}</td>
+                <td>{{ s.max }}</td>
+                <td>{{ s.status }}</td>
+                <td>{% if s.percent %}{{ s.percent }}{% else %}—{% endif %}</td>
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% empty %}
+      <p>No exam lines in this snapshot.</p>
+    {% endfor %}
+  </section>
+
+  {% if snapshot.co_scholastic %}
+    <section class="dash-section">
+      <h2 class="section-title">Co-scholastic</h2>
+      <ul>
+        {% for c in snapshot.co_scholastic %}
+          <li>{{ c.area|title }}: {{ c.grade }}</li>
+        {% endfor %}
+      </ul>
+    </section>
+  {% endif %}
+
+  {% if not print %}
+    <p class="mark-actions"><a class="btn btn-secondary" href="?print=1">Print / PDF</a></p>
+  {% endif %}
+{% endblock %}

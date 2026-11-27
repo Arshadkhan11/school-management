@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Co-scholastic · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Co-scholastic grades" lede=section.label only %}
+  <form method="get" class="form-card form-stack">
+    <label>Academic year <input name="year" value="{{ year }}" required></label>
+    <label>Term <input name="term" value="{{ term }}" required></label>
+    <button class="btn btn-secondary" type="submit">Load</button>
+  </form>
+  {% if year and term %}
+    <form method="post" class="form-stack" style="margin-top:1rem">
+      {% csrf_token %}
+      <input type="hidden" name="academic_year" value="{{ year }}">
+      <input type="hidden" name="term" value="{{ term }}">
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Roll</th>
+              <th>Name</th>
+              {% for value, label in areas %}
+                <th>{{ label }}</th>
+              {% endfor %}
+            </tr>
+          </thead>
+          <tbody>
+            {% for row in grid %}
+              <tr>
+                <td>{{ row.student.roll_number }}</td>
+                <td>{{ row.student.full_name }}</td>
+                {% for cell in row.cells %}
+                  <td>
+                    <input name="grade_{{ row.student.pk }}_{{ cell.area }}" maxlength="8" value="{{ cell.grade }}">
+                  </td>
+                {% endfor %}
+              </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <button class="btn btn-primary" type="submit">Save grades</button>
+    </form>
+  {% endif %}
+{% endblock %}

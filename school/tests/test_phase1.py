@@ -134,7 +134,9 @@ class AccessTests(OfficeCase):
         self.assertRedirects(self.client.get(reverse("timetable")), reverse("timetable_mine"))
         self.assertEqual(self.client.get(reverse("substitutions")).status_code, 200)
         self.client.force_login(parent)
-        self.assertEqual(self.client.get(reverse("results")).status_code, 200)
+        # Parents land on the report-card list (results hub redirects).
+        self.assertRedirects(self.client.get(reverse("results")), reverse("marks_parent"))
+        self.assertEqual(self.client.get(reverse("marks_parent")).status_code, 200)
         self.assertEqual(self.client.get(reverse("substitutions")).status_code, 403)
 
     def test_other_school_records_are_hidden(self):
@@ -214,9 +216,9 @@ class DashboardTests(OfficeCase):
         self.assertContains(response, "No child is linked to this login yet")
 
     def test_later_page_has_no_made_up_count(self):
-        response = self.client.get(reverse("results"))
+        response = self.client.get(reverse("substitutions"))
         self.assertContains(response, "Available in a later phase")
-        self.assertPageContains(response, "Exam marks will be entered and approved here.")
+        self.assertPageContains(response, "Substitute teachers for absent staff will be arranged here.")
         self.assertNotContains(response, "stat-value")
 
     def test_seeded_school_matches_the_roll(self):

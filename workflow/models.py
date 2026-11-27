@@ -319,10 +319,15 @@ def _marks_summary(old_rows, new_rows):
     for student_id in list(old_map) + [sid for sid in new_map if sid not in old_map]:
         before = old_map.get(student_id) or {}
         after = new_map.get(student_id) or {}
-        if before.get("status") == after.get("status"):
+        if before.get("status") == after.get("status") and before.get("marks") == after.get("marks"):
             continue
         name = after.get("name") or before.get("name") or f"Student {student_id}"
-        bits.append(f"{name}: {_show(before.get('status'))} → {_show(after.get('status'))}")
+        if "marks" in before or "marks" in after:
+            left = before.get("marks") if before.get("status", "scored") == "scored" else before.get("status")
+            right = after.get("marks") if after.get("status", "scored") == "scored" else after.get("status")
+            bits.append(f"{name}: {_show(left)} → {_show(right)}")
+        else:
+            bits.append(f"{name}: {_show(before.get('status'))} → {_show(after.get('status'))}")
     if not bits:
         return ""
     return "Marks: " + "; ".join(bits)

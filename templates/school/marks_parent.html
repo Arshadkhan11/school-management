@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Report cards · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Report cards" lede="Released report cards for your children." only %}
+  {% if not cards %}
+    {% include "components/empty_state.html" with title="Nothing released yet" text="When the school releases report cards, they will appear here." only %}
+  {% else %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Child</th>
+            <th scope="col">Term</th>
+            <th scope="col">Year</th>
+            <th scope="col"></th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for item in cards %}
+            <tr>
+              <td data-label="Child">{{ item.report_card.student.full_name }}</td>
+              <td data-label="Term">{{ item.report_card.term }}</td>
+              <td data-label="Year">{{ item.report_card.academic_year }}</td>
+              <td>
+                <a href="{% url 'marks_report_card' item.pk %}">View</a>
+                ·
+                <a href="{% url 'marks_report_card' item.pk %}?print=1">Print</a>
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}

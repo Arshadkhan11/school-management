@@ -621,6 +621,263 @@ class CalendarEntry(TenantModel):
         return f"{self.name} ({self.get_entry_type_display()})"
 
 
+class Exam(TenantModel):
+    """One assessment in an academic year. Weight feeds the final weighted total."""
+
+    academic_year = models.CharField(max_length=16)  # e.g. 2025-26
+    name = models.CharField(max_length=120)
+    term = models.CharField(max_length=32)  # e.g. 1, 2, final
+    weight = models.DecimalField(max_digits=6, decimal_places=2, default=1)
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["academic_year", "term", "name", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "academic_year", "name"],
+                name="unique_exam_name_per_year",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} ({self.academic_year})"
+
+
+class ExamSubject(TenantModel):
+    """Max marks for a subject in one exam (school-wide for that exam)."""
+
+    exam = models.ForeignKey(Exam, on_delete=models.CASCADE, related_name="exam_subjects")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="exam_subjects")
+    max_marks = models.DecimalField(max_digits=7, decimal_places=2)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "exam", "subject"],
+                name="unique_exam_subject_per_school",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.exam, "The exam")
+        _same(self.school_id, self.subject, "The subject")
+
+    def __str__(self):
+        return f"{self.exam} · {self.subject} / {self.max_marks}"
+
+
+class MarksSheet(TenantModel):
+    """Header for a marks WorkItem: one exam + subject + section grid."""
+
+    work_item = models.OneToOneField(
+        "workflow.WorkItem",
+        on_delete=models.CASCADE,
+        related_name="marks_sheet",
+    )
+    exam = models.ForeignKey(Exam, on_delete=models.PROTECT, related_name="marks_sheets")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="marks_sheets")
+    section = models.ForeignKey(Section, on_delete=models.PROTECT, related_name="marks_sheets")
+
+    class Meta:
+        indexes = [
+            models.Index(fields=["school", "exam", "subject", "section"], name="marks_sheet_lookup"),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.work_item, "The work item")
+        _same(self.school_id, self.exam, "The exam")
+        _same(self.school_id, self.subject, "The subject")
+        _same(self.school_id, self.section, "The section")
+
+    def __str__(self):
+        return f"{self.section} · {self.exam} · {self.subject}"
+
+
+class MarkEntry(TenantModel):
+    """One student's marks on a marks WorkItem. Absent/exempt are not zero."""
+
+    class Status(models.TextChoices):
+        SCORED = "scored", "Scored"
+        ABSENT = "absent", "Absent"
+        EXEMPT = "exempt", "Exempt"
+
+    work_item = models.ForeignKey(
+        "workflow.WorkItem",
+        on_delete=models.CASCADE,
+        related_name="mark_entries",
+    )
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="mark_entries")
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.SCORED)
+    marks = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "work_item", "student"],
+                name="one_mark_entry_per_student_on_item",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.work_item, "The marks sheet")
+        _same(self.school_id, self.student, "The student")
+
+    def __str__(self):
+        if self.status == self.Status.SCORED:
+            return f"{self.student} {self.marks}"
+        return f"{self.student} {self.status}"
+
+
+class GradeScale(TenantModel):
+    """One active grade scale per school (bands + pass mark)."""
+
+    name = models.CharField(max_length=80, default="Default")
+    pass_mark = models.DecimalField(max_digits=5, decimal_places=2, default=33)
+    is_active = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "name"],
+                name="unique_grade_scale_name_per_school",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.name} (pass {self.pass_mark})"
+
+
+class GradeBand(TenantModel):
+    scale = models.ForeignKey(GradeScale, on_delete=models.CASCADE, related_name="bands")
+    code = models.CharField(max_length=8)  # A1, B2, …
+    label = models.CharField(max_length=40, blank=True)
+    min_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    max_percent = models.DecimalField(max_digits=5, decimal_places=2)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-min_percent", "sort_order", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "scale", "code"],
+                name="unique_grade_band_code_per_scale",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.scale, "The grade scale")
+
+    def __str__(self):
+        return f"{self.code} {self.min_percent}-{self.max_percent}"
+
+
+class ReportCard(TenantModel):
+    """Versioned report card WorkItem for one student and term."""
+
+    work_item = models.OneToOneField(
+        "workflow.WorkItem",
+        on_delete=models.CASCADE,
+        related_name="report_card",
+    )
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="report_cards")
+    academic_year = models.CharField(max_length=16)
+    term = models.CharField(max_length=32)
+    # Snapshot filled from approved marks when approved/recomputed.
+    snapshot = models.JSONField(null=True, blank=True)
+
+    class Meta:
+        indexes = [
+            models.Index(
+                fields=["school", "student", "academic_year", "term"],
+                name="report_card_lookup",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.work_item, "The work item")
+        _same(self.school_id, self.student, "The student")
+
+    def __str__(self):
+        return f"{self.student} · {self.term} {self.academic_year}"
+
+
+class CoScholasticGrade(TenantModel):
+    """Non-numeric grades (art, sports, behaviour) entered by the class teacher."""
+
+    class Area(models.TextChoices):
+        ART = "art", "Art"
+        SPORTS = "sports", "Sports"
+        BEHAVIOUR = "behaviour", "Behaviour"
+
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="co_scholastic_grades")
+    academic_year = models.CharField(max_length=16)
+    term = models.CharField(max_length=32)
+    area = models.CharField(max_length=20, choices=Area.choices)
+    grade = models.CharField(max_length=8)  # A, B, C, …
+    entered_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="co_scholastic_entered",
+    )
+    # Optional link when included on a report-card revision.
+    report_card = models.ForeignKey(
+        ReportCard,
+        null=True,
+        blank=True,
+        on_delete=models.CASCADE,
+        related_name="co_scholastic_grades",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "student", "academic_year", "term", "area"],
+                name="unique_co_scholastic_per_student_term_area",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.student, "The student")
+        _same(self.school_id, self.entered_by, "The teacher")
+        _same(self.school_id, self.report_card, "The report card")
+
+    def __str__(self):
+        return f"{self.student} {self.area} {self.grade}"
+
+
+class ReleaseSchedule(TenantModel):
+    """When report cards for a term become visible to parents."""
+
+    academic_year = models.CharField(max_length=16)
+    term = models.CharField(max_length=32)
+    release_at = models.DateTimeField(null=True, blank=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+    released_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="report_releases",
+    )
+    note = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "academic_year", "term"],
+                name="unique_release_schedule_per_term",
+            )
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.released_by, "The releaser")
+
+    def __str__(self):
+        return f"{self.term} {self.academic_year}"
+
+
 class SchoolAuditEventQuerySet(AppendOnlyQuerySet):
     pass
 

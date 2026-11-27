@@ -253,6 +253,120 @@ class IsolationTests(PhaseCase):
                 teacher=teacher,
             )
 
+        def exam_row(school, mark):
+            from school.models import Exam
+
+            return Exam.objects.create(
+                school=school,
+                academic_year="2025-26",
+                name=f"Exam {mark}",
+                term="1",
+                weight="10",
+            )
+
+        def exam_subject_row(school, mark):
+            from school.models import Exam, ExamSubject, Subject
+
+            exam = Exam.objects.filter(school=school).first() or exam_row(school, mark)
+            subject = Subject.objects.filter(school=school).first() or subject_row(school, mark)
+            return ExamSubject.objects.create(
+                school=school, exam=exam, subject=subject, max_marks="100"
+            )
+
+        def marks_sheet_row(school, mark):
+            from school.models import Exam, MarksSheet, Subject
+
+            owner = self.admin if school == self.school else admin_b
+            section = Section.objects.filter(school=school).first() or make_section(school, "7", mark[:1].upper())
+            exam = Exam.objects.filter(school=school).first() or exam_row(school, mark)
+            subject = Subject.objects.filter(school=school).first() or subject_row(school, mark)
+            item = create_item(
+                actor=owner,
+                owner=owner,
+                school=school,
+                kind=WorkItem.Kind.MARKS,
+                title=f"Sheet {mark}",
+                section=section,
+                exam=exam,
+                subject=subject,
+            )
+            return item.marks_sheet
+
+        def mark_entry_row(school, mark):
+            from school.models import MarkEntry, MarksSheet
+
+            sheet = MarksSheet.objects.filter(school=school).first() or marks_sheet_row(school, mark)
+            student = Student.objects.filter(school=school, section=sheet.section).first()
+            if student is None:
+                student = student_row(school, mark)
+            existing = MarkEntry.objects.filter(work_item=sheet.work_item, student=student).first()
+            if existing:
+                return existing
+            return MarkEntry.objects.create(
+                school=school,
+                work_item=sheet.work_item,
+                student=student,
+                status=MarkEntry.Status.SCORED,
+                marks="50",
+            )
+
+        def grade_scale_row(school, mark):
+            from school.models import GradeScale
+
+            return GradeScale.objects.create(school=school, name=f"Scale {mark}", pass_mark="33")
+
+        def grade_band_row(school, mark):
+            from school.models import GradeBand, GradeScale
+
+            scale = GradeScale.objects.filter(school=school).first() or grade_scale_row(school, mark)
+            return GradeBand.objects.create(
+                school=school,
+                scale=scale,
+                code=f"G{mark[:1].upper()}",
+                min_percent="90",
+                max_percent="100",
+            )
+
+        def report_card_row(school, mark):
+            from school.models import ReportCard
+
+            owner = self.admin if school == self.school else admin_b
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            item = create_item(
+                actor=owner,
+                owner=owner,
+                school=school,
+                kind=WorkItem.Kind.REPORT_CARD,
+                title=f"Card {mark}",
+                section=student.section,
+                student=student,
+                academic_year="2025-26",
+                term=f"T{mark[:1]}",
+            )
+            return item.report_card
+
+        def co_scholastic_row(school, mark):
+            from school.models import CoScholasticGrade
+
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            return CoScholasticGrade.objects.create(
+                school=school,
+                student=student,
+                academic_year="2025-26",
+                term="1",
+                area=CoScholasticGrade.Area.ART,
+                grade="A",
+            )
+
+        def release_schedule_row(school, mark):
+            from school.models import ReleaseSchedule
+
+            return ReleaseSchedule.objects.create(
+                school=school,
+                academic_year="2025-26",
+                term=f"R{mark[:1]}",
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -270,6 +384,15 @@ class IsolationTests(PhaseCase):
             subject_row,
             teacher_subject_row,
             timetable_slot_row,
+            exam_row,
+            exam_subject_row,
+            marks_sheet_row,
+            mark_entry_row,
+            grade_scale_row,
+            grade_band_row,
+            report_card_row,
+            co_scholastic_row,
+            release_schedule_row,
         ]
         seen = set()
         for build in builders:

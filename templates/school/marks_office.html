@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Class results · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Class result sheet" lede="Approved marks for a section and exam. Download CSV for the office." only %}
+  <form method="get" class="form-card form-stack">
+    <label>Exam
+      <select name="exam">
+        <option value="">Choose exam</option>
+        {% for e in exams %}
+          <option value="{{ e.pk }}"{% if exam and exam.pk == e.pk %} selected{% endif %}>{{ e.name }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>Section
+      <select name="section">
+        <option value="">Choose section</option>
+        {% for s in sections %}
+          <option value="{{ s.pk }}"{% if section and section.pk == s.pk %} selected{% endif %}>{{ s.label }}</option>
+        {% endfor %}
+      </select>
+    </label>
+    <button type="submit" class="btn btn-secondary">Show</button>
+  </form>
+
+  {% if result %}
+    <p class="mark-actions" style="margin-top:1rem">
+      <a class="btn btn-primary" href="{% url 'marks_office_csv' exam.pk section.pk %}">Download CSV</a>
+    </p>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th>Roll</th>
+            <th>Name</th>
+            {% for es in result.subjects %}
+              <th>{{ es.subject.code }}</th>
+            {% endfor %}
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in result.rows %}
+            <tr>
+              <td>{{ row.student.roll_number }}</td>
+              <td>{{ row.student.full_name }}</td>
+              {% for cell in row.cells %}
+                <td>{{ cell.display }}</td>
+              {% endfor %}
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% endif %}
+{% endblock %}
