@@ -263,15 +263,24 @@ def _office_actor_for_leave(school, preferred):
     )
 
 
-def _ensure_live_with_on_leave(actor, section, day, student):
-    """Create and publish a register for a day that had none, marking the student On leave."""
+def _leave_approved_reason(leave):
+    """Workflow AuditEvent note for the On leave revision (approver is the event actor)."""
+    return f"Leave {leave.pk} approved"
+
+
+def _ensure_live_with_on_leave(actor, section, day, student, leave):
+    """Open a past/missing register if needed, then revise On leave as the leave approver.
+
+    Late-entry open may use an office account for permission only. The On leave
+    revision and its AuditEvents always use ``actor`` (the leave approver) and
+    name the leave request id in the reason.
+    """
     opener = actor
     if day < school_today() and actor.role == User.Role.TEACHER:
         opener = _office_actor_for_leave(section.school, actor)
     try:
         item = ensure_register(opener, section, day)
     except (WorkflowError, PermissionDenied) as exc:
-        # Last resort: try school admin.
         admin = (
             User.objects.filter(
                 school=section.school,
@@ -286,31 +295,22 @@ def _ensure_live_with_on_leave(actor, section, day, student):
             raise LeaveError(str(exc)) from exc
         item = ensure_register(admin, section, day)
         opener = admin
-    if item.state == item.State.PUBLISHED and item.superseded_at is None:
-        return revise_attendance_for_leave(
-            item,
-            actor,
-            student,
-            AttendanceMark.Status.ON_LEAVE,
-            f"Leave approved for {student.full_name}",
-        )
-    # Draft just opened: set marks then submit (goes live).
-    marks = {
-        m.student_id: m.status for m in AttendanceMark.objects.filter(work_item=item)
-    }
-    marks[student.pk] = AttendanceMark.Status.ON_LEAVE
-    for sid, status in marks.items():
-        AttendanceMark.objects.update_or_create(
-            school=item.school,
-            work_item=item,
-            student_id=sid,
-            defaults={"status": status},
-        )
-    # Submit as opener (owner of draft) when actor cannot submit.
-    try:
-        return submit(item, actor)
-    except (WorkflowError, PermissionDenied):
-        return submit(item, opener)
+
+    if item.state != item.State.PUBLISHED or item.superseded_at is not None:
+        # Publish defaults (Present) first — do not bake On leave into this submit,
+        # so the leave revision AuditEvents name the real approver and leave id.
+        try:
+            item = submit(item, actor)
+        except (WorkflowError, PermissionDenied):
+            item = submit(item, opener)
+
+    return revise_attendance_for_leave(
+        item,
+        actor,
+        student,
+        AttendanceMark.Status.ON_LEAVE,
+        _leave_approved_reason(leave),
+    )
 
 
 def _apply_student_attendance(actor, leave):
@@ -319,13 +319,14 @@ def _apply_student_attendance(actor, leave):
     section = student.section
     if section is None:
         raise LeaveError("This student has no section.")
+    reason = _leave_approved_reason(leave)
     applied = {}
     for day in working_days_in_range(leave.school, leave.from_date, leave.to_date):
         live = live_version(section, day)
         if live is None:
             # No register yet: open one and mark On leave (previous = present default).
             applied[day.isoformat()] = AttendanceMark.Status.PRESENT
-            _ensure_live_with_on_leave(actor, section, day, student)
+            _ensure_live_with_on_leave(actor, section, day, student, leave)
             continue
         mark = AttendanceMark.objects.filter(work_item=live, student=student).first()
         previous = mark.status if mark else AttendanceMark.Status.PRESENT
@@ -337,7 +338,7 @@ def _apply_student_attendance(actor, leave):
             actor,
             student,
             AttendanceMark.Status.ON_LEAVE,
-            f"Leave {leave.pk} approved",
+            reason,
         )
         applied[day.isoformat()] = previous
     return applied

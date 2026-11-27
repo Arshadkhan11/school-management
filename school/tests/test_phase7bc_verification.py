@@ -805,6 +805,50 @@ class VerificationNSupport(Phase7bcVerificationBase):
 
 
 class VerificationPastDayPath(Phase7bcVerificationBase):
+    def test_past_day_leave_audit_records_real_approver_and_leave_id(self):
+        """On leave revision AuditEvents name the leave approver, leave id, and 'approved'."""
+        from school.calendar import is_working_day
+
+        day = self.today - timedelta(days=1)
+        for _ in range(10):
+            if is_working_day(self.school, day):
+                break
+            day -= timedelta(days=1)
+        self.assertTrue(is_working_day(self.school, day))
+        self.assertIsNone(live_version(self.section, day))
+
+        leave = submit_student_leave(
+            actor=self.parent,
+            student=self.aisha,
+            from_date=day,
+            to_date=day,
+            reason="Past leave audit",
+        )
+        approve_leave(self.teacher.user, leave)
+        live = live_version(self.section, day)
+        self.assertIsNotNone(live)
+        self.assertEqual(live.supersedes_id is not None, True)
+        self.assertEqual(
+            AttendanceMark.objects.get(work_item=live, student=self.aisha).status,
+            AttendanceMark.Status.ON_LEAVE,
+        )
+        leave_events = list(
+            AuditEvent.objects.filter(item=live).select_related("actor").order_by("pk")
+        )
+        self.assertTrue(leave_events, "expected AuditEvent rows on the On leave revision")
+        notes = " ".join(e.note or "" for e in leave_events)
+        self.assertIn(f"Leave {leave.pk}", notes)
+        self.assertIn("approved", notes.lower())
+        # CREATE + PUBLISH on the revision must be the leave approver (class teacher),
+        # not a substituted office account used only to open the late register.
+        for event in leave_events:
+            self.assertEqual(
+                event.actor_id,
+                self.teacher.user_id,
+                msg=f"{event.action} actor={event.actor_id} note={event.note!r}",
+            )
+            self.assertNotEqual(event.actor_id, self.admin.pk)
+
     def test_class_teacher_still_cannot_open_past_register_directly(self):
         past = self.today - timedelta(days=1)
         from school.calendar import is_working_day
