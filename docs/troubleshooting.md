@@ -52,15 +52,17 @@ curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/attendance/?school=sunrise&date=2026-11-26&section=3"
 ```
 
-### Timetable (workflow versions for a section)
+### Timetable (live grid for a section)
 
 ```bash
 curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/timetable/?school=sunrise&section=3"
 ```
 
-On main before Phase 5 merge, this returns timetable `WorkItem` versions.
-Live period/subject slots appear once Phase 5 is merged.
+Returns the school's shared periods and subjects, optional teacher–subject
+links, and the **live** published timetable slots (weekday, period, subject,
+teacher). Pending drafts/submissions are omitted by default; add
+`include_pending=1` to include them.
 
 ### Workflow item + its audit trail
 

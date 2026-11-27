@@ -21,8 +21,9 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from school.models import School, Section, Student, Teacher, User
+from school.models import Period, School, Section, Student, Subject, Teacher, TeacherSubject, User
 from school.tenancy import tenant_context
+from school.timetable import live_timetable, open_timetable_for, pending_timetable_reviews
 from workflow.models import AuditEvent, WorkItem
 
 from .authentication import BearerTokenAuthentication
@@ -226,11 +227,57 @@ class AttendanceByDate(SupportAPIView):
         return Response({"school": school.slug, "date": day.isoformat(), "registers": rows})
 
 
-class TimetableLookup(SupportAPIView):
-    """GET /api/support/v1/timetable/?school=&section=
+def _slot_payload(slot):
+    return {
+        "id": slot.pk,
+        "weekday": slot.weekday,
+        "period": {
+            "id": slot.period_id,
+            "number": slot.period.number,
+            "name": slot.period.name,
+            "start_time": slot.period.start_time.isoformat() if slot.period.start_time else None,
+            "end_time": slot.period.end_time.isoformat() if slot.period.end_time else None,
+            "is_break": slot.period.is_break,
+        },
+        "subject": {
+            "id": slot.subject_id,
+            "code": slot.subject.code,
+            "name": slot.subject.name,
+        },
+        "teacher": {
+            "id": slot.teacher_id,
+            "employee_code": slot.teacher.employee_code,
+            "username": slot.teacher.user.username,
+            "full_name": slot.teacher.user.full_name,
+        },
+    }
 
-    On main (pre-Phase 5 merge) returns timetable WorkItems for the section.
-    Slot grids land when Phase 5 is merged.
+
+def _timetable_item_payload(item, *, with_slots=False):
+    row = {
+        "work_item_id": item.pk,
+        "revision": item.revision,
+        "state": item.state,
+        "is_live": item.is_live,
+        "superseded_at": item.superseded_at,
+        "title": item.title,
+        "submitted_by": item.submitted_by.username if item.submitted_by_id else None,
+    }
+    if with_slots:
+        slots = (
+            item.timetable_slots.select_related(
+                "period", "subject", "teacher__user"
+            ).order_by("weekday", "period__number")
+        )
+        row["slots"] = [_slot_payload(s) for s in slots]
+    return row
+
+
+class TimetableLookup(SupportAPIView):
+    """GET /api/support/v1/timetable/?school=&section=&include_pending=0|1
+
+    Returns the live published timetable (Period / Subject / TeacherSubject /
+    TimetableSlot). Pending revisions are omitted unless include_pending=1.
     """
 
     def get(self, request):
@@ -240,54 +287,73 @@ class TimetableLookup(SupportAPIView):
             raise ValidationError(
                 {"code": "section_required", "message": "Pass section=<id> for the class timetable."}
             )
+        include_pending = (request.query_params.get("include_pending") or "").lower() in (
+            "1",
+            "true",
+            "yes",
+        )
         with tenant_context(school):
             section = get_object_or_404(Section, pk=section_id, school=school)
             section_row = _section_payload(section)
-            items = list(
-                WorkItem.objects.filter(
-                    school=school,
-                    kind=WorkItem.Kind.TIMETABLE,
-                    section=section,
-                )
-                .order_by("-revision", "-pk")[:20]
-            )
-            rows = [
+            periods = [
                 {
-                    "work_item_id": item.pk,
-                    "revision": item.revision,
-                    "state": item.state,
-                    "is_live": item.is_live,
-                    "superseded_at": item.superseded_at,
-                    "title": item.title,
-                    "submitted_by": item.submitted_by.username if item.submitted_by_id else None,
+                    "id": p.pk,
+                    "number": p.number,
+                    "name": p.name,
+                    "start_time": p.start_time.isoformat() if p.start_time else None,
+                    "end_time": p.end_time.isoformat() if p.end_time else None,
+                    "is_break": p.is_break,
                 }
-                for item in items
+                for p in Period.objects.filter(school=school).order_by("number")
             ]
-            # Optional slots if Phase 5 models are present.
-            slots = []
-            live = next((i for i in items if i.is_live), None)
-            if live is not None and hasattr(live, "timetable_slots"):
-                slots = [
-                    {
-                        "weekday": s.weekday,
-                        "period_id": s.period_id,
-                        "subject_id": getattr(s, "subject_id", None),
-                        "teacher_id": getattr(s, "teacher_id", None),
-                    }
-                    for s in live.timetable_slots.all()[:200]
-                ]
+            subjects = [
+                {"id": s.pk, "code": s.code, "name": s.name}
+                for s in Subject.objects.filter(school=school).order_by("code")
+            ]
+            teacher_subjects = [
+                {
+                    "teacher_id": link.teacher_id,
+                    "subject_id": link.subject_id,
+                    "subject_code": link.subject.code,
+                    "teacher_username": link.teacher.user.username,
+                }
+                for link in TeacherSubject.objects.filter(school=school).select_related(
+                    "teacher__user", "subject"
+                )[:200]
+            ]
+            live = live_timetable(section)
+            live_row = (
+                _timetable_item_payload(live, with_slots=True) if live is not None else None
+            )
+            pending = []
+            if include_pending:
+                open_item = open_timetable_for(section)
+                if open_item is not None:
+                    pending.append(_timetable_item_payload(open_item, with_slots=True))
+                # Other submitted items for this school (review queue context).
+                for item in pending_timetable_reviews(school).filter(section=section):
+                    if open_item is None or item.pk != open_item.pk:
+                        pending.append(_timetable_item_payload(item, with_slots=False))
         _audit(
             request,
             "support.timetable_lookup",
             school,
-            {"section_id": int(section_id), "hits": len(rows)},
+            {
+                "section_id": int(section_id),
+                "include_pending": include_pending,
+                "live": live_row is not None,
+                "pending_count": len(pending),
+            },
         )
         return Response(
             {
                 "school": school.slug,
                 "section": section_row,
-                "versions": rows,
-                "live_slots": slots,
+                "periods": periods,
+                "subjects": subjects,
+                "teacher_subjects": teacher_subjects,
+                "live": live_row,
+                "pending": pending,
             }
         )
 

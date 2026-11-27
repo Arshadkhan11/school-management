@@ -1,7 +1,7 @@
 """Phase 5b: request id middleware and read-only support API."""
 
 import logging
-from datetime import date
+from datetime import date, time
 from io import StringIO
 
 from django.test import Client, override_settings
@@ -11,12 +11,13 @@ from rest_framework.test import APIClient
 from karobapaar.platform.models import ApiToken, PlatformAuditEvent
 from karobapaar.platform.services import create_api_token
 from school.logging_utils import JsonFormatter, RequestContextFilter, current_request_id, scrub_value
-from school.models import User
+from school.models import Period, SchoolSettings, Section, Subject, TeacherSubject, User
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import PASSWORD, make_section, make_student, make_teacher, make_user, open_school
 from school.tests.test_phase2b import PhaseCase, confirm_otp, platform_user
+from school.timetable import ensure_timetable_draft, save_timetable_slots
 from workflow.models import AuditEvent, WorkItem
-from workflow.services import create_item, submit
+from workflow.services import approve, create_item, submit
 
 
 class RequestIdMiddlewareTests(PhaseCase):
@@ -201,3 +202,176 @@ class SupportApiTests(PhaseCase):
         self.assertIn("secret-safe-77", text)
         self.assertNotIn(self.raw, text)
         self.assertNotIn("Bearer ", text)
+
+
+class SupportTimetableApiTests(PhaseCase):
+    """Support timetable uses real Period / Subject / TeacherSubject / TimetableSlot."""
+
+    def setUp(self):
+        super().setUp()
+        SchoolSettings.objects.get_or_create(school=self.school)
+        self.support, self.device = platform_user("support2", User.Role.PLATFORM_SUPPORT)
+        self.panel = Client(HTTP_HOST="admin.localhost")
+        self.panel.force_login(self.support)
+        confirm_otp(self.panel, self.device)
+        self.support.is_verified = lambda: True
+        _token, self.raw = create_api_token(actor=self.support, name="Support TT")
+        self.api = APIClient(HTTP_HOST="admin.localhost")
+        self.api.credentials(HTTP_AUTHORIZATION=f"Bearer {self.raw}")
+        self.coordinator = make_user(
+            self.school, "Neha", "neha@sunrise.test", User.Role.COORDINATOR, "C100001"
+        )
+        self.teacher = make_teacher(self.school, "Rao", "rao@sunrise.test", "T-RAO")
+        self.section = make_section(self.school, "7", "A", self.teacher)
+        self.period = Period.objects.create(
+            school=self.school,
+            number=1,
+            name="Period 1",
+            start_time=time(9, 0),
+            end_time=time(9, 45),
+        )
+        self.subject = Subject.objects.create(school=self.school, name="Mathematics", code="MATH")
+        TeacherSubject.objects.create(
+            school=self.school, teacher=self.teacher, subject=self.subject
+        )
+
+    def _publish_live(self):
+        draft = ensure_timetable_draft(self.admin, self.section)
+        save_timetable_slots(
+            draft,
+            self.admin,
+            [
+                {
+                    "weekday": 0,
+                    "period": self.period,
+                    "subject": self.subject,
+                    "teacher": self.teacher,
+                }
+            ],
+        )
+        submit(draft, self.admin)
+        return approve(draft, self.coordinator)
+
+    def test_returns_live_timetable_for_section(self):
+        live = self._publish_live()
+        response = self.api.get(
+            "/api/support/v1/timetable/",
+            {"school": "sunrise", "section": self.section.pk},
+        )
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["school"], "sunrise")
+        self.assertEqual(body["live"]["work_item_id"], live.pk)
+        self.assertEqual(body["live"]["state"], "published")
+        self.assertEqual(len(body["live"]["slots"]), 1)
+        slot = body["live"]["slots"][0]
+        self.assertEqual(slot["subject"]["code"], "MATH")
+        self.assertEqual(slot["period"]["name"], "Period 1")
+        self.assertEqual(slot["teacher"]["username"], self.teacher.user.username)
+        self.assertTrue(any(p["name"] == "Period 1" for p in body["periods"]))
+        self.assertTrue(any(s["code"] == "MATH" for s in body["subjects"]))
+        self.assertTrue(any(t["subject_code"] == "MATH" for t in body["teacher_subjects"]))
+        self.assertEqual(body["pending"], [])
+
+    def test_pending_revisions_only_when_asked(self):
+        self._publish_live()
+        draft = ensure_timetable_draft(self.admin, self.section, reason="Swap Monday")
+        submit(draft, self.admin)
+        hidden = self.api.get(
+            "/api/support/v1/timetable/",
+            {"school": "sunrise", "section": self.section.pk},
+        )
+        self.assertEqual(hidden.status_code, 200)
+        self.assertEqual(hidden.json()["pending"], [])
+        shown = self.api.get(
+            "/api/support/v1/timetable/",
+            {
+                "school": "sunrise",
+                "section": self.section.pk,
+                "include_pending": "1",
+            },
+        )
+        self.assertEqual(shown.status_code, 200)
+        pending = shown.json()["pending"]
+        self.assertTrue(pending)
+        self.assertEqual(pending[0]["state"], "submitted")
+        self.assertIn("slots", pending[0])
+
+    def test_school_a_never_sees_school_b_timetable(self):
+        self._publish_live()
+        with tenant_context(self.other):
+            SchoolSettings.objects.get_or_create(school=self.other)
+            other_admin = make_user(
+                self.other, "Kiran", "kiran@lakeview.test", User.Role.ADMIN, "A888888"
+            )
+            other_coord = make_user(
+                self.other, "OC", "oc@lakeview.test", User.Role.COORDINATOR, "C888888"
+            )
+            other_teacher = make_teacher(self.other, "Other", "ot@lakeview.test", "T-O")
+            other_section = make_section(self.other, "7", "A", other_teacher)
+            other_period = Period.objects.create(
+                school=self.other,
+                number=1,
+                name="Period 1",
+                start_time=time(9, 0),
+                end_time=time(9, 45),
+            )
+            other_subject = Subject.objects.create(
+                school=self.other, name="English", code="ENG"
+            )
+            draft = ensure_timetable_draft(other_admin, other_section)
+            save_timetable_slots(
+                draft,
+                other_admin,
+                [
+                    {
+                        "weekday": 0,
+                        "period": other_period,
+                        "subject": other_subject,
+                        "teacher": other_teacher,
+                    }
+                ],
+            )
+            submit(draft, other_admin)
+            approve(draft, other_coord)
+
+        # Sunrise section id is invisible under lakeview.
+        missing = self.api.get(
+            "/api/support/v1/timetable/",
+            {"school": "lakeview", "section": self.section.pk},
+        )
+        self.assertEqual(missing.status_code, 404)
+        self.assertEqual(missing.json()["code"], "not_found")
+
+        # Lakeview response must not mention sunrise teacher username or MATH from school A.
+        with tenant_context(self.other):
+            lake_section = Section.objects.get(school=self.other, grade="7", name="A")
+            lake_section_id = lake_section.pk
+        lake = self.api.get(
+            "/api/support/v1/timetable/",
+            {"school": "lakeview", "section": lake_section_id},
+        )
+        self.assertEqual(lake.status_code, 200)
+        body = lake.json()
+        self.assertEqual(body["school"], "lakeview")
+        self.assertEqual(body["live"]["slots"][0]["subject"]["code"], "ENG")
+        codes = [s["code"] for s in body["subjects"]]
+        self.assertNotIn("MATH", codes)
+        self.assertNotIn(self.teacher.user.username, str(body))
+
+    def test_timetable_lookup_writes_platform_audit_event(self):
+        self._publish_live()
+        before = PlatformAuditEvent.objects.filter(action="support.timetable_lookup").count()
+        response = self.api.get(
+            "/api/support/v1/timetable/",
+            {"school": "sunrise", "section": self.section.pk},
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(
+            PlatformAuditEvent.objects.filter(action="support.timetable_lookup").count(),
+            before + 1,
+        )
+        event = PlatformAuditEvent.objects.filter(action="support.timetable_lookup").latest("pk")
+        self.assertEqual(event.school_id, self.school.pk)
+        self.assertEqual(event.actor_id, self.support.pk)
+        self.assertTrue(event.payload.get("live"))
