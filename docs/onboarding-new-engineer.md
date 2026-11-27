@@ -10,6 +10,7 @@ Goal: a working local app and a green test run in under an hour. Short steps. Do
 - Git  
 - Python 3.12+ (`python3 --version`)  
 - The `venv` module for that Python  
+- Docker (for the local Postgres used by the default test run)  
 - About 1 GB free disk  
 
 On Debian or Ubuntu, if `python3 -m venv` fails with “ensurepip is not available”, install the package first:
@@ -49,7 +50,22 @@ cp .env.example .env
 python3 scripts/generate_secret_key.py
 ```
 
-That writes a random `DJANGO_SECRET_KEY` into `.env` (it does not print the key). Leave `DATABASE_URL` empty to use SQLite file `db.sqlite3`. Keep `DJANGO_DEBUG=1` for local work.
+That writes a random `DJANGO_SECRET_KEY` into `.env` (it does not print the key). Keep `DJANGO_DEBUG=1` for local work.
+
+Set `DATABASE_URL` to the same major Postgres as production (16). With the compose `db` service:
+
+```bash
+# In .env — password must match POSTGRES_PASSWORD for the db container
+DATABASE_URL=postgres://karobapaar:YOUR_PASSWORD@127.0.0.1:5432/karobapaar
+```
+
+Publish the DB port when running compose locally (the staging stack keeps it internal-only). Example:
+
+```bash
+POSTGRES_PASSWORD=YOUR_PASSWORD docker compose run -d --name karobapaar-db -p 5432:5432 db
+```
+
+Or run any Postgres 16 instance and point `DATABASE_URL` at it. Leaving `DATABASE_URL` empty uses SQLite (`db.sqlite3`) — fine for a quick smoke check of the app, not for the default test run.
 
 ## 4. Database and sample data
 
@@ -60,13 +76,17 @@ That writes a random `DJANGO_SECRET_KEY` into `.env` (it does not print the key)
 
 `seed` prints usernames and one-time passwords. **Copy them now.** They are not stored in the repo and are not shown on the login page. Platform users also get an authenticator secret and a one-time code — copy those if you will open the tech panel.
 
-## 5. Run the tests
+## 5. Run the tests (Postgres by default)
+
+Tests should run against Postgres 16 — the same major version as production. With `DATABASE_URL` set as above:
 
 ```bash
 .venv/bin/python manage.py test
 ```
 
-Expect a green run (currently on the order of ~190 tests; it finishes in under a minute on a laptop). You may see sample “seed” lines in the output from a test that exercises seeding — that is normal. The last lines should say `OK`.
+Expect a green run (currently on the order of ~210 tests). You may see sample “seed” lines in the output from a test that exercises seeding — that is normal. The last lines should say `OK`.
+
+**SQLite quick check only:** if you temporarily unset `DATABASE_URL`, Django falls back to SQLite. Use that for a fast local smoke of a small change, not as the sign-off run. Concurrent workflow tests can deadlock on SQLite; Postgres is the source of truth.
 
 ## 6. Run the app
 
@@ -87,7 +107,7 @@ If you are not signed in, the school home may redirect to `/login/` (HTTP 302). 
 
 1. `git checkout -b cursor/short-description-a5e6` (or your team’s branch rule).  
 2. Change only what you need. Prefer small commits.  
-3. Run `.venv/bin/python manage.py test` again.  
+3. Run `.venv/bin/python manage.py test` again (on Postgres).  
 4. Run `./scripts/check-secrets.sh` before you push.  
 5. Open a pull request. Do not force-push shared branches. Do not push secrets.
 

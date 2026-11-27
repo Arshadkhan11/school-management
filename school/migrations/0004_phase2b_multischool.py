@@ -156,10 +156,14 @@ class Migration(migrations.Migration):
             name='paid_until',
             field=models.DateField(blank=True, null=True),
         ),
+        # db_index=False: SlugField defaults to db_index=True. AlterField below makes
+        # slug unique, which already creates the btree + varchar_pattern_ops indexes on
+        # Postgres. Leaving the default here would emit a second CREATE INDEX ..._like
+        # at the end of the migration and fail on a fresh Postgres database.
         migrations.AddField(
             model_name='school',
             name='slug',
-            field=models.SlugField(max_length=40, null=True),
+            field=models.SlugField(db_index=False, max_length=40, null=True),
         ),
         migrations.AddField(
             model_name='school',

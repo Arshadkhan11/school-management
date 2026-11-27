@@ -2,6 +2,71 @@
 
 from django.conf import settings
 from django.db import migrations, models
+from django.db.models import Count
+from django.utils import timezone
+
+
+def supersede_duplicate_live_versions(apps, schema_editor):
+    """Keep one live published row per key; mark older duplicates superseded.
+
+    Phase data from the normal workflow should already be clean. This step only
+    matters if an earlier race or manual insert left two live published rows for
+    the same timetable section or attendance section/day — those would block the
+    unique constraints below.
+    """
+    WorkItem = apps.get_model("workflow", "WorkItem")
+    now = timezone.now()
+
+    tt_groups = (
+        WorkItem.objects.filter(
+            kind="timetable",
+            state="published",
+            superseded_at__isnull=True,
+            section_id__isnull=False,
+        )
+        .values("school_id", "section_id")
+        .annotate(n=Count("id"))
+        .filter(n__gt=1)
+    )
+    for group in tt_groups:
+        rows = list(
+            WorkItem.objects.filter(
+                kind="timetable",
+                state="published",
+                superseded_at__isnull=True,
+                school_id=group["school_id"],
+                section_id=group["section_id"],
+            ).order_by("-published_at", "-pk")
+        )
+        for stale in rows[1:]:
+            stale.superseded_at = now
+            stale.save(update_fields=["superseded_at"])
+
+    att_groups = (
+        WorkItem.objects.filter(
+            kind="attendance",
+            state="published",
+            superseded_at__isnull=True,
+            day__isnull=False,
+        )
+        .values("school_id", "section_id", "day")
+        .annotate(n=Count("id"))
+        .filter(n__gt=1)
+    )
+    for group in att_groups:
+        rows = list(
+            WorkItem.objects.filter(
+                kind="attendance",
+                state="published",
+                superseded_at__isnull=True,
+                school_id=group["school_id"],
+                section_id=group["section_id"],
+                day=group["day"],
+            ).order_by("-published_at", "-pk")
+        )
+        for stale in rows[1:]:
+            stale.superseded_at = now
+            stale.save(update_fields=["superseded_at"])
 
 
 class Migration(migrations.Migration):
@@ -14,6 +79,7 @@ class Migration(migrations.Migration):
     ]
 
     operations = [
+        migrations.RunPython(supersede_duplicate_live_versions, migrations.RunPython.noop),
         migrations.AddConstraint(
             model_name='workitem',
             constraint=models.UniqueConstraint(condition=models.Q(('day__isnull', False), ('kind', 'attendance'), ('state', 'published'), ('superseded_at__isnull', True)), fields=('school', 'section', 'day'), name='one_live_attendance_per_section_day'),

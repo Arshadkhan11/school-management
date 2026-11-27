@@ -105,6 +105,10 @@ def backwards(apps, schema_editor):
 
 
 class Migration(migrations.Migration):
+    # RunPython inserts into workflow_workitem, then later ops alter FKs on that
+    # table. On PostgreSQL those DDL statements fail inside one transaction with
+    # "pending trigger events"; commit between steps.
+    atomic = False
 
     dependencies = [
         ("school", "0004_phase2b_multischool"),
