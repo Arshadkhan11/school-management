@@ -7,7 +7,7 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import PermissionDenied
-from django.db import OperationalError, close_old_connections
+from django.db import close_old_connections
 from django.test import TransactionTestCase
 from django.urls import reverse
 from django.utils import timezone
@@ -412,6 +412,7 @@ class ConcurrentMarksApproveTests(TransactionTestCase):
 
     def test_two_concurrent_approves_one_winner(self):
         results = []
+        results_lock = threading.Lock()
         barrier = threading.Barrier(2)
         item_id = self.item.pk
 
@@ -421,11 +422,14 @@ class ConcurrentMarksApproveTests(TransactionTestCase):
                 with tenant_context(self.school):
                     barrier.wait(timeout=5)
                     approve(WorkItem(pk=item_id), actor)
-                    results.append("ok")
-            except (WorkflowError, PermissionDenied, OperationalError):
-                results.append("blocked")
+                    with results_lock:
+                        results.append("ok")
+            except (WorkflowError, PermissionDenied):
+                with results_lock:
+                    results.append("blocked")
             except Exception:
-                results.append("error:" + traceback.format_exc())
+                with results_lock:
+                    results.append("error:" + traceback.format_exc())
             finally:
                 close_old_connections()
 

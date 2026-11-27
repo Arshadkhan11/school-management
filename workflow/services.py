@@ -323,10 +323,12 @@ def approve(item, actor, note=""):
         else:
             item.state = WorkItem.State.APPROVED
             extra = "Approved. Publishing is a separate step."
+        # Supersede the previous live row before this one becomes published, so the
+        # one-live unique constraint never sees two live versions of the same key.
+        if item.state == WorkItem.State.PUBLISHED and item.supersedes_id:
+            _release_predecessor(item, actor, now)
         item.save()
         _record(item, actor, AuditEvent.Action.APPROVE, before, old, _values(item), note or extra)
-        if item.state == WorkItem.State.PUBLISHED:
-            _release_predecessor(item, actor, now)
         if item.kind == rules.MARKS:
             from school.marks import recompute_report_cards_for_marks
 
@@ -379,9 +381,10 @@ def publish(item, actor, publish_at=None):
         item.state = WorkItem.State.PUBLISHED
         item.published_by = actor
         item.published_at = now
+        if item.supersedes_id:
+            _release_predecessor(item, actor, now)
         item.save()
         _record(item, actor, AuditEvent.Action.PUBLISH, before, old, _values(item), "Published now.")
-        _release_predecessor(item, actor, now)
         return item
 
 
@@ -506,6 +509,8 @@ def _publish_due_for_current_school(moment):
             item.state = WorkItem.State.PUBLISHED
             item.published_by = None
             item.published_at = moment
+            if item.supersedes_id:
+                _release_predecessor(item, None, moment)
             item.save()
             _record(
                 item,
@@ -516,7 +521,6 @@ def _publish_due_for_current_school(moment):
                 _values(item),
                 "Released because the chosen time has passed.",
             )
-            _release_predecessor(item, None, moment)
             published.append(item)
     return published
 
@@ -686,15 +690,13 @@ def record_late_arrival(item, actor, student, note=""):
             late_entry=item.late_entry,
             cover_for=item.cover_for,
             cover_reason=item.cover_reason,
-            state=WorkItem.State.PUBLISHED,
+            state=WorkItem.State.DRAFT,
             revision=item.revision + 1,
             supersedes=item,
             reason=f"{label}. {note}" if note else label,
             created_by=item.created_by,
             submitted_by=actor,
             submitted_at=now,
-            published_by=actor,
-            published_at=now,
             edit_until=item.edit_until,
         )
         _copy_attendance_marks(item, revision)
@@ -716,6 +718,13 @@ def record_late_arrival(item, actor, student, note=""):
             },
             audit_note,
         )
+        _release_predecessor(revision, actor, now)
+        revision.state = WorkItem.State.PUBLISHED
+        revision.published_by = actor
+        revision.published_at = now
+        revision.save(
+            update_fields=["state", "published_by", "published_at", "updated_at", "lock_version"]
+        )
         _record(
             revision,
             actor,
@@ -725,7 +734,6 @@ def record_late_arrival(item, actor, student, note=""):
             {"marks": _marks_payload(new_marks, students)},
             audit_note,
         )
-        _release_predecessor(revision, actor, now)
         return revision
 
 
@@ -792,7 +800,7 @@ def apply_direct_correction(item, actor, statuses, reason):
             late_entry=item.late_entry,
             cover_for=item.cover_for,
             cover_reason=item.cover_reason,
-            state=WorkItem.State.PUBLISHED,
+            state=WorkItem.State.DRAFT,
             revision=item.revision + 1,
             supersedes=item,
             reason=f"{label}. {reason}",
@@ -801,8 +809,6 @@ def apply_direct_correction(item, actor, statuses, reason):
             submitted_at=now,
             approved_by=actor,
             approved_at=now,
-            published_by=actor,
-            published_at=now,
             edit_until=item.edit_until,
         )
         for student in students:
@@ -821,15 +827,6 @@ def apply_direct_correction(item, actor, statuses, reason):
             {"marks": _marks_payload(new_marks, students)},
             f"{label}. {reason}",
         )
-        _record(
-            revision,
-            actor,
-            AuditEvent.Action.PUBLISH,
-            WorkItem.State.DRAFT,
-            {"marks": _marks_payload(old_marks, students)},
-            {"marks": _marks_payload(new_marks, students)},
-            f"{label}. {reason}",
-        )
         current = _values(item)
         _record(
             item,
@@ -841,6 +838,21 @@ def apply_direct_correction(item, actor, statuses, reason):
             f"{label}. {reason}",
         )
         _release_predecessor(revision, actor, now)
+        revision.state = WorkItem.State.PUBLISHED
+        revision.published_by = actor
+        revision.published_at = now
+        revision.save(
+            update_fields=["state", "published_by", "published_at", "updated_at", "lock_version"]
+        )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.PUBLISH,
+            WorkItem.State.DRAFT,
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            f"{label}. {reason}",
+        )
         return revision
 
 
@@ -944,14 +956,23 @@ def _lock(item):
     select_for_update is honoured on PostgreSQL. SQLite drops that clause, so the
     version update is the check both databases share: only one caller can move
     the version from its current value.
+
+    On SQLite, two deferred transactions that both SELECT (shared lock) and then
+    both UPDATE (need reserved) deadlock and can both raise OperationalError.
+    A no-op write first upgrades this transaction to a reserved lock so the other
+    waiter blocks on that write instead of deadlocking.
     """
+    from django.db import connection
+    from django.db.models import F
+
     try:
+        if connection.vendor == "sqlite":
+            WorkItem.objects.filter(pk=item.pk).update(updated_at=F("updated_at"))
         locked = WorkItem.objects.select_for_update().get(pk=item.pk)
         claimed = WorkItem.objects.filter(pk=locked.pk, lock_version=locked.lock_version).update(
             lock_version=locked.lock_version + 1
         )
     except OperationalError:
-        # SQLite reports the table lock instead of waiting. The other action keeps the row.
         raise WorkflowError("Someone else just changed this item. Refresh the page and try again.")
     if claimed != 1:
         raise WorkflowError("Someone else just changed this item. Refresh the page and try again.")

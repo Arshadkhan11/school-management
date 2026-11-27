@@ -587,20 +587,26 @@ class ConcurrentApproveTests(TransactionTestCase):
                 draft, admin, [_entry(0, period, subject, teacher)]
             )
             item = submit(draft, admin)
+            item_id = item.pk
             barrier = threading.Barrier(2)
             results = []
+            results_lock = threading.Lock()
 
             def run(actor):
                 close_old_connections()
                 try:
                     with tenant_context(school):
                         barrier.wait(timeout=5)
-                        approve(item, actor)
-                        results.append(("ok", actor.pk))
+                        # Overlap both approve() calls; pk-only so threads do not share ORM state.
+                        approve(WorkItem(pk=item_id), actor)
+                        with results_lock:
+                            results.append(("ok", actor.pk))
                 except (WorkflowError, PermissionDenied) as exc:
-                    results.append(("blocked", str(exc)))
+                    with results_lock:
+                        results.append(("blocked", str(exc)))
                 except Exception:
-                    results.append(("error", traceback.format_exc()))
+                    with results_lock:
+                        results.append(("error", traceback.format_exc()))
                 finally:
                     close_old_connections()
 

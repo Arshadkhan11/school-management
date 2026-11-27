@@ -195,6 +195,8 @@ elif RUNNING_TESTS or DEBUG:
         "default": {
             "ENGINE": "django.db.backends.sqlite3",
             "NAME": BASE_DIR / "db.sqlite3",
+            # Wait for a busy writer instead of failing both concurrent claims.
+            "OPTIONS": {"timeout": 30},
         }
     }
 else:

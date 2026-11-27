@@ -175,6 +175,28 @@ class WorkItem(TenantModel):
                 condition=models.Q(kind="timetable", section__isnull=False),
                 name="one_timetable_revision_per_section",
             ),
+            # At most one live published attendance register per section/day.
+            models.UniqueConstraint(
+                fields=["school", "section", "day"],
+                condition=models.Q(
+                    kind="attendance",
+                    state="published",
+                    superseded_at__isnull=True,
+                    day__isnull=False,
+                ),
+                name="one_live_attendance_per_section_day",
+            ),
+            # At most one live published timetable per section.
+            models.UniqueConstraint(
+                fields=["school", "section"],
+                condition=models.Q(
+                    kind="timetable",
+                    state="published",
+                    superseded_at__isnull=True,
+                    section__isnull=False,
+                ),
+                name="one_live_timetable_per_section",
+            ),
         ]
 
     def check_same_school(self):
