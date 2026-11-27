@@ -193,6 +193,17 @@ Full curl examples: [troubleshooting.md](troubleshooting.md).
 
 Find a request in logs by `X-Request-ID` / `request_id` in JSON logs.
 
+### Which audit model holds what
+
+| Model | What it records | Support API |
+| --- | --- | --- |
+| `workflow.AuditEvent` | Maker-checker trail on a WorkItem (submit/approve/publish, attendance/marks edits) | Yes — `GET /api/support/v1/audit-events/` searches these only |
+| `school.SchoolAuditEvent` | School office actions not tied to a work item: calendar, settings, report export, **people admin** (create/update/reset/deactivate/move/bulk import). Never stores passwords. | **No** — not included in support audit search |
+| `school.SecurityEvent` | Login success/failure, lockout, password reset, user created/deactivated (security trail). Never stores passwords. | No |
+| `platform.PlatformAuditEvent` | Tech-team panel and platform/support API calls | Panel `/platform/audit/` and platform API |
+
+When a ticket is about “who reset this teacher’s password?” or “who bulk-imported parents?”, look in `SchoolAuditEvent` / `SecurityEvent` for that school — not the support `audit-events` endpoint.
+
 ---
 
 ## Routine deploy and morning checks

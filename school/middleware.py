@@ -186,6 +186,10 @@ class TenantMiddleware:
         path = request.path
         if path.startswith("/logout") or path.startswith("/static/") or path == "/health":
             return None
+        # Deactivate/archive must kill an existing session; login already rejects is_active=False.
+        if not user.is_active or getattr(user, "is_archived", False):
+            logout(request)
+            return redirect("login")
         if user.must_change_password and not path.startswith("/account/password/"):
             return redirect("password_change")
         if school is None and user.is_platform_user and not path.startswith("/account/"):
