@@ -71,14 +71,26 @@ curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/workflow/99/?school=sunrise"
 ```
 
-### School workflow AuditEvent search
+### School audit search (workflow + people)
+
+Searches `workflow.AuditEvent` and `school.SchoolAuditEvent`. Each row has a
+`source` field (`workflow` or `school`). Optional `source=workflow|school`
+narrows the search. Password / credential keys are never returned.
 
 ```bash
+# Work item maker-checker trail
 curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&item=99"
 
 curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&action=approve&since=2026-11-01T00:00:00+05:30"
+
+# People admin (password reset, deactivate, bulk import, …)
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&source=school&action=user_reset"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&source=school&action=user_deactivate"
 ```
 
 ## Finding a request in the logs
@@ -123,9 +135,11 @@ Quote `request_id` when escalating.
      "https://admin.example.com/api/platform/v1/audit-events/?school=<school_id>"
    ```
 
-2. **School workflow audit (submit / approve / return)** — use the support
-   audit-events endpoint above, or open the attendance register / workflow
-   item in the school UI. Rows are append-only `workflow.AuditEvent` records.
+2. **School audit (workflow + people)** — use the support audit-events
+   endpoint above. Rows are tagged `source=workflow` (`workflow.AuditEvent`:
+   submit / approve / return) or `source=school` (`SchoolAuditEvent`: people
+   create/reset/deactivate, calendar, settings). Open the attendance register
+   / workflow item in the school UI for the same WorkItem trail.
 
 ## Rate limits
 

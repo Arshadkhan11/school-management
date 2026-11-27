@@ -21,10 +21,32 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from school.models import Period, School, Section, Student, Subject, Teacher, TeacherSubject, User
+from school.models import (
+    Period,
+    School,
+    SchoolAuditEvent,
+    Section,
+    Student,
+    Subject,
+    Teacher,
+    TeacherSubject,
+    User,
+)
 from school.tenancy import tenant_context
 from school.timetable import live_timetable, open_timetable_for, pending_timetable_reviews
 from workflow.models import AuditEvent, WorkItem
+
+# Keys that must never appear in support audit payloads (passwords / credentials).
+_FORBIDDEN_AUDIT_KEYS = frozenset(
+    {
+        "password",
+        "temporary_password",
+        "credentials",
+        "payload",
+        "token",
+        "raw_password",
+    }
+)
 
 from .authentication import BearerTokenAuthentication
 from .models import PlatformAuditEvent
@@ -394,45 +416,108 @@ class WorkflowItemLookup(SupportAPIView):
         return Response({"school": school.slug, "item": payload})
 
 
+def _scrub_audit_value(value):
+    """Drop password/credential keys from nested JSON; never return secrets."""
+    if isinstance(value, dict):
+        return {
+            key: _scrub_audit_value(val)
+            for key, val in value.items()
+            if key not in _FORBIDDEN_AUDIT_KEYS and not str(key).lower().endswith("password")
+        }
+    if isinstance(value, list):
+        return [_scrub_audit_value(item) for item in value]
+    return value
+
+
 class AuditEventSearch(SupportAPIView):
-    """Search school workflow AuditEvent rows (maker-checker trail), school-scoped."""
+    """Search school workflow AuditEvent and SchoolAuditEvent rows, school-scoped.
+
+    Each row includes ``source``: ``workflow`` or ``school`` so the reader knows
+    which audit model it came from. Never returns passwords or credential data.
+    """
 
     def get(self, request):
         school = _require_school(request)
         item_id = request.query_params.get("item")
         action = (request.query_params.get("action") or "").strip()
         since = (request.query_params.get("since") or "").strip()
-        with tenant_context(school):
-            qs = AuditEvent.objects.filter(school=school).select_related("actor", "item")
-            if item_id:
-                qs = qs.filter(item_id=item_id)
-            if action:
-                qs = qs.filter(action=action)
-            if since:
-                try:
-                    since_dt = datetime.fromisoformat(since)
-                except ValueError as exc:
-                    raise ValidationError(
-                        {"code": "bad_since", "message": "Use since= as an ISO datetime."}
-                    ) from exc
-                qs = qs.filter(at__gte=since_dt)
-            rows = [
+        source_filter = (request.query_params.get("source") or "").strip().lower()
+        if source_filter and source_filter not in ("workflow", "school"):
+            raise ValidationError(
                 {
-                    "id": e.pk,
-                    "item_id": e.item_id,
-                    "action": e.action,
-                    "actor": e.actor.username if e.actor_id else None,
-                    "state_before": e.state_before,
-                    "state_after": e.state_after,
-                    "note": e.note,
-                    "at": e.at,
+                    "code": "bad_source",
+                    "message": "Use source=workflow or source=school (or omit for both).",
                 }
-                for e in qs.order_by("-at", "-pk")[:100]
-            ]
+            )
+        since_dt = None
+        if since:
+            try:
+                since_dt = datetime.fromisoformat(since)
+            except ValueError as exc:
+                raise ValidationError(
+                    {"code": "bad_since", "message": "Use since= as an ISO datetime."}
+                ) from exc
+
+        rows = []
+        with tenant_context(school):
+            if source_filter in ("", "workflow"):
+                qs = AuditEvent.objects.filter(school=school).select_related("actor", "item")
+                if item_id:
+                    qs = qs.filter(item_id=item_id)
+                if action:
+                    qs = qs.filter(action=action)
+                if since_dt is not None:
+                    qs = qs.filter(at__gte=since_dt)
+                for e in qs.order_by("-at", "-pk")[:100]:
+                    rows.append(
+                        {
+                            "source": "workflow",
+                            "id": e.pk,
+                            "item_id": e.item_id,
+                            "action": e.action,
+                            "actor": e.actor.username if e.actor_id else None,
+                            "state_before": e.state_before,
+                            "state_after": e.state_after,
+                            "note": e.note,
+                            "old_value": _scrub_audit_value(e.old_value),
+                            "new_value": _scrub_audit_value(e.new_value),
+                            "at": e.at,
+                        }
+                    )
+            if source_filter in ("", "school") and not item_id:
+                # SchoolAuditEvent is not tied to a work item; skip when filtering by item=.
+                qs = SchoolAuditEvent.objects.filter(school=school).select_related("actor")
+                if action:
+                    qs = qs.filter(action=action)
+                if since_dt is not None:
+                    qs = qs.filter(at__gte=since_dt)
+                for e in qs.order_by("-at", "-pk")[:100]:
+                    rows.append(
+                        {
+                            "source": "school",
+                            "id": e.pk,
+                            "item_id": None,
+                            "action": e.action,
+                            "actor": e.actor.username if e.actor_id else None,
+                            "state_before": None,
+                            "state_after": None,
+                            "note": e.note,
+                            "old_value": _scrub_audit_value(e.old_value),
+                            "new_value": _scrub_audit_value(e.new_value),
+                            "at": e.at,
+                        }
+                    )
+        rows.sort(key=lambda row: (row["at"], row["id"]), reverse=True)
+        rows = rows[:100]
         _audit(
             request,
             "support.audit_search",
             school,
-            {"item_id": item_id, "action": action or None, "hits": len(rows)},
+            {
+                "item_id": item_id,
+                "action": action or None,
+                "source": source_filter or "both",
+                "hits": len(rows),
+            },
         )
         return Response({"school": school.slug, "events": rows})
