@@ -1,0 +1,63 @@
+{% extends "base.html" %}
+{% block title %}Leave · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Leave</h1>
+      <p class="lede">Approve leave for your class. Apply for your own leave for the coordinator.</p>
+    </div>
+    <div class="mark-actions">
+      <a class="btn btn-primary" href="{% url 'leave_apply_teacher' %}">Apply for my leave</a>
+    </div>
+  </div>
+
+  <section class="dash-section">
+    <h2 class="section-title">Waiting for you</h2>
+    {% if queue %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Student</th>
+            <th scope="col">Dates</th>
+            <th scope="col">Reason</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for leave in queue %}
+            <tr>
+              <td><a href="{% url 'leave_detail' leave.pk %}">{{ leave.student.full_name }}</a></td>
+              <td>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
+              <td>{{ leave.reason|truncatechars:60 }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">No student leave waiting.</p>
+    {% endif %}
+  </section>
+
+  <section class="dash-section">
+    <h2 class="section-title">My leave</h2>
+    {% if mine %}
+      <table class="data-table">
+        <thead>
+          <tr>
+            <th scope="col">Dates</th>
+            <th scope="col">Status</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for leave in mine %}
+            <tr>
+              <td><a href="{% url 'leave_detail' leave.pk %}">{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</a></td>
+              <td>{{ leave.get_status_display }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    {% else %}
+      <p class="muted">You have not applied for leave.</p>
+    {% endif %}
+  </section>
+{% endblock %}

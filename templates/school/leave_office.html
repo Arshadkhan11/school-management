@@ -1,0 +1,39 @@
+{% extends "base.html" %}
+{% block title %}Leave · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Leave</h1>
+      <p class="lede">All leave for this school. You can override class-teacher decisions with a reason on reject.</p>
+    </div>
+  </div>
+
+  {% if leaves %}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Who</th>
+          <th scope="col">Kind</th>
+          <th scope="col">Dates</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for leave in leaves %}
+          <tr>
+            <td>
+              <a href="{% url 'leave_detail' leave.pk %}">
+                {% if leave.student %}{{ leave.student.full_name }}{% else %}{{ leave.teacher.user.full_name }}{% endif %}
+              </a>
+            </td>
+            <td>{{ leave.get_kind_display }}</td>
+            <td>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
+            <td>{{ leave.get_status_display }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    {% include "components/empty_state.html" with title="No leave requests" text="Parent and teacher leave will appear here." only %}
+  {% endif %}
+{% endblock %}

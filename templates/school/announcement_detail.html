@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}{{ announcement.title }} · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ announcement.title }}</h1>
+      <p class="lede">
+        {{ announcement.get_status_display }}
+        · {{ announcement.get_audience_display }}
+        {% if announcement.publish_at %}· {{ announcement.publish_at|date:"j M Y H:i" }}{% endif %}
+      </p>
+    </div>
+  </div>
+
+  <div class="prose">
+    {{ announcement.body|linebreaksbr }}
+  </div>
+
+  {% if announcement.has_attachment %}
+    <p><a class="btn btn-secondary" href="{% url 'announcement_attachment' announcement.pk %}">Download {{ announcement.attachment_name }}</a></p>
+  {% endif %}
+
+  {% if can_manage %}
+    <div class="mark-actions">
+      {% if announcement.status == "draft" %}
+        <form method="post" action="{% url 'announcement_publish' announcement.pk %}">{% csrf_token %}
+          <button type="submit" class="btn btn-primary">Publish now</button>
+        </form>
+      {% endif %}
+      {% if announcement.status != "withdrawn" %}
+        <form method="post" action="{% url 'announcement_withdraw' announcement.pk %}">{% csrf_token %}
+          <button type="submit" class="btn btn-secondary">Withdraw</button>
+        </form>
+      {% endif %}
+      <a class="btn btn-secondary" href="{% url 'announcements' %}">Back</a>
+    </div>
+  {% endif %}
+{% endblock %}

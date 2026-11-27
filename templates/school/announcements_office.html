@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Announcements · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Announcements</h1>
+      <p class="lede">Post to the whole school or selected classes. Teachers and parents see only what is addressed to them.</p>
+    </div>
+    <div class="mark-actions">
+      <a class="btn btn-primary" href="{% url 'announcement_create' %}">New announcement</a>
+    </div>
+  </div>
+
+  {% if announcements %}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Title</th>
+          <th scope="col">Audience</th>
+          <th scope="col">Status</th>
+          <th scope="col">Publish</th>
+          <th scope="col">Reads</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in announcements %}
+          <tr>
+            <td><a href="{% url 'announcement_detail' a.pk %}">{{ a.title }}</a></td>
+            <td>{{ a.get_audience_display }}</td>
+            <td>{{ a.get_status_display }}</td>
+            <td>{% if a.publish_at %}{{ a.publish_at|date:"j M Y H:i" }}{% else %}—{% endif %}</td>
+            <td>{{ a.read_count }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    {% include "components/empty_state.html" with title="No announcements yet" text="Create one for the school or selected sections." only %}
+  {% endif %}
+{% endblock %}

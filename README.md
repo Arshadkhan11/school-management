@@ -6,6 +6,10 @@ The Django app package is `school`. That name is provisional until the product n
 
 Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers save a draft and submit; the first submit publishes and goes live. Edits are allowed until the school's cutoff (default 11:00 Asia/Kolkata). After that, a correction needs coordinator or admin approval (the requester cannot approve their own). Parents see only the live published version. Admins and coordinators can **Mark as cover** when a class teacher is absent. Students, parents, teachers, and sections are **archived** (not hard-deleted) from the office UI. Management has a read-only attendance board. The workflow sandbox and styleguide show only when `DEBUG` is on (or to platform staff); teachers and coordinators never see them.
 
+**Announcements** (admin/coordinator): school-wide or selected sections; parents and teachers see only what is addressed to them. Attachments (images/PDF, 5 MB) are stored under `MEDIA_ROOT` (outside the web root) and streamed after ACL checks — there is no public `/media/` URL.
+
+**Leave:** parents apply for their own children (class teacher approves; coordinator can override); teachers apply for themselves (coordinator approves). Approved student leave marks attendance **On leave** via a superseding revision and is excluded from the monthly attendance % denominator: `(present + late) / (working days − approved leave days)`.
+
 ## Configuration
 
 Every secret and host-specific value comes from the environment (or a local `.env` file, which is gitignored). Nothing secret is committed.
@@ -23,6 +27,7 @@ Every secret and host-specific value comes from the environment (or a local `.en
 | `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. |
 | `TEST_BANNER_TEXT` | No | When set, shows a banner on every page (staging: `TEST VERSION. Do not enter real data.`). |
 | `SENTRY_DSN` | No | Error tracking. Empty disables. `send_default_pii` is off. |
+| `KAROBAPAAR_MEDIA_ROOT` | No | Absolute path for announcement attachments. Defaults to `<repo>/media` (gitignored). |
 
 ## Staging deploy
 

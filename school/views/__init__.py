@@ -64,6 +64,20 @@ from .people import (
     teacher_list,
     teacher_restore,
 )
+from .announcements import (
+    announcement_attachment,
+    announcement_create,
+    announcement_detail,
+    announcement_list,
+    announcement_publish,
+    announcement_withdraw,
+)
+from .leave_views import (
+    leave_apply_student,
+    leave_apply_teacher,
+    leave_detail,
+    leave_home,
+)
 
 __all__ = [
     "SignInView",
@@ -142,4 +156,14 @@ __all__ = [
     "marks_sheet",
     "marks_teacher",
     "report_card_review",
+    "announcement_attachment",
+    "announcement_create",
+    "announcement_detail",
+    "announcement_list",
+    "announcement_publish",
+    "announcement_withdraw",
+    "leave_apply_student",
+    "leave_apply_teacher",
+    "leave_detail",
+    "leave_home",
 ]

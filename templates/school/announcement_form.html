@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}New announcement · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">New announcement</h1>
+      <p class="lede">Plain text only. Attachments: images or PDF, up to 5 MB.</p>
+    </div>
+  </div>
+
+  {% if errors %}
+    <ul class="form-errors">
+      {% for err in errors %}<li>{{ err }}</li>{% endfor %}
+    </ul>
+  {% endif %}
+
+  <form method="post" enctype="multipart/form-data" class="stack-form">
+    {% csrf_token %}
+    <label>Title
+      <input type="text" name="title" maxlength="200" required>
+    </label>
+    <label>Message
+      <textarea name="body" rows="8" required></textarea>
+    </label>
+    <fieldset>
+      <legend>Audience</legend>
+      <label><input type="radio" name="audience" value="school" checked> Whole school</label>
+      <label><input type="radio" name="audience" value="sections"> Selected sections</label>
+      <div class="section-picks">
+        {% for s in sections %}
+          <label><input type="checkbox" name="sections" value="{{ s.pk }}"> {{ s.label }}</label>
+        {% empty %}
+          <p class="muted">No active sections.</p>
+        {% endfor %}
+      </div>
+    </fieldset>
+    <label>Publish at (optional)
+      <input type="datetime-local" name="publish_at">
+    </label>
+    <label>Expires at (optional)
+      <input type="datetime-local" name="expires_at">
+    </label>
+    <label><input type="checkbox" name="publish_now" value="1" checked> Publish now</label>
+    <label>Attachment (optional)
+      <input type="file" name="attachment" accept=".pdf,image/*">
+    </label>
+    <div class="mark-actions">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <a class="btn btn-secondary" href="{% url 'announcements' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Apply for leave · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Apply for leave</h1>
+      <p class="lede">Choose your child, dates on working days, and a reason.</p>
+    </div>
+  </div>
+
+  {% if errors %}
+    <ul class="form-errors">{% for err in errors %}<li>{{ err }}</li>{% endfor %}</ul>
+  {% endif %}
+
+  <form method="post" class="stack-form">
+    {% csrf_token %}
+    <label>Child
+      <select name="student" required>
+        <option value="">Choose…</option>
+        {% for child in children %}
+          <option value="{{ child.pk }}">{{ child.full_name }} ({{ child.section.label }})</option>
+        {% endfor %}
+      </select>
+    </label>
+    <label>From <input type="date" name="from_date" required></label>
+    <label>To <input type="date" name="to_date" required></label>
+    <label>Reason <textarea name="reason" rows="4" required></textarea></label>
+    <div class="mark-actions">
+      <button type="submit" class="btn btn-primary">Submit</button>
+      <a class="btn btn-secondary" href="{% url 'leave' %}">Cancel</a>
+    </div>
+  </form>
+{% endblock %}

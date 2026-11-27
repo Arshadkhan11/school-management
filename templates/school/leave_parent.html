@@ -1,0 +1,36 @@
+{% extends "base.html" %}
+{% block title %}Leave · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Leave</h1>
+      <p class="lede">Apply for your child’s leave. The class teacher approves or rejects.</p>
+    </div>
+    <div class="mark-actions">
+      <a class="btn btn-primary" href="{% url 'leave_apply_student' %}">Apply for leave</a>
+    </div>
+  </div>
+
+  {% if leaves %}
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th scope="col">Child</th>
+          <th scope="col">Dates</th>
+          <th scope="col">Status</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for leave in leaves %}
+          <tr>
+            <td><a href="{% url 'leave_detail' leave.pk %}">{{ leave.student.full_name }}</a></td>
+            <td>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
+            <td>{{ leave.get_status_display }}</td>
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  {% else %}
+    {% include "components/empty_state.html" with title="No leave requests" text="Apply when your child will miss school." only %}
+  {% endif %}
+{% endblock %}

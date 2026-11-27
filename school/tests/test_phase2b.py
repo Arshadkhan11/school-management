@@ -415,6 +415,70 @@ class IsolationTests(PhaseCase):
                 expires_at=timezone.now() + timedelta(hours=1),
             )
 
+        def announcement_row(school, mark):
+            from school.models import Announcement
+
+            actor = self.admin if school == self.school else admin_b
+            return Announcement.objects.create(
+                school=school,
+                title=f"Notice {mark}",
+                body="Body",
+                audience=Announcement.Audience.SCHOOL,
+                status=Announcement.Status.PUBLISHED,
+                publish_at=timezone.now(),
+                created_by=actor,
+            )
+
+        def announcement_target_row(school, mark):
+            from school.models import Announcement, AnnouncementTarget
+
+            actor = self.admin if school == self.school else admin_b
+            announcement = Announcement.objects.create(
+                school=school,
+                title=f"Targeted {mark}",
+                body="Body",
+                audience=Announcement.Audience.SECTIONS,
+                status=Announcement.Status.DRAFT,
+                created_by=actor,
+            )
+            section = Section.objects.filter(school=school).first() or section_row(school, mark)
+            return AnnouncementTarget.objects.create(
+                school=school, announcement=announcement, section=section
+            )
+
+        def announcement_read_row(school, mark):
+            from school.models import Announcement, AnnouncementRead
+
+            actor = self.admin if school == self.school else admin_b
+            announcement = (
+                Announcement.objects.filter(school=school, audience="school").first()
+                or announcement_row(school, mark)
+            )
+            return AnnouncementRead.objects.create(
+                school=school, announcement=announcement, user=actor
+            )
+
+        def leave_request_row(school, mark):
+            from school.models import LeaveRequest
+
+            actor = self.admin if school == self.school else admin_b
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            parent = (
+                User.objects.filter(school=school, role=User.Role.PARENT).first()
+                or make_user(school, f"Parent {mark}", f"p{mark}@{school.slug}.test", User.Role.PARENT)
+            )
+            ParentLink.objects.get_or_create(school=school, parent=parent, student=student)
+            return LeaveRequest.objects.create(
+                school=school,
+                kind=LeaveRequest.Kind.STUDENT,
+                status=LeaveRequest.Status.SUBMITTED,
+                student=student,
+                from_date=timezone.localdate(),
+                to_date=timezone.localdate(),
+                reason=f"Leave {mark}",
+                submitted_by=parent,
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -444,6 +508,10 @@ class IsolationTests(PhaseCase):
             student_section_history_row,
             bulk_import_batch_row,
             credentials_sheet_row,
+            announcement_row,
+            announcement_target_row,
+            announcement_read_row,
+            leave_request_row,
         ]
         seen = set()
         for build in builders:

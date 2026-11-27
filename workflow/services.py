@@ -737,6 +737,114 @@ def record_late_arrival(item, actor, student, note=""):
         return revision
 
 
+def revise_attendance_for_leave(item, actor, student, new_status, reason):
+    """Publish a superseding revision that sets one student's mark for leave apply/reverse.
+
+    Uses the same revision/supersede path as late arrival and corrections. Leave already
+    has maker-checker on the leave request, so this revision publishes in one step.
+    """
+    from school.models import AttendanceMark, Student
+
+    reason = " ".join((reason or "").split())
+    if not reason:
+        raise WorkflowError("A leave attendance change needs a reason.")
+    allowed = {
+        AttendanceMark.Status.PRESENT,
+        AttendanceMark.Status.ABSENT,
+        AttendanceMark.Status.LATE,
+        AttendanceMark.Status.ON_LEAVE,
+    }
+    if new_status not in allowed:
+        raise WorkflowError("Choose Present, Absent, Late, or On leave.")
+    with transaction.atomic():
+        item = _lock(item)
+        _require_full(item.school)
+        if item.kind != rules.ATTENDANCE:
+            raise WorkflowError("Only an attendance register can be revised for leave.")
+        if item.state != WorkItem.State.PUBLISHED or item.superseded_at is not None:
+            raise WorkflowError("Only the live published register can be revised for leave.")
+        if item.corrections.filter(state__in=rules.OPEN_CORRECTION).exists():
+            raise WorkflowError("A correction is already in progress for this register.")
+        if not access.can_request_work_correction(actor, item) and not access.can_review_work_item(
+            actor, item
+        ):
+            raise PermissionDenied
+        try:
+            student_obj = Student.objects.get(
+                pk=student.pk if hasattr(student, "pk") else int(student),
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            )
+        except (Student.DoesNotExist, TypeError, ValueError) as exc:
+            raise WorkflowError("Choose a student from this class.") from exc
+        students = list(
+            Student.objects.filter(
+                school=item.school,
+                section_id=item.section_id,
+                archived_at__isnull=True,
+            ).order_by("pk")
+        )
+        old_marks = {
+            m.student_id: m.status for m in AttendanceMark.objects.filter(work_item=item)
+        }
+        if student_obj.pk not in old_marks:
+            raise WorkflowError("That student has no mark on this register.")
+        if old_marks[student_obj.pk] == new_status:
+            return item
+        new_marks = dict(old_marks)
+        new_marks[student_obj.pk] = new_status
+        now = timezone.now()
+        revision = WorkItem.objects.create(
+            school=item.school,
+            kind=item.kind,
+            title=item.title,
+            section=item.section,
+            day=item.day,
+            late_entry=item.late_entry,
+            cover_for=item.cover_for,
+            cover_reason=item.cover_reason,
+            state=WorkItem.State.DRAFT,
+            revision=item.revision + 1,
+            supersedes=item,
+            reason=reason[:500],
+            created_by=item.created_by,
+            submitted_by=actor,
+            submitted_at=now,
+            edit_until=item.edit_until,
+        )
+        _copy_attendance_marks(item, revision)
+        AttendanceMark.objects.filter(work_item=revision, student=student_obj).update(
+            status=new_status
+        )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.CREATE,
+            "",
+            None,
+            {**_values(revision), "marks": _marks_payload(new_marks, students)},
+            reason[:500],
+        )
+        _release_predecessor(revision, actor, now)
+        revision.state = WorkItem.State.PUBLISHED
+        revision.published_by = actor
+        revision.published_at = now
+        revision.save(
+            update_fields=["state", "published_by", "published_at", "updated_at", "lock_version"]
+        )
+        _record(
+            revision,
+            actor,
+            AuditEvent.Action.PUBLISH,
+            WorkItem.State.DRAFT,
+            {"marks": _marks_payload(old_marks, students)},
+            {"marks": _marks_payload(new_marks, students)},
+            reason[:500],
+        )
+        return revision
+
+
 def apply_direct_correction(item, actor, statuses, reason):
     """Relaxed mode: coordinator/admin publish a correction without a second approver."""
     from school.models import AttendanceMark, Student

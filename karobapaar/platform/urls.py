@@ -69,4 +69,24 @@ urlpatterns = [
         support_api.AuditEventSearch.as_view(),
         name="support_audit",
     ),
+    path(
+        "api/support/v1/announcements/",
+        support_api.AnnouncementLookup.as_view(),
+        name="support_announcements",
+    ),
+    path(
+        "api/support/v1/announcements/<int:pk>/",
+        support_api.AnnouncementLookup.as_view(),
+        name="support_announcement",
+    ),
+    path(
+        "api/support/v1/leave/",
+        support_api.LeaveLookup.as_view(),
+        name="support_leave",
+    ),
+    path(
+        "api/support/v1/leave/<int:pk>/",
+        support_api.LeaveLookup.as_view(),
+        name="support_leave_detail",
+    ),
 ]

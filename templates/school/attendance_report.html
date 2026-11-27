@@ -13,6 +13,9 @@
   </div>
 
   <p class="result-count">{{ report.working_days|length }} working day{{ report.working_days|length|pluralize }} in this month.</p>
+  {% if report.percent_note %}
+    <p class="lede">{{ report.percent_note }}</p>
+  {% endif %}
 
   <div class="stat-grid report-summary">
     {% for row in report.rows %}

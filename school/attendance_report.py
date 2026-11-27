@@ -14,6 +14,12 @@ from .calendar import day_status, is_working_day, record_school_audit, working_d
 from .models import AttendanceMark, SchoolAuditEvent
 
 
+PERCENT_NOTE = (
+    "Attendance % = (present + late) ÷ (working days − approved leave days). "
+    "Approved leave is shown as On leave and is excluded from the denominator."
+)
+
+
 def month_bounds(year, month):
     last = monthrange(year, month)[1]
     return date(year, month, 1), date(year, month, last)
@@ -90,15 +96,11 @@ def build_monthly_report(section, year, month):
                             on_leave += 1
             grid.append({"day": day, **cell})
         marked = present + absent + late + on_leave
-        # Percentage over working days that have a live mark for this student.
-        denom = marked  # only days with a live mark count toward %
-        # Spec: working days, present, absent, late, on leave, and attendance percentage.
-        # Typical school % = (present+late) / working_days * 100, or / marked days.
-        # Use working days as denominator when > 0; days with no live register still
-        # count in working_days but not in present — so % can be below 100 when unmarked.
+        # Phase 7c: (present + late) / (working days − approved-leave days).
         working_count = len(working)
+        denom = working_count - on_leave
         attended = present + late
-        percent = round((attended / working_count) * 100, 1) if working_count else 0.0
+        percent = round((attended / denom) * 100, 1) if denom > 0 else 0.0
         rows.append(
             {
                 "student": student,
@@ -107,6 +109,7 @@ def build_monthly_report(section, year, month):
                 "absent": absent,
                 "late": late,
                 "on_leave": on_leave,
+                "effective_days": denom,
                 "marked_days": marked,
                 "percent": percent,
                 "grid": grid,
@@ -120,6 +123,7 @@ def build_monthly_report(section, year, month):
         "end": end,
         "days": days,
         "working_days": working,
+        "percent_note": PERCENT_NOTE,
         "rows": rows,
     }
 

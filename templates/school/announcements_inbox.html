@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Announcements · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Announcements</h1>
+      <p class="lede">Notices for your school and classes, newest first.</p>
+    </div>
+  </div>
+
+  {% if announcements %}
+    <ul class="stack-list">
+      {% for a in announcements %}
+        <li>
+          <a href="{% url 'announcement_detail' a.pk %}">
+            <strong>{{ a.title }}</strong>
+            {% if a.pk in unread_ids %}<span class="badge">Unread</span>{% endif %}
+          </a>
+          <p class="muted">{% if a.publish_at %}{{ a.publish_at|date:"j M Y" }}{% endif %}</p>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% include "components/empty_state.html" with title="No announcements" text="Nothing has been posted for you yet." only %}
+  {% endif %}
+{% endblock %}

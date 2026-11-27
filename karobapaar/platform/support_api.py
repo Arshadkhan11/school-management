@@ -22,6 +22,8 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from school.models import (
+    Announcement,
+    LeaveRequest,
     Period,
     School,
     SchoolAuditEvent,
@@ -521,3 +523,114 @@ class AuditEventSearch(SupportAPIView):
             },
         )
         return Response({"school": school.slug, "events": rows})
+
+
+class AnnouncementLookup(SupportAPIView):
+    """GET /api/support/v1/announcements/?school=&status=&q="""
+
+    def get(self, request, pk=None):
+        school = _require_school(request)
+        status = (request.query_params.get("status") or "").strip()
+        q = " ".join((request.query_params.get("q") or "").split())
+        with tenant_context(school):
+            if pk is not None:
+                a = get_object_or_404(Announcement, pk=pk, school=school)
+                rows = [_announcement_payload(a)]
+            else:
+                qs = Announcement.objects.filter(school=school).prefetch_related("targets")
+                if status:
+                    qs = qs.filter(status=status)
+                if q:
+                    qs = qs.filter(Q(title__icontains=q) | Q(body__icontains=q))
+                rows = [_announcement_payload(a) for a in qs.order_by("-publish_at", "-pk")[:50]]
+        _audit(
+            request,
+            "support.announcement_lookup",
+            school,
+            {"announcement_id": pk, "status": status or None, "q": q or None, "hits": len(rows)},
+        )
+        return Response({"school": school.slug, "announcements": rows})
+
+
+def _announcement_payload(a):
+    return {
+        "id": a.pk,
+        "title": a.title,
+        "status": a.status,
+        "audience": a.audience,
+        "publish_at": a.publish_at,
+        "expires_at": a.expires_at,
+        "has_attachment": a.has_attachment,
+        "attachment_name": a.attachment_name or None,
+        "created_by": a.created_by.username if a.created_by_id else None,
+        "section_ids": [t.section_id for t in a.targets.all()],
+        "read_count": a.reads.count(),
+        # Body omitted from list noise; include truncated for detail.
+        "body_preview": (a.body or "")[:200],
+    }
+
+
+class LeaveLookup(SupportAPIView):
+    """GET /api/support/v1/leave/?school=&status=&kind=&student=&teacher="""
+
+    def get(self, request, pk=None):
+        school = _require_school(request)
+        status = (request.query_params.get("status") or "").strip()
+        kind = (request.query_params.get("kind") or "").strip()
+        student_id = request.query_params.get("student")
+        teacher_id = request.query_params.get("teacher")
+        with tenant_context(school):
+            if pk is not None:
+                leave = get_object_or_404(
+                    LeaveRequest.objects.select_related("student", "teacher__user", "submitted_by", "decided_by"),
+                    pk=pk,
+                    school=school,
+                )
+                rows = [_leave_payload(leave)]
+            else:
+                qs = LeaveRequest.objects.filter(school=school).select_related(
+                    "student", "teacher__user", "submitted_by", "decided_by"
+                )
+                if status:
+                    qs = qs.filter(status=status)
+                if kind:
+                    qs = qs.filter(kind=kind)
+                if student_id:
+                    qs = qs.filter(student_id=student_id)
+                if teacher_id:
+                    qs = qs.filter(teacher_id=teacher_id)
+                rows = [_leave_payload(leave) for leave in qs.order_by("-created_at", "-pk")[:50]]
+        _audit(
+            request,
+            "support.leave_lookup",
+            school,
+            {
+                "leave_id": pk,
+                "status": status or None,
+                "kind": kind or None,
+                "student_id": student_id,
+                "teacher_id": teacher_id,
+                "hits": len(rows),
+            },
+        )
+        return Response({"school": school.slug, "leave_requests": rows})
+
+
+def _leave_payload(leave):
+    return {
+        "id": leave.pk,
+        "kind": leave.kind,
+        "status": leave.status,
+        "from_date": leave.from_date.isoformat(),
+        "to_date": leave.to_date.isoformat(),
+        "student_id": leave.student_id,
+        "student": leave.student.full_name if leave.student_id else None,
+        "teacher_id": leave.teacher_id,
+        "teacher": leave.teacher.user.username if leave.teacher_id else None,
+        "submitted_by": leave.submitted_by.username if leave.submitted_by_id else None,
+        "decided_by": leave.decided_by.username if leave.decided_by_id else None,
+        "decision_reason": leave.decision_reason or None,
+        "reason_preview": (leave.reason or "")[:200],
+        "decided_at": leave.decided_at,
+        "created_at": leave.created_at,
+    }

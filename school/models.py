@@ -102,6 +102,8 @@ class SchoolSettings(TenantModel):
     )
     # Python weekday numbers: Monday=0 … Sunday=6.
     weekly_offs = models.JSONField(default=default_weekly_offs)
+    # How far back a parent/teacher may apply leave for past working days.
+    leave_past_days_window = models.PositiveIntegerField(default=7)
 
     class Meta:
         constraints = [
@@ -902,6 +904,13 @@ class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
         USER_REACTIVATE = "user_reactivate", "User reactivated"
         STUDENT_MOVE = "student_move", "Student moved section"
         BULK_IMPORT = "bulk_import", "Bulk import committed"
+        ANNOUNCEMENT_CREATE = "announcement_create", "Announcement created"
+        ANNOUNCEMENT_PUBLISH = "announcement_publish", "Announcement published"
+        ANNOUNCEMENT_WITHDRAW = "announcement_withdraw", "Announcement withdrawn"
+        LEAVE_SUBMIT = "leave_submit", "Leave submitted"
+        LEAVE_APPROVE = "leave_approve", "Leave approved"
+        LEAVE_REJECT = "leave_reject", "Leave rejected"
+        LEAVE_CANCEL = "leave_cancel", "Leave cancelled"
 
     actor = models.ForeignKey(
         User,
@@ -1047,3 +1056,218 @@ class CredentialsSheet(TenantModel):
 
     def __str__(self):
         return f"credentials for batch {self.batch_id}"
+
+
+class Announcement(TenantModel):
+    """School notice. Body is plain text only; escape on output."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    class Audience(models.TextChoices):
+        SCHOOL = "school", "Whole school"
+        SECTIONS = "sections", "Selected sections"
+
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    audience = models.CharField(max_length=20, choices=Audience.choices, default=Audience.SCHOOL)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    publish_at = models.DateTimeField(null=True, blank=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    attachment_name = models.CharField(max_length=200, blank=True)
+    attachment_path = models.CharField(max_length=500, blank=True)
+    attachment_content_type = models.CharField(max_length=100, blank=True)
+    attachment_size = models.PositiveIntegerField(null=True, blank=True)
+    created_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="announcements_created",
+    )
+    withdrawn_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="announcements_withdrawn",
+    )
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-publish_at", "-pk"]
+        indexes = [
+            models.Index(fields=["school", "status", "publish_at"]),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.created_by, "The author")
+        if self.withdrawn_by_id:
+            _same(self.school_id, self.withdrawn_by, "The withdrawer")
+
+    @property
+    def has_attachment(self):
+        return bool(self.attachment_path)
+
+    def is_visible_now(self, when=None):
+        when = when or timezone.now()
+        if self.status != self.Status.PUBLISHED:
+            return False
+        if self.publish_at and self.publish_at > when:
+            return False
+        if self.expires_at and self.expires_at <= when:
+            return False
+        return True
+
+    def __str__(self):
+        return self.title
+
+
+class AnnouncementTarget(TenantModel):
+    """Section target for an announcement (ignored when audience is school-wide)."""
+
+    announcement = models.ForeignKey(
+        Announcement,
+        on_delete=models.CASCADE,
+        related_name="targets",
+    )
+    section = models.ForeignKey(
+        Section,
+        on_delete=models.PROTECT,
+        related_name="announcement_targets",
+    )
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["announcement", "section"],
+                name="one_target_per_announcement_section",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.announcement, "The announcement")
+        _same(self.school_id, self.section, "The section")
+
+    def __str__(self):
+        return f"{self.announcement_id} → {self.section_id}"
+
+
+class AnnouncementRead(TenantModel):
+    """Per-user read marker for an announcement."""
+
+    announcement = models.ForeignKey(
+        Announcement,
+        on_delete=models.CASCADE,
+        related_name="reads",
+    )
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="announcement_reads",
+    )
+    read_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["announcement", "user"],
+                name="one_read_per_announcement_user",
+            ),
+        ]
+        indexes = [models.Index(fields=["school", "user", "read_at"])]
+
+    def check_same_school(self):
+        _same(self.school_id, self.announcement, "The announcement")
+        _same(self.school_id, self.user, "The reader")
+
+    def __str__(self):
+        return f"read {self.announcement_id} by {self.user_id}"
+
+
+class LeaveRequest(TenantModel):
+    """Student (parent-filed) or teacher leave. Attendance is updated via revisions on approve."""
+
+    class Kind(models.TextChoices):
+        STUDENT = "student", "Student"
+        TEACHER = "teacher", "Teacher"
+
+    class Status(models.TextChoices):
+        SUBMITTED = "submitted", "Submitted"
+        APPROVED = "approved", "Approved"
+        REJECTED = "rejected", "Rejected"
+        CANCELLED = "cancelled", "Cancelled"
+
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.SUBMITTED)
+    student = models.ForeignKey(
+        Student,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="leave_requests",
+    )
+    teacher = models.ForeignKey(
+        Teacher,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="leave_requests",
+    )
+    from_date = models.DateField()
+    to_date = models.DateField()
+    reason = models.TextField()
+    submitted_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="leave_requests_submitted",
+    )
+    decided_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="leave_requests_decided",
+    )
+    decision_reason = models.TextField(blank=True)
+    decided_at = models.DateTimeField(null=True, blank=True)
+    # { "YYYY-MM-DD": "previous_mark_status" } for reversing attendance after approval.
+    applied_days = models.JSONField(default=dict, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["school", "status", "from_date"]),
+            models.Index(fields=["school", "student", "status"]),
+            models.Index(fields=["school", "teacher", "status"]),
+        ]
+        constraints = [
+            models.CheckConstraint(
+                condition=(
+                    models.Q(kind="student", student__isnull=False, teacher__isnull=True)
+                    | models.Q(kind="teacher", teacher__isnull=False, student__isnull=True)
+                ),
+                name="leave_subject_matches_kind",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(to_date__gte=models.F("from_date")),
+                name="leave_to_date_gte_from_date",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.submitted_by, "The submitter")
+        if self.student_id:
+            _same(self.school_id, self.student, "The student")
+        if self.teacher_id:
+            _same(self.school_id, self.teacher, "The teacher")
+        if self.decided_by_id:
+            _same(self.school_id, self.decided_by, "The decider")
+
+    def __str__(self):
+        who = self.student or self.teacher
+        return f"Leave {self.from_date}–{self.to_date} ({who})"

@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Leave detail · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">Leave request</h1>
+      <p class="lede">{{ leave.get_status_display }} · {{ leave.get_kind_display }}</p>
+    </div>
+  </div>
+
+  <dl class="detail-list">
+    {% if leave.student %}
+      <div><dt>Student</dt><dd>{{ leave.student.full_name }} ({{ leave.student.section.label }})</dd></div>
+    {% else %}
+      <div><dt>Teacher</dt><dd>{{ leave.teacher.user.full_name }}</dd></div>
+    {% endif %}
+    <div><dt>Dates</dt><dd>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</dd></div>
+    <div><dt>Reason</dt><dd>{{ leave.reason|linebreaksbr }}</dd></div>
+    <div><dt>Submitted by</dt><dd>{{ leave.submitted_by.full_name }}</dd></div>
+    {% if leave.decided_by %}
+      <div><dt>Decided by</dt><dd>{{ leave.decided_by.full_name }}</dd></div>
+      <div><dt>Decision note</dt><dd>{{ leave.decision_reason|default:"—" }}</dd></div>
+    {% endif %}
+  </dl>
+
+  {% if can_decide %}
+    <form method="post" class="stack-form">
+      {% csrf_token %}
+      <label>Decision note (required to reject)
+        <textarea name="decision_reason" rows="3"></textarea>
+      </label>
+      <div class="mark-actions">
+        <button type="submit" name="action" value="approve" class="btn btn-primary">Approve</button>
+        <button type="submit" name="action" value="reject" class="btn btn-secondary">Reject</button>
+      </div>
+    </form>
+  {% endif %}
+
+  {% if can_cancel %}
+    <form method="post" class="stack-form">
+      {% csrf_token %}
+      <button type="submit" name="action" value="cancel" class="btn btn-secondary">Cancel request</button>
+    </form>
+  {% endif %}
+
+  <p><a href="{% url 'leave' %}">Back to leave</a></p>
+{% endblock %}

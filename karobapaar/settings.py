@@ -279,6 +279,9 @@ USE_TZ = True
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
 STATIC_ROOT = BASE_DIR / "staticfiles"
+# Announcement attachments live outside the web root; views stream them after ACL checks.
+MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media")))
+MEDIA_URL = ""  # never serve /media/ directly
 if DEBUG or RUNNING_TESTS:
     _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
 elif os.environ.get("KAROBAPAAR_BUILD") == "1":

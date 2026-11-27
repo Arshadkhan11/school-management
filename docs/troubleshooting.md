@@ -71,11 +71,38 @@ curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/workflow/99/?school=sunrise"
 ```
 
+### Announcements (read-only)
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/announcements/?school=sunrise"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/announcements/12/?school=sunrise&status=published"
+```
+
+Returns title, status, audience, section ids, read count, and a short body
+preview. Attachment bytes are not returned; use the school UI after ACL.
+
+### Leave requests (read-only)
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/leave/?school=sunrise&status=submitted"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/leave/5/?school=sunrise"
+```
+
+Filter with `kind=student|teacher`, `student=<id>`, or `teacher=<id>`.
+
 ### School audit search (workflow + people)
 
 Searches `workflow.AuditEvent` and `school.SchoolAuditEvent`. Each row has a
 `source` field (`workflow` or `school`). Optional `source=workflow|school`
 narrows the search. Password / credential keys are never returned.
+Announcement and leave actions appear as `source=school`
+(`announcement_*`, `leave_*`).
 
 ```bash
 # Work item maker-checker trail
