@@ -2,7 +2,7 @@ from django.urls import path
 from drf_spectacular.views import SpectacularAPIView
 from rest_framework.authentication import SessionAuthentication
 
-from . import api, views
+from . import api, support_api, views
 
 urlpatterns = [
     path("platform/schools/", views.school_list, name="platform_schools"),
@@ -39,5 +39,34 @@ urlpatterns = [
             permission_classes=api._PERM,
         ),
         name="api_schema",
+    ),
+    # Read-only support lookups (tech team only). Always pass ?school=<slug>.
+    path("api/support/v1/users/", support_api.UserLookup.as_view(), name="support_users"),
+    path("api/support/v1/users/<int:pk>/", support_api.UserDetail.as_view(), name="support_user"),
+    path("api/support/v1/sections/", support_api.SectionLookup.as_view(), name="support_sections"),
+    path(
+        "api/support/v1/sections/<int:pk>/",
+        support_api.SectionLookup.as_view(),
+        name="support_section",
+    ),
+    path(
+        "api/support/v1/attendance/",
+        support_api.AttendanceByDate.as_view(),
+        name="support_attendance",
+    ),
+    path(
+        "api/support/v1/timetable/",
+        support_api.TimetableLookup.as_view(),
+        name="support_timetable",
+    ),
+    path(
+        "api/support/v1/workflow/<int:pk>/",
+        support_api.WorkflowItemLookup.as_view(),
+        name="support_workflow",
+    ),
+    path(
+        "api/support/v1/audit-events/",
+        support_api.AuditEventSearch.as_view(),
+        name="support_audit",
     ),
 ]

@@ -59,43 +59,63 @@ class CloudflareClientIPMiddleware:
 
 
 class RequestLogMiddleware:
-    """Assign a request id and emit one structured access log line per response."""
+    """Request ID middleware: accept or mint X-Request-ID, echo it, log it, tag Sentry.
+
+    Never logs passwords, tokens, cookies, or request bodies.
+    """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        request_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        from .logging_utils import request_id_context
+
+        incoming = (request.headers.get("X-Request-ID") or "").strip()
+        # Keep caller ids short and printable; otherwise mint a fresh one.
+        if incoming and len(incoming) <= 128 and incoming.isascii() and incoming.replace("-", "").isalnum():
+            request_id = incoming
+        else:
+            request_id = uuid.uuid4().hex
         request.request_id = request_id
+
+        try:
+            import sentry_sdk
+
+            sentry_sdk.set_tag("request_id", request_id)
+        except Exception:
+            pass
+
         started = time.perf_counter()
-        response = self.get_response(request)
-        duration_ms = int((time.perf_counter() - started) * 1000)
-        response["X-Request-ID"] = request_id
+        with request_id_context(request_id):
+            response = self.get_response(request)
+            duration_ms = int((time.perf_counter() - started) * 1000)
+            response["X-Request-ID"] = request_id
 
-        user = getattr(request, "user", None)
-        user_id = "-"
-        if user is not None and getattr(user, "is_authenticated", False):
-            user_id = str(user.pk)
+            user = getattr(request, "user", None)
+            user_id = "-"
+            if user is not None and getattr(user, "is_authenticated", False):
+                user_id = str(user.pk)
 
-        school = getattr(request, "school", None)
-        school_slug = school.slug if school is not None else (
-            "admin" if getattr(request, "is_platform_host", False) else "-"
-        )
+            school = getattr(request, "school", None)
+            school_slug = school.slug if school is not None else (
+                "admin" if getattr(request, "is_platform_host", False) else "-"
+            )
 
-        request_logger.info(
-            "request",
-            extra={
-                "request_id": request_id,
-                "school_slug": school_slug,
-                "user_id": user_id,
-                "path": request.path,
-                "method": request.method,
-                "status_code": response.status_code,
-                "duration_ms": duration_ms,
-                "client_ip": getattr(request, "client_ip", request.META.get("REMOTE_ADDR", "-")),
-            },
-        )
-        return response
+            # Access line only — path/method/status/ids. No body, cookies, or Authorization.
+            request_logger.info(
+                "request",
+                extra={
+                    "request_id": request_id,
+                    "school_slug": school_slug,
+                    "user_id": user_id,
+                    "path": request.path,
+                    "method": request.method,
+                    "status_code": response.status_code,
+                    "duration_ms": duration_ms,
+                    "client_ip": getattr(request, "client_ip", request.META.get("REMOTE_ADDR", "-")),
+                },
+            )
+            return response
 
 
 class TenantMiddleware:

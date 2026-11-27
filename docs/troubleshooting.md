@@ -1,0 +1,137 @@
+# Troubleshooting guide (tech team)
+
+Read-only support lookups for diagnosing school issues. Use the **admin** host
+and a personal API token. Every call must name the school. Every call is
+audited.
+
+**Do not put real tokens in tickets or chat.** Placeholders below are examples only.
+
+## Auth and hosts
+
+- Host: `https://admin.example.com` (local: `http://admin.localhost:8741`)
+- Header: `Authorization: Bearer <your-token>`
+- Optional: `X-Request-ID: <short-id>` — echoed on every response; minted if omitted
+- Required query param: `school=<slug>` (or numeric school id)
+
+Create a token from the platform panel → Tokens (2FA required). Tokens are
+stored hashed; the raw value is shown once.
+
+## Endpoints
+
+Replace `TOKEN` and `sunrise` with your values.
+
+### User lookup
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  -H "X-Request-ID: help-desk-1001" \
+  "https://admin.example.com/api/support/v1/users/?school=sunrise&q=A184220"
+```
+
+Lookup by username, email, admission number, or teacher employee code.
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/users/42/?school=sunrise"
+```
+
+### Sections
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/sections/?school=sunrise"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/sections/3/?school=sunrise"
+```
+
+### Attendance by date
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/attendance/?school=sunrise&date=2026-11-26&section=3"
+```
+
+### Timetable (workflow versions for a section)
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/timetable/?school=sunrise&section=3"
+```
+
+On main before Phase 5 merge, this returns timetable `WorkItem` versions.
+Live period/subject slots appear once Phase 5 is merged.
+
+### Workflow item + its audit trail
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/workflow/99/?school=sunrise"
+```
+
+### School workflow AuditEvent search
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&item=99"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&action=approve&since=2026-11-01T00:00:00+05:30"
+```
+
+## Finding a request in the logs
+
+Every response includes `X-Request-ID`. JSON logs include the same id on every
+line for that request (access line and anything logged while handling it).
+
+```bash
+# Example: search structured logs for a request id from a parent complaint
+grep '"request_id":"help-desk-1001"' /var/log/karobapaar/*.log
+# or with journald
+journalctl -u karobapaar --since today | grep 'help-desk-1001'
+```
+
+Access lines look like:
+
+```json
+{"ts":"...","level":"INFO","logger":"karobapaar.request","msg":"request","request_id":"help-desk-1001","school_slug":"admin","user_id":"12","path":"/api/support/v1/users/","method":"GET","status":200,"duration_ms":18,"client_ip":"..."}
+```
+
+Logs never include passwords, tokens, cookies, or request bodies. If you pass
+`X-Request-ID` into Sentry, events are tagged `request_id`.
+
+## Error shape
+
+Failed API calls return JSON only (no HTML, no stack traces):
+
+```json
+{"code":"school_required","message":"Name the school with ?school=<slug>.","request_id":"help-desk-1001"}
+```
+
+Quote `request_id` when escalating.
+
+## Reading the audit trail
+
+1. **Support call audit (who looked up what)** — each support GET writes a
+   `PlatformAuditEvent` with actions like `support.user_lookup`,
+   `support.attendance_lookup`. See Platform → Audit in the panel, or:
+
+   ```bash
+   curl -sS -H "Authorization: Bearer TOKEN" \
+     "https://admin.example.com/api/platform/v1/audit-events/?school=<school_id>"
+   ```
+
+2. **School workflow audit (submit / approve / return)** — use the support
+   audit-events endpoint above, or open the attendance register / workflow
+   item in the school UI. Rows are append-only `workflow.AuditEvent` records.
+
+## Rate limits
+
+Support endpoints are limited per token (`60/min`). If you see
+`code: rate_limited`, wait a minute.
+
+## What this API will not do
+
+- No writes (POST/PATCH/DELETE → `method_not_allowed`)
+- No school-staff tokens (school admin/teacher tokens are refused)
+- No cross-school data: naming school A never returns school B rows

@@ -5,7 +5,12 @@ from __future__ import annotations
 import json
 import logging
 import re
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import datetime, timezone
+
+# Current request id for this async/task context. Middleware sets it; filters read it.
+_request_id_var: ContextVar[str] = ContextVar("request_id", default="-")
 
 # Keys / patterns that must never appear in log records or formatted output.
 _SENSITIVE_KEY_FRAGMENTS = (
@@ -44,6 +49,20 @@ _SECRET_VALUE_RE = re.compile(
 )
 
 
+def current_request_id() -> str:
+    return _request_id_var.get() or "-"
+
+
+@contextmanager
+def request_id_context(request_id: str):
+    """Bind request_id for the duration of a request (every log line + Sentry)."""
+    token = _request_id_var.set(request_id or "-")
+    try:
+        yield request_id
+    finally:
+        _request_id_var.reset(token)
+
+
 def _key_is_sensitive(key: str) -> bool:
     lowered = key.lower().replace("-", "_")
     return any(frag in lowered for frag in (*_SENSITIVE_KEY_FRAGMENTS, *_PII_KEY_FRAGMENTS))
@@ -63,6 +82,9 @@ class RequestContextFilter(logging.Filter):
     """Copy request-scoped attributes onto every log record."""
 
     def filter(self, record: logging.LogRecord) -> bool:
+        # Prefer the active request context so every logger during the request carries the id.
+        if not getattr(record, "request_id", None) or record.request_id in ("", "-"):
+            record.request_id = current_request_id()
         for attr, default in (
             ("request_id", "-"),
             ("school_slug", "-"),
@@ -85,7 +107,7 @@ class JsonFormatter(logging.Formatter):
             "level": record.levelname,
             "logger": record.name,
             "msg": scrub_value(record.getMessage()),
-            "request_id": getattr(record, "request_id", "-"),
+            "request_id": getattr(record, "request_id", None) or current_request_id(),
             "school_slug": getattr(record, "school_slug", "-"),
             "user_id": getattr(record, "user_id", "-"),
             "path": getattr(record, "path", "-"),
@@ -96,4 +118,7 @@ class JsonFormatter(logging.Formatter):
         }
         if record.exc_info:
             payload["exc_info"] = scrub_value(self.formatException(record.exc_info))
+        # Never echo request bodies or Authorization headers even if a caller stuffed them in.
+        for banned in ("body", "request_body", "authorization", "cookie", "cookies", "password", "token"):
+            payload.pop(banned, None)
         return json.dumps(payload, ensure_ascii=False)

@@ -1,6 +1,8 @@
 """Role and flow fixes: sandbox gating, cover, archive, create, approvers, management."""
 
-from datetime import time, timedelta
+from datetime import datetime, time, timedelta
+from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from django.core.exceptions import PermissionDenied
 from django.test import TestCase, override_settings
@@ -108,8 +110,13 @@ class CoverTests(RoleFlowCase):
         # Class teacher cannot edit after cover submit.
         with self.assertRaises(PermissionDenied):
             edit_attendance_marks(item, self.teacher.user, {self.aisha.pk: "present"})
-        # Correction is still allowed for the class teacher.
-        correction = request_correction(item, self.teacher.user, "Aisha was present.")
+        # Correction is still allowed for the class teacher (after the edit cutoff).
+        after_cutoff = timezone.make_aware(
+            datetime(self.day.year, self.day.month, self.day.day, 11, 30),
+            ZoneInfo("Asia/Kolkata"),
+        )
+        with patch("workflow.services.timezone.now", return_value=after_cutoff):
+            correction = request_correction(item, self.teacher.user, "Aisha was present.")
         self.assertEqual(correction.supersedes_id, item.pk)
 
     def test_cover_requires_a_reason(self):

@@ -14,3 +14,9 @@ class SensitiveThrottle(PlatformThrottle):
     """Stricter limit for creating users, resetting passwords, and recording payments."""
 
     scope = "platform_sensitive"
+
+
+class SupportThrottle(PlatformThrottle):
+    """Per-token limit for the read-only support lookup API."""
+
+    scope = "support"

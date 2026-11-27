@@ -258,6 +258,7 @@ REST_FRAMEWORK = {
     "DEFAULT_THROTTLE_RATES": {
         "platform": "60/min",
         "platform_sensitive": "10/min",
+        "support": "60/min",
     },
     "EXCEPTION_HANDLER": "karobapaar.platform.exceptions.platform_exception_handler",
 }

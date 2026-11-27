@@ -1,0 +1,372 @@
+"""Read-only support lookup API for the tech team.
+
+Every call:
+- requires a hashed per-person Bearer token (platform user only)
+- names a school (slug) in the query string
+- is GET only
+- is rate-limited
+- writes a PlatformAuditEvent (tech-team audit trail)
+
+Never returns passwords, tokens, or session data.
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from django.db.models import Q
+from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import MethodNotAllowed, NotFound, ValidationError
+from rest_framework.permissions import IsAuthenticated
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from school.models import School, Section, Student, Teacher, User
+from school.tenancy import tenant_context
+from workflow.models import AuditEvent, WorkItem
+
+from .authentication import BearerTokenAuthentication
+from .models import PlatformAuditEvent
+from .permissions import IsPlatformUser
+from .throttling import SupportThrottle
+
+_AUTH = [BearerTokenAuthentication]
+_PERM = [IsAuthenticated, IsPlatformUser]
+
+
+def _token_id(request):
+    token = getattr(request, "auth", None)
+    return getattr(token, "pk", None)
+
+
+def _require_school(request):
+    raw = (request.query_params.get("school") or "").strip()
+    if not raw:
+        raise ValidationError({"code": "school_required", "message": "Name the school with ?school=<slug>."})
+    school = School.objects.filter(slug=raw).first()
+    if school is None and raw.isdigit():
+        school = School.objects.filter(pk=int(raw)).first()
+    if school is None:
+        raise NotFound()
+    return school
+
+
+def _audit(request, action, school, payload):
+    PlatformAuditEvent.objects.create(
+        actor=request.user,
+        action=action,
+        school=school,
+        source=PlatformAuditEvent.Source.API,
+        token_id=_token_id(request),
+        payload=payload or {},
+    )
+
+
+def _parse_day(raw):
+    if not raw:
+        return None
+    try:
+        return date.fromisoformat(raw)
+    except ValueError as exc:
+        raise ValidationError(
+            {"code": "bad_date", "message": "Use date=YYYY-MM-DD."}
+        ) from exc
+
+
+class SupportAPIView(APIView):
+    authentication_classes = _AUTH
+    permission_classes = _PERM
+    throttle_classes = [SupportThrottle]
+    http_method_names = ["get", "head", "options"]
+
+    def http_method_not_allowed(self, request, *args, **kwargs):
+        raise MethodNotAllowed(request.method)
+
+
+class UserLookup(SupportAPIView):
+    """GET /api/support/v1/users/?school=<slug>&q=<username|email|admission|code>"""
+
+    def get(self, request):
+        school = _require_school(request)
+        q = " ".join((request.query_params.get("q") or "").split())
+        if not q:
+            raise ValidationError(
+                {"code": "query_required", "message": "Pass q= with a username, email, or admission/employee code."}
+            )
+        with tenant_context(school):
+            users = list(
+                User.objects.filter(school=school).filter(Q(username__iexact=q) | Q(email__iexact=q))[:20]
+            )
+            if not users:
+                student = Student.objects.filter(admission_number__iexact=q).select_related("section").first()
+                if student is not None:
+                    rows = [
+                        {
+                            "kind": "student",
+                            "id": student.pk,
+                            "admission_number": student.admission_number,
+                            "full_name": student.full_name,
+                            "section_id": student.section_id,
+                            "section": student.section.label if student.section_id else None,
+                            "archived": student.archived_at is not None,
+                        }
+                    ]
+                    _audit(request, "support.user_lookup", school, {"q": q, "hits": 1, "kind": "student"})
+                    return Response({"school": school.slug, "results": rows})
+                teacher = Teacher.objects.filter(employee_code__iexact=q).select_related("user").first()
+                if teacher is not None:
+                    users = [teacher.user]
+            rows = [
+                {
+                    "kind": "user",
+                    "id": u.pk,
+                    "username": u.username,
+                    "role": u.role,
+                    "is_active": u.is_active,
+                    "email": u.email,
+                    "full_name": u.full_name,
+                }
+                for u in users[:20]
+            ]
+        _audit(request, "support.user_lookup", school, {"q": q, "hits": len(rows)})
+        return Response({"school": school.slug, "results": rows})
+
+
+class UserDetail(SupportAPIView):
+    def get(self, request, pk):
+        school = _require_school(request)
+        with tenant_context(school):
+            user = get_object_or_404(User, pk=pk, school=school)
+            payload = {
+                "id": user.pk,
+                "username": user.username,
+                "role": user.role,
+                "is_active": user.is_active,
+                "email": user.email,
+                "full_name": user.full_name,
+                "must_change_password": user.must_change_password,
+            }
+        _audit(request, "support.user_detail", school, {"user_id": pk})
+        return Response({"school": school.slug, "user": payload})
+
+
+class SectionLookup(SupportAPIView):
+    def get(self, request, pk=None):
+        school = _require_school(request)
+        with tenant_context(school):
+            if pk is not None:
+                section = get_object_or_404(Section, pk=pk, school=school)
+                rows = [_section_payload(section)]
+            else:
+                rows = [_section_payload(s) for s in Section.objects.filter(school=school)[:100]]
+        _audit(
+            request,
+            "support.section_lookup",
+            school,
+            {"section_id": pk, "hits": len(rows)},
+        )
+        return Response({"school": school.slug, "sections": rows})
+
+
+def _section_payload(section):
+    return {
+        "id": section.pk,
+        "label": section.label,
+        "grade": section.grade,
+        "name": section.name,
+        "class_teacher_id": section.class_teacher_id,
+        "archived": section.archived_at is not None,
+        "student_count": section.students.filter(archived_at__isnull=True).count(),
+    }
+
+
+class AttendanceByDate(SupportAPIView):
+    """GET /api/support/v1/attendance/?school=&date=YYYY-MM-DD&section="""
+
+    def get(self, request):
+        school = _require_school(request)
+        day = _parse_day(request.query_params.get("date"))
+        if day is None:
+            raise ValidationError({"code": "date_required", "message": "Pass date=YYYY-MM-DD."})
+        section_id = request.query_params.get("section")
+        with tenant_context(school):
+            qs = WorkItem.objects.filter(
+                school=school,
+                kind=WorkItem.Kind.ATTENDANCE,
+                day=day,
+            ).select_related("section", "submitted_by", "created_by")
+            if section_id:
+                qs = qs.filter(section_id=section_id)
+            items = list(qs.order_by("section_id", "-revision", "-pk")[:50])
+            rows = []
+            for item in items:
+                marks = list(
+                    item.attendance_marks.values("student_id", "status")[:500]
+                )
+                rows.append(
+                    {
+                        "work_item_id": item.pk,
+                        "section_id": item.section_id,
+                        "section": item.section.label if item.section_id else None,
+                        "revision": item.revision,
+                        "state": item.state,
+                        "is_live": item.is_live,
+                        "late_entry": item.late_entry,
+                        "submitted_by": item.submitted_by.username if item.submitted_by_id else None,
+                        "mark_count": len(marks),
+                        "marks": marks,
+                    }
+                )
+        _audit(
+            request,
+            "support.attendance_lookup",
+            school,
+            {"date": day.isoformat(), "section_id": section_id, "hits": len(rows)},
+        )
+        return Response({"school": school.slug, "date": day.isoformat(), "registers": rows})
+
+
+class TimetableLookup(SupportAPIView):
+    """GET /api/support/v1/timetable/?school=&section=
+
+    On main (pre-Phase 5 merge) returns timetable WorkItems for the section.
+    Slot grids land when Phase 5 is merged.
+    """
+
+    def get(self, request):
+        school = _require_school(request)
+        section_id = request.query_params.get("section")
+        if not section_id:
+            raise ValidationError(
+                {"code": "section_required", "message": "Pass section=<id> for the class timetable."}
+            )
+        with tenant_context(school):
+            section = get_object_or_404(Section, pk=section_id, school=school)
+            section_row = _section_payload(section)
+            items = list(
+                WorkItem.objects.filter(
+                    school=school,
+                    kind=WorkItem.Kind.TIMETABLE,
+                    section=section,
+                )
+                .order_by("-revision", "-pk")[:20]
+            )
+            rows = [
+                {
+                    "work_item_id": item.pk,
+                    "revision": item.revision,
+                    "state": item.state,
+                    "is_live": item.is_live,
+                    "superseded_at": item.superseded_at,
+                    "title": item.title,
+                    "submitted_by": item.submitted_by.username if item.submitted_by_id else None,
+                }
+                for item in items
+            ]
+            # Optional slots if Phase 5 models are present.
+            slots = []
+            live = next((i for i in items if i.is_live), None)
+            if live is not None and hasattr(live, "timetable_slots"):
+                slots = [
+                    {
+                        "weekday": s.weekday,
+                        "period_id": s.period_id,
+                        "subject_id": getattr(s, "subject_id", None),
+                        "teacher_id": getattr(s, "teacher_id", None),
+                    }
+                    for s in live.timetable_slots.all()[:200]
+                ]
+        _audit(
+            request,
+            "support.timetable_lookup",
+            school,
+            {"section_id": int(section_id), "hits": len(rows)},
+        )
+        return Response(
+            {
+                "school": school.slug,
+                "section": section_row,
+                "versions": rows,
+                "live_slots": slots,
+            }
+        )
+
+
+class WorkflowItemLookup(SupportAPIView):
+    def get(self, request, pk):
+        school = _require_school(request)
+        with tenant_context(school):
+            item = get_object_or_404(WorkItem, pk=pk, school=school)
+            events = [
+                {
+                    "id": e.pk,
+                    "action": e.action,
+                    "actor": e.actor.username if e.actor_id else None,
+                    "state_before": e.state_before,
+                    "state_after": e.state_after,
+                    "note": e.note,
+                    "at": e.at,
+                }
+                for e in item.events.select_related("actor").order_by("at", "pk")[:100]
+            ]
+            payload = {
+                "id": item.pk,
+                "kind": item.kind,
+                "title": item.title,
+                "state": item.state,
+                "revision": item.revision,
+                "section_id": item.section_id,
+                "day": item.day.isoformat() if item.day else None,
+                "is_live": item.is_live,
+                "supersedes_id": item.supersedes_id,
+                "superseded_at": item.superseded_at,
+                "submitted_by": item.submitted_by.username if item.submitted_by_id else None,
+                "approved_by": item.approved_by.username if item.approved_by_id else None,
+                "events": events,
+            }
+        _audit(request, "support.workflow_lookup", school, {"work_item_id": pk})
+        return Response({"school": school.slug, "item": payload})
+
+
+class AuditEventSearch(SupportAPIView):
+    """Search school workflow AuditEvent rows (maker-checker trail), school-scoped."""
+
+    def get(self, request):
+        school = _require_school(request)
+        item_id = request.query_params.get("item")
+        action = (request.query_params.get("action") or "").strip()
+        since = (request.query_params.get("since") or "").strip()
+        with tenant_context(school):
+            qs = AuditEvent.objects.filter(school=school).select_related("actor", "item")
+            if item_id:
+                qs = qs.filter(item_id=item_id)
+            if action:
+                qs = qs.filter(action=action)
+            if since:
+                try:
+                    since_dt = datetime.fromisoformat(since)
+                except ValueError as exc:
+                    raise ValidationError(
+                        {"code": "bad_since", "message": "Use since= as an ISO datetime."}
+                    ) from exc
+                qs = qs.filter(at__gte=since_dt)
+            rows = [
+                {
+                    "id": e.pk,
+                    "item_id": e.item_id,
+                    "action": e.action,
+                    "actor": e.actor.username if e.actor_id else None,
+                    "state_before": e.state_before,
+                    "state_after": e.state_after,
+                    "note": e.note,
+                    "at": e.at,
+                }
+                for e in qs.order_by("-at", "-pk")[:100]
+            ]
+        _audit(
+            request,
+            "support.audit_search",
+            school,
+            {"item_id": item_id, "action": action or None, "hits": len(rows)},
+        )
+        return Response({"school": school.slug, "events": rows})
