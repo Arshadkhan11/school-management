@@ -1,61 +1,204 @@
 # Runbook
 
-## Deploy (staging)
+What to do when something is wrong. Each section: symptoms → how to confirm → fix → when to escalate.
 
-1. Merge to `main` or run **Deploy** with environment `staging`.
-2. If it is 07:00–12:00 IST on a working day, either wait or re-run with `force=true`.
-3. Confirm the workflow green: tests, image push, SSH deploy, smoke.
-4. Spot-check `https://admin.<domain>/` and one school login.
+**Last reviewed:** 27 November 2026 (Asia/Calcutta)  
+**Owner:** Engineering / on-call (tech team)
 
-Production (later): same workflow, environment `production` (required reviewer). Separate droplet and `/etc/karobapaar/production.env`.
+## Quick links
 
-## Roll back
+- Deploy steps: [deploy.md](deploy.md)  
+- Restore a backup: [restore.md](restore.md)  
+- Support API curls: [troubleshooting.md](troubleshooting.md)  
+- Monitoring sketch: [monitoring.md](monitoring.md)
 
-On the droplet:
+---
+
+## Site down
+
+**Symptoms:** Browser cannot open any school or admin host. Uptime check red.
+
+**Confirm:**
+
+```bash
+curl -sS -o /dev/null -w "%{http_code}\n" https://admin.<domain>/health
+curl -sS -o /dev/null -w "%{http_code}\n" https://sunrise.<domain>/health
+```
+
+On the droplet: `docker compose --env-file /etc/karobapaar/staging.env ps`
+
+**Fix:** Restart app/Caddy if containers exited. Check disk and memory. If the image or env is bad, roll back (see “Bad deploy”).
+
+**Escalate:** Whole droplet unreachable, Cloudflare outage, or DNS change you did not make.
+
+---
+
+## 500 errors
+
+**Symptoms:** Users see a generic error. Logs show status 500. Sentry (if enabled) has events.
+
+**Confirm:** Search logs for `"status": 500` and the `request_id` from the response header `X-Request-ID`. Ask the reporter for that id.
+
+**Fix:** Reproduce on staging if you can. Prefer a forward fix. Do not turn `DJANGO_DEBUG=1` on a public host.
+
+**Escalate:** Data corruption, or you need a schema change under time pressure.
+
+---
+
+## Login failures or lockouts
+
+**Symptoms:** “Wrong password”, sudden lockouts, or platform 2FA loops.
+
+**Confirm:**
+
+- Correct host? Same username exists on two schools; the host picks the person.
+- django-axes lockout: too many failed tries for username+IP.
+- Platform users need an authenticator code after password.
+
+**Fix:** Wait for cool-off (about 15 minutes) or clear the axes lock as a platform admin with a ticket. Reset password from school Users (school admin) or platform panel. Never paste passwords into chat or tickets.
+
+**Escalate:** Suspected account takeover or mass failed-login spike (possible attack).
+
+---
+
+## A school can’t see its data
+
+**Symptoms:** Empty lists that should have students, or “not found” on known ids.
+
+**Confirm:**
+
+- Are they on the right subdomain?
+- Is the school subscription **blocked** or **suspended**?
+- Are records **archived**?
+- Support API with `?school=<slug>` (see below) to see if data exists for that school only.
+
+**Fix:** Fix DNS/host typos. Unblock subscription if it was wrong (see below). Restore archived people if that was the mistake.
+
+**Escalate:** Data from school A appears under school B (tenancy bug) — treat as a security incident.
+
+---
+
+## Attendance not submitted
+
+**Symptoms:** Office board shows missing registers after morning cutoff.
+
+**Confirm:** Open the section for today. Check calendar (holiday / weekly off). Check whether a cover register was started. Look at workflow state on the register detail.
+
+**Fix:** Teacher or cover submit. Late-entry open for past working days (admin/coordinator). Correction after cutoff needs a second person to approve.
+
+**Escalate:** Systematic failure across all sections after a deploy.
+
+---
+
+## Slow pages
+
+**Symptoms:** Pages take many seconds. Logs show high `duration_ms`.
+
+**Confirm:** One school or all? One path or many? Droplet CPU/RAM/disk.
+
+**Fix:** Restart if memory pressure. Check for a runaway query after a recent change. Scale later if traffic is real.
+
+**Escalate:** Database lock or disk IO saturation you cannot clear.
+
+---
+
+## Disk full
+
+**Symptoms:** Writes fail, containers restart, backups fail.
+
+**Confirm:** `df -h` on the droplet. Docker volume sizes.
+
+**Fix:** Clear old Docker images/logs carefully. Never delete the Postgres volume. Expand the droplet if needed.
+
+**Escalate:** Disk full and you are unsure which volume is safe to trim.
+
+---
+
+## Failed backup
+
+**Symptoms:** Backup heartbeat missing. Spaces object missing. Deploy blocked on pre-deploy backup.
+
+**Confirm:** `docker compose … logs backup`. Spaces credentials and encryption passphrase still valid.
+
+**Fix:** Fix credentials; run `docker compose run --rm backup once`. Do not “skip backup” on production cutovers.
+
+**Escalate:** Cannot decrypt a recent backup — keep old passphrase; call for help before rotating again.
+
+---
+
+## Bad deploy and rollback
+
+**Symptoms:** Smoke test failed, or users broken right after a release.
+
+**Confirm:** GitHub Actions deploy log. Current `APP_IMAGE` in `/etc/karobapaar/staging.env`.
+
+**Fix (droplet):**
 
 ```bash
 cd /opt/karobapaar
 ENV_FILE=/etc/karobapaar/staging.env
-# Set APP_IMAGE to the previous sha tag in the env file
-sudo sed -i 's|^APP_IMAGE=.*|APP_IMAGE=ghcr.io/OWNER/REPO:PREVIOUS_SHA|' "$ENV_FILE"
+# Point APP_IMAGE at the previous known-good sha tag, then:
 docker compose --env-file "$ENV_FILE" pull app
 docker compose --env-file "$ENV_FILE" up -d
 BASE_DOMAIN=… SMOKE_BASE_URL=http://127.0.0.1 SMOKE_SCHEME=http ./scripts/smoke-test.sh
 ```
 
-A failed smoke test in Actions already attempts this automatically.
+Actions may already attempt this after a failed smoke.
 
-## Restore
+**Escalate:** Rollback also fails, or migrations need a forward fix.
 
-See [restore.md](restore.md). Always restore into scratch first and compare row counts.
+---
 
-## Rotate a secret
+## Certificate expiry
 
-1. Generate the new value (`scripts/generate_secret_key.py` for Django, openssl/Spaces console for others).
-2. Edit `/etc/karobapaar/staging.env` on the server.
-3. `docker compose --env-file … up -d` (recreate app/backup as needed).
-4. For `DJANGO_SECRET_KEY`, all sessions invalidate — warn staff.
-5. For Spaces or encryption passphrase, keep the old passphrase until you confirm new backups decrypt.
+**Symptoms:** Browser TLS warnings. Cloudflare origin errors.
 
-## Add a school
+**Confirm:** Origin certificate dates in Cloudflare and files under `/etc/karobapaar/certs/`.
 
-1. `https://admin.<domain>/` → Schools → create (slug, name, subscription).
-2. Create the school admin; send the one-time password securely.
-3. DNS is already covered by `*.domain` — no per-school DNS change.
+**Fix:** Renew Cloudflare Origin Certificate; replace `origin.pem` / `origin.key`; reload Caddy. Keep SSL mode Full (strict).
 
-## Morning checks (≈ 08:00 IST)
+**Escalate:** You lack Cloudflare access.
 
-- [ ] Uptime monitor green for `/health` on a school host and admin host
-- [ ] No burst of 5xx in logs / Grafana
-- [ ] Disk &lt; 80%, memory &lt; 85%
-- [ ] Backup heartbeat succeeded overnight
-- [ ] After 10:00 IST on a working day: at least some registers submitted (office process / SQL / future alert)
-- [ ] Failed-login spike? Check axes / Cloudflare WAF
+---
 
-## Logs
+## School subscription blocked by mistake
 
-```bash
-docker compose --env-file /etc/karobapaar/staging.env logs -f app caddy
-```
+**Symptoms:** School sees “subscription ended” or cannot write. Status suspended or paid_until in the past beyond grace.
 
-App logs are JSON lines (`request_id`, `school_slug`, `user_id`, `path`, `status`, `duration_ms`). Never passwords, tokens, or student/parent names.
+**Confirm:** Platform panel → school detail. Note `status`, `paid_until`, `grace_days`, access state.
+
+**Fix:** With a ticket: reactivate and/or mark paid from the panel (or platform API). Record why in platform audit. Tell the school when they can retry.
+
+**Escalate:** Payment disputes or legal hold — product/ops owner decides.
+
+---
+
+## Parent sees the wrong child (security incident)
+
+**Symptoms:** Parent A sees Parent B’s child, or data from another school.
+
+**Confirm:** Do **not** dig through student screens casually. Open a ticket. Use the support API only with `?school=` and log the request id. Check `ParentLink` for that parent. Check host/school slug.
+
+**Fix:** Correct or remove the wrong link. Reset affected sessions if needed. Write platform + school audit notes. Notify the owner named below.
+
+**Escalate:** Immediately if cross-school leakage is confirmed. Preserve logs (`request_id`). Do not delete evidence.
+
+---
+
+## Using the support API
+
+Tech-team only. Hashed personal Bearer token. Every call must name `?school=<slug>`. GET only. Each call writes a platform audit row.
+
+Full curl examples: [troubleshooting.md](troubleshooting.md).
+
+Find a request in logs by `X-Request-ID` / `request_id` in JSON logs.
+
+---
+
+## Routine deploy and morning checks
+
+**Deploy (staging):** merge or run Deploy with environment `staging`. Avoid 07:00–12:00 IST on working days unless `force=true`. Confirm smoke green. Spot-check admin and one school.
+
+**Morning (~08:00 IST):** uptime green; no 5xx burst; disk &lt; 80%; backup heartbeat OK; watch failed-login spikes.
+
+**Rotate a secret:** edit server env only; recreate containers; for `DJANGO_SECRET_KEY` warn that sessions die; keep old backup passphrase until new backups decrypt.
