@@ -16,7 +16,17 @@ from .tenancy import tenant_context
 
 # These posts stay available when the school is read-only.
 _READ_ONLY_ALLOWED = ("/login/", "/logout/", "/account/password/")
-_PLATFORM_PREFIXES = ("/platform/", "/api/", "/admin/", "/login/", "/logout/", "/account/", "/static/", "/health")
+_PLATFORM_PREFIXES = (
+    "/platform/",
+    "/api/",
+    "/admin/",
+    "/login/",
+    "/logout/",
+    "/account/",
+    "/static/",
+    "/health",
+    "/internal/",
+)
 
 request_logger = logging.getLogger("karobapaar.request")
 
@@ -124,9 +134,21 @@ class TenantMiddleware:
 
     def __call__(self, request):
         # Health is host-agnostic: load balancers and Compose hit it without a school.
-        if request.path == "/health":
+        if request.path == "/health" or request.path.startswith("/internal/"):
             request.school = None
-            request.is_platform_host = False
+            request.is_platform_host = request.path.startswith("/internal/")
+            # Internal metrics still need a host that resolves; treat as platform-safe.
+            if request.path.startswith("/internal/"):
+                # Allow from any known host; authentication is enforced in the view.
+                slug = school_slug_from_host(host_name(request))
+                request.is_platform_host = slug == "admin"
+                if slug and slug != "admin":
+                    school = School.objects.filter(slug=slug).first()
+                    request.school = school
+                    if school is not None:
+                        with tenant_context(school):
+                            return self.get_response(request)
+                return self.get_response(request)
             return self.get_response(request)
 
         slug = school_slug_from_host(host_name(request))

@@ -620,11 +620,17 @@ class SupportNotifyApiTests(PhaseCase):
 
 
 class HealthNotifyHeadersTests(PhaseCase):
-    def test_health_exposes_queue_headers(self):
+    def test_health_is_bare_metrics_on_internal(self):
         response = self.client.get("/health", HTTP_HOST="sunrise.localhost")
         self.assertEqual(response.status_code, 200)
-        self.assertIn("X-Notify-Pending", response)
-        self.assertIn("X-Notify-Failed", response)
+        self.assertEqual(response.content, b"")
+        self.assertNotIn("X-Notify-Pending", response)
+        self.assertNotIn("X-Notify-Failed", response)
+        self.client.force_login(self.admin)
+        metrics = self.client.get("/internal/metrics/", HTTP_HOST="sunrise.localhost")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertIn("notify_pending", metrics.json())
+        self.assertIn("notify_failed", metrics.json())
 
 
 class WorkerCommandTests(PhaseCase):

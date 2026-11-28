@@ -140,7 +140,12 @@ class HookFailureMetricsTests(PhaseCase):
         self.assertEqual(depth["hook_failures"], before + 1)
         response = self.client.get("/health", HTTP_HOST="sunrise.localhost")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(int(response["X-Notify-Hook-Failures"]), before + 1)
+        self.assertEqual(response.content, b"")
+        self.assertNotIn("X-Notify-Hook-Failures", response)
+        self.client.force_login(self.admin)
+        metrics = self.client.get("/internal/metrics/", HTTP_HOST="sunrise.localhost")
+        self.assertEqual(metrics.status_code, 200)
+        self.assertEqual(int(metrics.json()["notify_hook_failures"]), before + 1)
 
 
 class AbsenceAtLeastOnceTests(TransactionTestCase):

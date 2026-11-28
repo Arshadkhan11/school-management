@@ -27,4 +27,4 @@ def icon(name, css="icon"):
         svg,
         count=1,
     )
-    return mark_safe(svg)
+    return mark_safe(svg)  # nosec B308 B703 — name allowlisted; SVG files are ours on disk

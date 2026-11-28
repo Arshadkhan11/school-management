@@ -1,10 +1,11 @@
 from django.contrib import admin
 from django.urls import include, path
 
-from school.views.health import health
+from school.views.health import health, metrics_view
 
 urlpatterns = [
     path("health", health, name="health"),
+    path("internal/metrics/", metrics_view, name="internal_metrics"),
     path("", include("school.urls")),
     path("", include("workflow.urls")),
     path("", include("karobapaar.platform.urls")),

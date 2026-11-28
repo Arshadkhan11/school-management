@@ -40,6 +40,7 @@ def sandbox_required(view):
 
 
 def _chip_html(item):
+    # nosec B308 B703 — chip.html + item.chip are server-controlled status labels, not user HTML
     return mark_safe(render_to_string("components/chip.html", item.chip))
 
 

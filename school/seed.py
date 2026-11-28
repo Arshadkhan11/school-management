@@ -90,7 +90,7 @@ def _sql_delete(names):
     with connection.cursor() as cursor:
         for name in names:
             if name in tables:
-                cursor.execute(f"DELETE FROM {name}")
+                cursor.execute(f"DELETE FROM {name}")  # nosec B608 — name from fixed whitelist only
 
 
 def reset_demo():

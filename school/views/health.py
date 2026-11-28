@@ -1,16 +1,19 @@
-"""Liveness/readiness probe for load balancers and Compose healthchecks."""
+"""Liveness probe and authenticated ops metrics."""
 
+from django.contrib.auth.views import redirect_to_login
+from django.core.exceptions import PermissionDenied
 from django.db import connection
-from django.http import HttpResponse
+from django.http import HttpResponse, JsonResponse
 
+from school.models import User
 from school.notify import queue_depth
 
 
 def health(request):
-    """200 only when the process and the database respond. Empty body by design.
+    """Public liveness: 200 with empty body when the process and DB respond.
 
-    Notify queue depth and hook-failure counts are exposed as response headers
-    so monitors can alert without changing the empty-body health contract.
+    No queue depths, versions, or other details — load balancers and the public
+    internet only need up/down. Ops metrics live on ``/internal/metrics/``.
     """
     try:
         connection.ensure_connection()
@@ -19,14 +22,26 @@ def health(request):
             cursor.fetchone()
     except Exception:  # noqa: BLE001 — probe must not leak internals
         return HttpResponse(status=503)
-    response = HttpResponse(status=200)
-    try:
-        depth = queue_depth()
-        response["X-Notify-Pending"] = str(depth["pending"])
-        response["X-Notify-Failed"] = str(depth["failed"])
-        response["X-Notify-Hook-Failures"] = str(depth["hook_failures"])
-    except Exception:  # noqa: BLE001
-        response["X-Notify-Pending"] = "-1"
-        response["X-Notify-Failed"] = "-1"
-        response["X-Notify-Hook-Failures"] = "-1"
-    return response
+    return HttpResponse(status=200)
+
+
+def metrics_view(request):
+    """Authenticated ops metrics. School admin/coordinator or platform staff."""
+    user = request.user
+    if not user.is_authenticated:
+        return redirect_to_login(request.get_full_path())
+    allowed = False
+    if getattr(user, "is_platform_user", False):
+        allowed = True
+    elif user.school_id and user.role in (User.Role.ADMIN, User.Role.COORDINATOR):
+        allowed = True
+    if not allowed:
+        raise PermissionDenied
+    depth = queue_depth()
+    return JsonResponse(
+        {
+            "notify_pending": depth["pending"],
+            "notify_failed": depth["failed"],
+            "notify_hook_failures": depth["hook_failures"],
+        }
+    )

@@ -944,7 +944,7 @@ class VerifyO_BellOwnership(PhaseCase):
 
 
 class VerifyP_HealthBacklog(PhaseCase):
-    """(p) Queue backlog raises the health/metric signal."""
+    """(p) Queue backlog raises the authenticated metrics signal (not public /health)."""
 
     def setUp(self):
         super().setUp()
@@ -967,10 +967,15 @@ class VerifyP_HealthBacklog(PhaseCase):
         NotificationDelivery.objects.filter(
             notification__idempotency_key="verify-p-1"
         ).update(next_attempt_at=timezone.now() + timedelta(hours=2))
-        response = self.client.get("/health", HTTP_HOST="sunrise.localhost")
+        bare = self.client.get("/health", HTTP_HOST="sunrise.localhost")
+        self.assertEqual(bare.status_code, 200)
+        self.assertEqual(bare.content, b"")
+        self.assertNotIn("X-Notify-Pending", bare)
+        self.client.force_login(self.admin)
+        response = self.client.get("/internal/metrics/", HTTP_HOST="sunrise.localhost")
         self.assertEqual(response.status_code, 200)
-        self.assertGreaterEqual(int(response["X-Notify-Pending"]), 1)
-        self.assertEqual(response["X-Notify-Failed"], "0")
+        self.assertGreaterEqual(int(response.json()["notify_pending"]), 1)
+        self.assertEqual(int(response.json()["notify_failed"]), 0)
 
 
 class VerifyQ_SupportApi(PhaseCase):

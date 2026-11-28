@@ -234,7 +234,8 @@ For “who reset this teacher’s password?” use support audit-events with `?s
 
 - Compose service `notify-worker` runs `manage.py notify_worker` (loop + sleep).
 - Logs under logger `karobapaar.notify` include `queue_pending` / `queue_failed` each tick.
-- `GET /health` returns headers `X-Notify-Pending`, `X-Notify-Failed`, and `X-Notify-Hook-Failures` (domain-hook notify errors caught in a savepoint — count only, no personal data).
+- Public `GET /health` returns an empty 200 (or 503) only — no queue headers or other details.
+- Authenticated ops metrics: `GET /internal/metrics/` (school admin/coordinator or platform staff) returns JSON `notify_pending`, `notify_failed`, `notify_hook_failures`.
 
 ### Email delivery semantics (crash after send)
 
@@ -248,6 +249,17 @@ In-app deliveries are marked `sent` when the notification row is created (no pro
 ### Daily email caps
 
 School-wide and per-user daily email caps are stored in `NotificationEmailCapCounter` (Postgres), not process-local memory, so multiple `notify-worker` / app processes share the same counts.
+
+---
+
+## Backup RPO and RTO
+
+| Metric | Target | How we meet it |
+| --- | --- | --- |
+| **RPO** (max data loss) | **24 hours** (staging); aim **≤ 1 hour** before production go-live | Encrypted `pg_dump` to Spaces via Compose `backup` service. Pre-deploy backup runs before migrate. Heartbeat must stay green. |
+| **RTO** (time to restore) | **≤ 2 hours** for a single-droplet scratch restore + smoke | Follow [restore.md](restore.md) / `scripts/restore.sh` into a scratch database, compare row counts, point `DATABASE_URL`, smoke + one school login. |
+
+**Restore drill (Phase 9a):** Took a live `pg_dump`, encrypted with AES-256-CBC, restored with `scripts/restore.sh` into `karobapaar_restore_drill`, verified row counts (`school_school`, `school_user`, `school_student`, …), and confirmed the app boots and a school admin session reaches `/` against the restored DB.
 
 ---
 

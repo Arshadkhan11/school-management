@@ -125,6 +125,7 @@ MIDDLEWARE = [
     "school.middleware.TenantMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    "school.security_headers.SecurityHeadersMiddleware",
     "axes.middleware.AxesMiddleware",
 ]
 
@@ -237,7 +238,9 @@ if not BASE_DOMAIN and not RUNNING_TESTS:
 # Do not set SESSION_COOKIE_DOMAIN. A parent-domain cookie would be sent to every school.
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
-SESSION_COOKIE_AGE = 60 * 60 * 24 * 14
+SESSION_COOKIE_AGE = 60 * 60 * 12  # 12 hours — morning office shift
+SESSION_SAVE_EVERY_REQUEST = True
+CSRF_COOKIE_HTTPONLY = False  # readable by same-origin JS for HTMX csrf header
 CSRF_COOKIE_SAMESITE = "Lax"
 _SECURE_COOKIES = os.environ.get("DJANGO_SECURE_COOKIES", "0" if DEBUG else "1") == "1"
 SESSION_COOKIE_SECURE = _SECURE_COOKIES
@@ -306,10 +309,16 @@ _SECURE_SSL_REDIRECT = os.environ.get(
 SECURE_SSL_REDIRECT = _SECURE_SSL_REDIRECT
 SECURE_HSTS_SECONDS = 0 if (DEBUG or RUNNING_TESTS) else int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
 SECURE_HSTS_INCLUDE_SUBDOMAINS = not (DEBUG or RUNNING_TESTS)
-SECURE_HSTS_PRELOAD = False
+SECURE_HSTS_PRELOAD = not (DEBUG or RUNNING_TESTS)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
+
+# OpenAPI schema warnings are documentation noise, not deploy security failures.
+SILENCED_SYSTEM_CHECKS = [
+    "drf_spectacular.W001",
+    "drf_spectacular.W002",
+]
 
 _csrf_default = (
     "http://127.0.0.1:8741,http://localhost:8741"
