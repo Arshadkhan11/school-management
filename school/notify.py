@@ -12,9 +12,8 @@ from datetime import datetime, time, timedelta
 
 from django.conf import settings
 from django.core import signing
-from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.urls import reverse
 from django.utils import timezone
 
@@ -22,7 +21,9 @@ from .calendar import school_settings
 from .models import (
     Notification,
     NotificationDelivery,
+    NotificationEmailCapCounter,
     NotificationPreference,
+    NotifyOpsCounter,
     ParentLink,
     School,
     Section,
@@ -170,26 +171,108 @@ def parse_unsubscribe_token(token):
     return user, event_type
 
 
-def _email_caps_ok(school, user) -> bool:
+HOOK_FAILURE_COUNTER = "notify_hook_failures"
+
+
+def _cap_row(school, day, scope: str):
+    """Lock or create the shared cap counter row (DB, not LocMem)."""
+    row = (
+        NotificationEmailCapCounter.objects.select_for_update()
+        .filter(school=school, day=day, scope=scope)
+        .first()
+    )
+    if row is not None:
+        return row
+    try:
+        with transaction.atomic():
+            return NotificationEmailCapCounter.objects.create(
+                school=school, day=day, scope=scope, count=0
+            )
+    except IntegrityError:
+        return (
+            NotificationEmailCapCounter.objects.select_for_update()
+            .filter(school=school, day=day, scope=scope)
+            .get()
+        )
+
+
+def reserve_email_cap(school, user) -> bool:
+    """Atomically check+bump school and per-user daily email caps in Postgres.
+
+    Shared across processes/workers (database counters, not per-process LocMem).
+    """
     settings_row = school_settings(school)
     school_cap = settings_row.notify_email_daily_cap or 2000
     user_cap = settings_row.notify_email_per_user_daily_cap or 50
-    day = timezone.localdate().isoformat()
-    school_key = f"notify-email-day:{school.pk}:{day}"
-    user_key = f"notify-email-day:{school.pk}:{user.pk}:{day}"
-    school_count = cache.get(school_key, 0)
-    user_count = cache.get(user_key, 0)
-    if school_count >= school_cap or user_count >= user_cap:
-        return False
-    return True
+    day = timezone.localdate()
+    with transaction.atomic():
+        school_row = _cap_row(school, day, "school")
+        user_row = _cap_row(school, day, f"user:{user.pk}")
+        if school_row.count >= school_cap or user_row.count >= user_cap:
+            return False
+        NotificationEmailCapCounter.objects.filter(pk=school_row.pk).update(count=F("count") + 1)
+        NotificationEmailCapCounter.objects.filter(pk=user_row.pk).update(count=F("count") + 1)
+        return True
 
 
-def _bump_email_caps(school, user):
-    day = timezone.localdate().isoformat()
-    school_key = f"notify-email-day:{school.pk}:{day}"
-    user_key = f"notify-email-day:{school.pk}:{user.pk}:{day}"
-    cache.set(school_key, cache.get(school_key, 0) + 1, timeout=60 * 60 * 36)
-    cache.set(user_key, cache.get(user_key, 0) + 1, timeout=60 * 60 * 36)
+def email_cap_count(school, *, user=None, day=None) -> int:
+    day = day or timezone.localdate()
+    scope = "school" if user is None else f"user:{user.pk}"
+    row = NotificationEmailCapCounter.objects.filter(
+        school=school, day=day, scope=scope
+    ).first()
+    return int(row.count) if row else 0
+
+
+def record_notify_hook_failure(hook_name: str, exc: Exception) -> None:
+    """Log (no PII) and increment the shared hook-failure counter."""
+    err = exc.__class__.__name__
+    logger.warning(
+        "notify_hook_failed hook=%s error=%s",
+        hook_name,
+        err,
+    )
+    try:
+        with transaction.atomic():
+            row = (
+                NotifyOpsCounter.objects.select_for_update()
+                .filter(name=HOOK_FAILURE_COUNTER)
+                .first()
+            )
+            if row is None:
+                try:
+                    row = NotifyOpsCounter.objects.create(
+                        name=HOOK_FAILURE_COUNTER, value=0
+                    )
+                except IntegrityError:
+                    row = (
+                        NotifyOpsCounter.objects.select_for_update()
+                        .filter(name=HOOK_FAILURE_COUNTER)
+                        .get()
+                    )
+            NotifyOpsCounter.objects.filter(pk=row.pk).update(value=F("value") + 1)
+    except Exception:  # noqa: BLE001 — never raise from failure accounting
+        logger.exception("notify_hook_failure_counter_update_failed")
+
+
+def notify_hook_failure_count() -> int:
+    row = NotifyOpsCounter.objects.filter(name=HOOK_FAILURE_COUNTER).first()
+    return int(row.value) if row else 0
+
+
+def run_notify_hook(hook_name: str, fn):
+    """Run ``fn`` in a nested atomic (savepoint) so DB errors cannot abort the outer txn.
+
+    On Postgres, an unhandled error inside the outer transaction marks it aborted.
+    A nested ``atomic()`` rolls back only the savepoint; the surrounding domain
+    action can still commit. Failures are logged (class name only) and counted.
+    """
+    try:
+        with transaction.atomic():
+            return fn()
+    except Exception as exc:  # noqa: BLE001
+        record_notify_hook_failure(hook_name, exc)
+        return None
 
 
 def enqueue_notification(
@@ -256,13 +339,11 @@ def enqueue_notification(
                     if not (recipient.email or "").strip():
                         status = NotificationDelivery.Status.SKIPPED
                         last_error = "no_email"
-                    elif not _email_caps_ok(school, recipient):
+                    elif not reserve_email_cap(school, recipient):
                         status = NotificationDelivery.Status.SKIPPED
                         last_error = "rate_limited"
                     elif event_type not in URGENT_EMAIL_EVENTS and in_quiet_hours(now):
                         next_at = next_quiet_end(now)
-                    if status == NotificationDelivery.Status.PENDING:
-                        _bump_email_caps(school, recipient)
                 # In-app is "sent" when the notification row exists; still track delivery.
                 if channel == NotificationDelivery.Channel.IN_APP:
                     status = NotificationDelivery.Status.SENT
@@ -536,11 +617,15 @@ def mark_all_read(user):
 
 
 def queue_depth():
-    """Cross-tenant queue depth for health/metrics (uses unscoped)."""
+    """Cross-tenant queue depth + hook failures for health/metrics."""
     pending = NotificationDelivery.unscoped.filter(
         status=NotificationDelivery.Status.PENDING
     ).count()
     failed = NotificationDelivery.unscoped.filter(
         status=NotificationDelivery.Status.FAILED
     ).count()
-    return {"pending": pending, "failed": failed}
+    return {
+        "pending": pending,
+        "failed": failed,
+        "hook_failures": notify_hook_failure_count(),
+    }

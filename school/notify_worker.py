@@ -65,29 +65,36 @@ def _finish_sent(delivery: NotificationDelivery, provider_message_id: str = "") 
     return delivery.status
 
 
+def _is_absence_email(delivery: NotificationDelivery) -> bool:
+    return (
+        delivery.channel == NotificationDelivery.Channel.EMAIL
+        and delivery.notification.event_type == Notification.EventType.ABSENCE_MARKED
+    )
+
+
 def process_one(delivery: NotificationDelivery) -> str:
     """Send one delivery. Returns new status string.
 
-    Crash-after-send handling (at-most-once email):
-    Before calling the provider we persist a durable ``handoff:`` marker on
-    ``provider_message_id``. If the process dies after the provider accepts the
-    message but before status becomes ``sent``, the next worker sees the marker
-    and marks ``sent`` without calling the provider again — so a restart never
-    sends a second email. A failed provider call clears the marker so retries
-    can send.
+    Delivery semantics:
+    - ``absence_marked`` email: **at-least-once**. No pre-send handoff marker.
+      A crash after the provider accepts but before ``status=sent`` may send again
+      on restart (duplicate OK; lost email is not).
+    - All other email events: **at-most-once**. A durable ``handoff:`` marker is
+      written before the provider call; restart marks ``sent`` without re-sending.
     """
     if delivery.channel == NotificationDelivery.Channel.IN_APP:
         return _finish_sent(delivery, provider_message_id="in_app")
 
     if delivery.channel != NotificationDelivery.Channel.EMAIL:
-        # Extension point: WhatsApp / push providers plug in here.
         delivery.status = NotificationDelivery.Status.SKIPPED
         delivery.last_error = "channel_not_implemented"
         delivery.save(update_fields=["status", "last_error", "attempts"])
         return delivery.status
 
-    # Prior handoff (crash after send or after marking handoff): never re-send.
-    if delivery.provider_message_id:
+    absence_alo = _is_absence_email(delivery)
+
+    # At-most-once resume (non-absence only).
+    if delivery.provider_message_id and not absence_alo:
         logger.info(
             "delivery_resume_without_resend id=%s marker=%s",
             delivery.pk,
@@ -104,21 +111,23 @@ def process_one(delivery: NotificationDelivery) -> str:
         delivery.save(update_fields=["status", "last_error", "attempts"])
         return delivery.status
 
-    # Durable handoff marker before provider call (at-most-once).
-    handoff = f"handoff:{delivery.pk}:{delivery.attempts}"
-    with transaction.atomic():
-        locked = (
-            NotificationDelivery.unscoped.select_for_update()
-            .filter(pk=delivery.pk, status=NotificationDelivery.Status.PENDING)
-            .first()
-        )
-        if locked is None:
-            return NotificationDelivery.Status.PENDING
-        if locked.provider_message_id:
-            return _finish_sent(locked)
-        locked.provider_message_id = handoff[:120]
-        locked.save(update_fields=["provider_message_id"])
-        delivery.provider_message_id = locked.provider_message_id
+    handoff = ""
+    if not absence_alo:
+        # Durable handoff marker before provider call (at-most-once).
+        handoff = f"handoff:{delivery.pk}:{delivery.attempts}"
+        with transaction.atomic():
+            locked = (
+                NotificationDelivery.unscoped.select_for_update()
+                .filter(pk=delivery.pk, status=NotificationDelivery.Status.PENDING)
+                .first()
+            )
+            if locked is None:
+                return NotificationDelivery.Status.PENDING
+            if locked.provider_message_id:
+                return _finish_sent(locked)
+            locked.provider_message_id = handoff[:120]
+            locked.save(update_fields=["provider_message_id"])
+            delivery.provider_message_id = locked.provider_message_id
 
     unsub = ""
     if notification.event_type != Notification.EventType.ABSENCE_MARKED:
@@ -139,19 +148,20 @@ def process_one(delivery: NotificationDelivery) -> str:
         subject=notification.title,
         body=body,
         school_slug=delivery.school.slug,
-        idempotency_key=delivery.idempotency_key,
+        idempotency_key="" if absence_alo else delivery.idempotency_key,
     )
     if result.ok:
-        mid = (result.provider_message_id or handoff)[:120]
+        mid = (result.provider_message_id or handoff or f"ok:{delivery.pk}")[:120]
         status = _finish_sent(delivery, provider_message_id=mid)
         logger.info(
-            "delivery_sent id=%s channel=email attempts=%s",
+            "delivery_sent id=%s channel=email attempts=%s alo=%s",
             delivery.pk,
             delivery.attempts,
+            absence_alo,
         )
         return status
 
-    # Provider failed — clear handoff so a later attempt may send.
+    # Provider failed — clear handoff (non-absence) so a later attempt may send.
     attempts = delivery.attempts
     clear = {
         "provider_message_id": "",

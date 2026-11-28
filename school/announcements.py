@@ -247,7 +247,7 @@ def withdraw_announcement(actor, announcement):
 
 
 def publish_announcement(actor, announcement, when=None):
-    from .notify import announcement_recipients, notify_announcement
+    from .notify import announcement_recipients, notify_announcement, run_notify_hook
 
     if not can_manage_announcement(actor, announcement):
         raise PermissionDenied
@@ -266,17 +266,13 @@ def publish_announcement(actor, announcement, when=None):
             note=f"Announcement {announcement.pk}",
             new_value={"announcement_id": announcement.pk, "publish_at": when.isoformat()},
         )
-        try:
-            notify_announcement(
+        run_notify_hook(
+            "notify_announcement",
+            lambda: notify_announcement(
                 announcement=announcement,
                 recipients=announcement_recipients(announcement),
-            )
-        except Exception:  # noqa: BLE001 — publish must succeed even if notify fails
-            import logging
-
-            logging.getLogger("karobapaar.notify").exception(
-                "notify_announcement_failed announcement_id=%s", announcement.pk
-            )
+            ),
+        )
     return announcement
 
 

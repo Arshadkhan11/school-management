@@ -1413,3 +1413,34 @@ class NotificationPreference(TenantModel):
 
     def __str__(self):
         return f"{self.user_id}:{self.event_type}:{self.channel}={'on' if self.enabled else 'off'}"
+
+
+class NotificationEmailCapCounter(TenantModel):
+    """Shared daily email caps (school-wide and per-user). Database-backed so workers share counts."""
+
+    day = models.DateField()
+    # "school" or "user:<id>" — one row per school/day/scope.
+    scope = models.CharField(max_length=64)
+    count = models.PositiveIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "day", "scope"],
+                name="one_email_cap_counter_per_school_day_scope",
+            ),
+        ]
+
+    def __str__(self):
+        return f"{self.school_id}:{self.day}:{self.scope}={self.count}"
+
+
+class NotifyOpsCounter(models.Model):
+    """Cross-tenant ops counters (hook failures, etc.). Not school-scoped."""
+
+    name = models.CharField(max_length=64, unique=True)
+    value = models.PositiveBigIntegerField(default=0)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return f"{self.name}={self.value}"

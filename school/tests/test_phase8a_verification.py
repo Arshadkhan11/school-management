@@ -161,11 +161,16 @@ class VerifyC_TwoWorkersSkipLocked(TransactionTestCase):
             channels={NotificationDelivery.Channel.EMAIL},
         )
         delivery = NotificationDelivery.objects.get(notification=note)
-        delivery.next_attempt_at = timezone.now() - timedelta(seconds=1)
-        delivery.save(update_fields=["next_attempt_at"])
+        # Reset to a clean pending claimable row (avoid quiet-hours / handoff leftovers).
+        NotificationDelivery.unscoped.filter(pk=delivery.pk).update(
+            status=NotificationDelivery.Status.PENDING,
+            provider_message_id="",
+            attempts=0,
+            next_attempt_at=timezone.now() - timedelta(seconds=1),
+            last_error="",
+        )
 
         sent = []
-        conn_info = []
         lock = threading.Lock()
 
         class Counting(ConsoleEmailProvider):
@@ -174,30 +179,26 @@ class VerifyC_TwoWorkersSkipLocked(TransactionTestCase):
 
                 with lock:
                     sent.append(1)
-                    # Record this thread's connection backend pid/name as proof of real conns.
-                    conn_info.append(connection.connection.info.backend_pid)
                 return SendResult(ok=True, provider_message_id="m-c")
 
+        provider = Counting()
         barrier = threading.Barrier(2)
         thread_pids = []
 
         def run(_):
             connections.close_all()
-            # Force a real connection on this thread before racing.
             connection.ensure_connection()
             with lock:
                 thread_pids.append(connection.connection.info.backend_pid)
             barrier.wait(timeout=5)
             try:
-                with patch(
-                    "school.notify_worker.get_email_provider", return_value=Counting()
-                ):
-                    process_batch(limit=5)
+                process_batch(limit=5)
             finally:
                 connections.close_all()
 
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            list(pool.map(run, range(2)))
+        with patch("school.notify_worker.get_email_provider", return_value=provider):
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                list(pool.map(run, range(2)))
 
         delivery.refresh_from_db()
         self.assertEqual(delivery.status, NotificationDelivery.Status.SENT)
@@ -1049,6 +1050,8 @@ class VerifyHookIsolation(PhaseCase):
         ParentLink.objects.create(school=self.school, parent=self.parent, student=self.student)
 
     def test_notify_failure_does_not_fail_attendance_submit(self):
+        from django.db import DatabaseError
+
         day = timezone.localdate()
         item = create_item(
             actor=self.teacher.user,
@@ -1063,7 +1066,8 @@ class VerifyHookIsolation(PhaseCase):
             status=AttendanceMark.Status.ABSENT
         )
         with patch(
-            "school.notify.on_attendance_published", side_effect=RuntimeError("boom")
+            "school.notify.on_attendance_published",
+            side_effect=DatabaseError("boom"),
         ):
             with patch("django.utils.timezone.now", return_value=_at(day, 10, 0)):
                 submitted = submit(item, self.teacher.user)

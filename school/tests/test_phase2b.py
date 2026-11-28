@@ -520,6 +520,16 @@ class IsolationTests(PhaseCase):
                 enabled=False,
             )
 
+        def notification_email_cap_counter_row(school, mark):
+            from school.models import NotificationEmailCapCounter
+
+            return NotificationEmailCapCounter.objects.create(
+                school=school,
+                day=timezone.localdate(),
+                scope=f"iso-{mark}",
+                count=0,
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -556,6 +566,7 @@ class IsolationTests(PhaseCase):
             notification_row,
             notification_delivery_row,
             notification_preference_row,
+            notification_email_cap_counter_row,
         ]
         seen = set()
         for build in builders:

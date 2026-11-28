@@ -234,7 +234,20 @@ For “who reset this teacher’s password?” use support audit-events with `?s
 
 - Compose service `notify-worker` runs `manage.py notify_worker` (loop + sleep).
 - Logs under logger `karobapaar.notify` include `queue_pending` / `queue_failed` each tick.
-- `GET /health` returns headers `X-Notify-Pending` and `X-Notify-Failed` for alerting when the outbox backs up.
+- `GET /health` returns headers `X-Notify-Pending`, `X-Notify-Failed`, and `X-Notify-Hook-Failures` (domain-hook notify errors caught in a savepoint — count only, no personal data).
+
+### Email delivery semantics (crash after send)
+
+| Event | Policy | Behaviour on crash after provider accept, before `status=sent` |
+| --- | --- | --- |
+| `absence_marked` (email) | **At-least-once** | Worker may send again on restart. A duplicate email is acceptable; a lost absence alert is not. |
+| All other email events | **At-most-once** | A durable `handoff:` marker is written on `provider_message_id` before the provider call. Restart marks `sent` without calling the provider again (no second email; a rare lost email is preferred over a duplicate). |
+
+In-app deliveries are marked `sent` when the notification row is created (no provider).
+
+### Daily email caps
+
+School-wide and per-user daily email caps are stored in `NotificationEmailCapCounter` (Postgres), not process-local memory, so multiple `notify-worker` / app processes share the same counts.
 
 ---
 
