@@ -230,6 +230,10 @@ def submit(item, actor):
         if item.kind == rules.MARKS and getattr(item, "marks_sheet", None) is not None:
             new = {**new, "marks": _academic_marks_payload(item)}
         _record(item, actor, AuditEvent.Action.SUBMIT, before, old, new, note)
+        if item.state == WorkItem.State.PUBLISHED and item.kind == rules.ATTENDANCE:
+            from school.notify import on_attendance_published
+
+            on_attendance_published(item)
         return item
 
 
@@ -337,6 +341,10 @@ def approve(item, actor, note=""):
             from school.marks import recompute_report_card
 
             recompute_report_card(item)
+        if item.state == WorkItem.State.PUBLISHED and item.kind == rules.ATTENDANCE:
+            from school.notify import on_attendance_published
+
+            on_attendance_published(item)
         return item
 
 
@@ -385,6 +393,10 @@ def publish(item, actor, publish_at=None):
             _release_predecessor(item, actor, now)
         item.save()
         _record(item, actor, AuditEvent.Action.PUBLISH, before, old, _values(item), "Published now.")
+        if item.kind == rules.REPORT_CARD:
+            from school.notify import on_report_card_published
+
+            on_report_card_published(item)
         return item
 
 
@@ -521,6 +533,10 @@ def _publish_due_for_current_school(moment):
                 _values(item),
                 "Released because the chosen time has passed.",
             )
+            if item.kind == rules.REPORT_CARD:
+                from school.notify import on_report_card_published
+
+                on_report_card_published(item)
             published.append(item)
     return published
 

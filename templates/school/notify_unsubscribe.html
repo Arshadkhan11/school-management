@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Unsubscribe · KaroBapaar{% endblock %}
+{% block content %}
+  <div class="auth-card" style="max-width:28rem;margin:2rem auto">
+    {% if ok %}
+      <h1 class="page-title">Unsubscribed</h1>
+      <p class="lede">
+        You will no longer receive email for <strong>{{ label }}</strong>
+        {% if school_name %} from {{ school_name }}{% endif %}.
+        In-app alerts are unchanged. Sign in to adjust other preferences.
+      </p>
+    {% else %}
+      <h1 class="page-title">Link not valid</h1>
+      <p class="lede">{{ error }}</p>
+    {% endif %}
+  </div>
+{% endblock %}

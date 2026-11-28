@@ -200,10 +200,41 @@ Find a request in logs by `X-Request-ID` / `request_id` in JSON logs.
 | `workflow.AuditEvent` | Maker-checker trail on a WorkItem (submit/approve/publish, attendance/marks edits) | Yes — `GET /api/support/v1/audit-events/` (`source=workflow`) |
 | `school.SchoolAuditEvent` | School office actions not tied to a work item: calendar, settings, report export, **people admin** (create/update/reset/deactivate/move/bulk import), **announcements** (`announcement_*`), **leave** (`leave_*`). Never stores passwords. | Yes — same endpoint (`source=school`). Omit `source` to search both. Password keys are scrubbed from JSON. |
 | Announcements / leave | Support read-only: `GET /api/support/v1/announcements/` and `GET /api/support/v1/leave/` (school-scoped, audited). | Yes |
+| Notification deliveries | Outbox status only (no email body/title): `GET /api/support/v1/notifications/deliveries/?school=&user=&date=` | Yes |
 | `school.SecurityEvent` | Login success/failure, lockout, password reset, user created/deactivated (security trail). Never stores passwords. | No |
 | `platform.PlatformAuditEvent` | Tech-team panel and platform/support API calls | Panel `/platform/audit/` and platform API |
 
 For “who reset this teacher’s password?” use support audit-events with `?school=<slug>&source=school&action=user_reset` (or omit `source` to include workflow rows too). `SecurityEvent` remains a separate login-side trail and is not in this endpoint.
+
+---
+
+## Parent did not get a notification (Phase 8a)
+
+**Symptoms:** Parent says they never saw an absence / leave / report-card alert (in-app or email).
+
+**Confirm:**
+
+1. Support API (status + error only — no message body):
+   ```
+   curl -sS -H "Authorization: Bearer TOKEN" \
+     "https://admin.HOST/api/support/v1/notifications/deliveries/?school=SLUG&user=USER_ID&date=YYYY-MM-DD"
+   ```
+2. Check `status`: `pending` (still queued / quiet hours / waiting for worker), `sent`, `failed`, `skipped` (`no_email`, `rate_limited`, preference off).
+3. Check `NotificationPreference` for that user+event+channel (absence email/in-app cannot be turned off).
+4. Confirm `ParentLink` ties the parent to the child. Parents only receive events for their own children.
+5. Read-only / blocked schools enqueue nothing (except future platform billing — not in this phase).
+
+**Fix:**
+
+- Prefer fixing the cause (email address, preference, school access, rate cap).
+- To retry a failed delivery: set `status=pending`, `next_attempt_at=now()`, leave `attempts` as-is (or reset carefully). The `notify-worker` Compose service claims with `SKIP LOCKED`.
+- Do **not** re-run the domain action to “force” a send if the idempotency key already exists — that would no-op by design.
+
+**Worker health:**
+
+- Compose service `notify-worker` runs `manage.py notify_worker` (loop + sleep).
+- Logs under logger `karobapaar.notify` include `queue_pending` / `queue_failed` each tick.
+- `GET /health` returns headers `X-Notify-Pending` and `X-Notify-Failed` for alerting when the outbox backs up.
 
 ---
 

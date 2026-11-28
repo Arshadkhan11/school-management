@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% block title %}Notification preferences · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Notification preferences" lede="Choose which alerts you get in the app and by email. Absence alerts cannot be turned off." only %}
+
+  <form method="post" class="form-card" novalidate>
+    {% csrf_token %}
+    <div class="form-stack">
+      <table class="data-table notify-pref-table">
+        <thead>
+          <tr>
+            <th scope="col">Alert</th>
+            <th scope="col">In-app</th>
+            <th scope="col">Email</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <th scope="row">
+                {{ row.label }}
+                {% if not row.toggleable %}
+                  <span class="empty-text">(required)</span>
+                {% endif %}
+              </th>
+              <td>
+                {% if row.toggleable %}
+                  <label class="check-inline">
+                    <input type="checkbox" name="{{ row.event_type }}__in_app" {% if row.in_app %}checked{% endif %}>
+                    <span class="sr-only">In-app for {{ row.label }}</span>
+                  </label>
+                {% else %}
+                  <input type="checkbox" checked disabled>
+                {% endif %}
+              </td>
+              <td>
+                {% if row.toggleable %}
+                  <label class="check-inline">
+                    <input type="checkbox" name="{{ row.event_type }}__email" {% if row.email %}checked{% endif %}>
+                    <span class="sr-only">Email for {{ row.label }}</span>
+                  </label>
+                {% else %}
+                  <input type="checkbox" checked disabled>
+                {% endif %}
+              </td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+      {% include "components/button.html" with label="Save preferences" only %}
+      <p class="empty-text"><a class="text-link" href="{% url 'notifications' %}">Back to notifications</a></p>
+    </div>
+  </form>
+{% endblock %}

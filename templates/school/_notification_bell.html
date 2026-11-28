@@ -1,0 +1,15 @@
+{% load school_tags %}
+<a
+  id="notify-bell"
+  class="notify-bell"
+  href="{% url 'notifications' }"
+  hx-get="{% url 'notification_bell' %}"
+  hx-trigger="every 60s"
+  hx-swap="outerHTML"
+  aria-label="{% if unread %}{{ unread }} unread notification{{ unread|pluralize }}{% else %}Notifications{% endif %}"
+>
+  {% icon "bell" css="icon" %}
+  {% if unread %}
+    <span class="notify-bell-count" aria-hidden="true">{{ unread }}</span>
+  {% endif %}
+</a>

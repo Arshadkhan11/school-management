@@ -24,6 +24,7 @@ from rest_framework.views import APIView
 from school.models import (
     Announcement,
     LeaveRequest,
+    NotificationDelivery,
     Period,
     School,
     SchoolAuditEvent,
@@ -634,3 +635,63 @@ def _leave_payload(leave):
         "decided_at": leave.decided_at,
         "created_at": leave.created_at,
     }
+
+
+class NotificationDeliveryLookup(SupportAPIView):
+    """GET /api/support/v1/notifications/deliveries/?school=&user=&date=
+
+    Status and error only — no email bodies, titles, or personal content.
+    """
+
+    def get(self, request):
+        school = _require_school(request)
+        user_id = (request.query_params.get("user") or "").strip()
+        day = _parse_day(request.query_params.get("date"))
+        status = (request.query_params.get("status") or "").strip()
+        channel = (request.query_params.get("channel") or "").strip()
+        with tenant_context(school):
+            qs = NotificationDelivery.objects.filter(school=school).select_related(
+                "notification"
+            )
+            if user_id:
+                if not user_id.isdigit():
+                    raise ValidationError(
+                        {"code": "bad_user", "message": "Pass user=<numeric user id>."}
+                    )
+                qs = qs.filter(notification__recipient_id=int(user_id))
+            if day is not None:
+                qs = qs.filter(created_at__date=day)
+            if status:
+                qs = qs.filter(status=status)
+            if channel:
+                qs = qs.filter(channel=channel)
+            rows = [
+                {
+                    "id": d.pk,
+                    "notification_id": d.notification_id,
+                    "recipient_id": d.notification.recipient_id,
+                    "event_type": d.notification.event_type,
+                    "channel": d.channel,
+                    "status": d.status,
+                    "attempts": d.attempts,
+                    "last_error": d.last_error or None,
+                    "provider_message_id": d.provider_message_id or None,
+                    "next_attempt_at": d.next_attempt_at,
+                    "sent_at": d.sent_at,
+                    "created_at": d.created_at,
+                }
+                for d in qs.order_by("-created_at", "-pk")[:100]
+            ]
+        _audit(
+            request,
+            "support.notification_delivery_lookup",
+            school,
+            {
+                "user_id": user_id or None,
+                "date": day.isoformat() if day else None,
+                "status": status or None,
+                "channel": channel or None,
+                "hits": len(rows),
+            },
+        )
+        return Response({"school": school.slug, "deliveries": rows})

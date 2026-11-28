@@ -367,7 +367,10 @@ def _lock_leave(leave):
 
 
 @transaction.atomic
+@transaction.atomic
 def approve_leave(actor, leave, *, decision_reason="", override=False):
+    from .notify import notify_leave_decided
+
     require_writable_school(leave.school if hasattr(leave, "school") else actor.school)
     leave = _lock_leave(leave)
     if leave.status != LeaveRequest.Status.SUBMITTED:
@@ -413,11 +416,14 @@ def approve_leave(actor, leave, *, decision_reason="", override=False):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "override": bool(override)},
     )
+    notify_leave_decided(leave=leave)
     return leave
 
 
 @transaction.atomic
 def reject_leave(actor, leave, *, decision_reason):
+    from .notify import notify_leave_decided
+
     require_writable_school(leave.school if hasattr(leave, "school") else actor.school)
     leave = _lock_leave(leave)
     if leave.status not in (LeaveRequest.Status.SUBMITTED, LeaveRequest.Status.APPROVED):
@@ -447,6 +453,7 @@ def reject_leave(actor, leave, *, decision_reason):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "was_approved": was_approved},
     )
+    notify_leave_decided(leave=leave)
     return leave
 
 

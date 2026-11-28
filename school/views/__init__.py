@@ -78,6 +78,15 @@ from .leave_views import (
     leave_detail,
     leave_home,
 )
+from .notify_views import (
+    notification_bell,
+    notification_list,
+    notification_mark_all_read,
+    notification_mark_read,
+    notification_open,
+    notification_preferences,
+    notify_unsubscribe,
+)
 
 __all__ = [
     "SignInView",
@@ -166,4 +175,11 @@ __all__ = [
     "leave_apply_teacher",
     "leave_detail",
     "leave_home",
+    "notification_bell",
+    "notification_list",
+    "notification_mark_all_read",
+    "notification_mark_read",
+    "notification_open",
+    "notification_preferences",
+    "notify_unsubscribe",
 ]

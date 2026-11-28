@@ -104,6 +104,9 @@ class SchoolSettings(TenantModel):
     weekly_offs = models.JSONField(default=default_weekly_offs)
     # How far back a parent/teacher may apply leave for past working days.
     leave_past_days_window = models.PositiveIntegerField(default=7)
+    # Phase 8a notification email caps (per calendar day, Asia/Kolkata).
+    notify_email_daily_cap = models.PositiveIntegerField(default=2000)
+    notify_email_per_user_daily_cap = models.PositiveIntegerField(default=50)
 
     class Meta:
         constraints = [
@@ -1280,3 +1283,133 @@ class LeaveRequest(TenantModel):
     def __str__(self):
         who = self.student or self.teacher
         return f"Leave {self.from_date}–{self.to_date} ({who})"
+
+
+class Notification(TenantModel):
+    """In-app notification row. Deliveries (email etc.) hang off this."""
+
+    class EventType(models.TextChoices):
+        ABSENCE_MARKED = "absence_marked", "Absence marked"
+        LEAVE_DECIDED = "leave_decided", "Leave decided"
+        ANNOUNCEMENT_NEW = "announcement_new", "New announcement"
+        REPORT_CARD_RELEASED = "report_card_released", "Report card released"
+        ATTENDANCE_REMINDER = "attendance_reminder", "Attendance reminder"
+        PASSWORD_RESET_ADMIN = "password_reset_admin", "Password reset (admin notice)"
+
+    recipient = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="notifications",
+    )
+    event_type = models.CharField(max_length=40, choices=EventType.choices)
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    link = models.CharField(max_length=500, blank=True)
+    # Opaque idempotency token shared by all channel deliveries for this event+recipient.
+    idempotency_key = models.CharField(max_length=191)
+    source_type = models.CharField(max_length=100, blank=True)
+    source_id = models.PositiveBigIntegerField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [
+            models.Index(fields=["school", "recipient", "read_at", "created_at"]),
+            models.Index(fields=["school", "event_type", "created_at"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "recipient", "idempotency_key"],
+                name="one_notification_per_recipient_key",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.recipient, "The recipient")
+
+    def __str__(self):
+        return f"{self.event_type} → {self.recipient_id}"
+
+
+class NotificationDelivery(TenantModel):
+    """Outbox row: worker claims pending deliveries and sends on a channel."""
+
+    class Channel(models.TextChoices):
+        IN_APP = "in_app", "In-app"
+        EMAIL = "email", "Email"
+        # Extension points (not used in Phase 8a):
+        # WHATSAPP = "whatsapp", "WhatsApp"
+        # PUSH = "push", "Push"
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        SENT = "sent", "Sent"
+        FAILED = "failed", "Failed"
+        SKIPPED = "skipped", "Skipped"
+
+    notification = models.ForeignKey(
+        Notification,
+        on_delete=models.CASCADE,
+        related_name="deliveries",
+    )
+    channel = models.CharField(max_length=20, choices=Channel.choices)
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.PENDING)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    next_attempt_at = models.DateTimeField(null=True, blank=True)
+    last_error = models.CharField(max_length=200, blank=True)
+    provider_message_id = models.CharField(max_length=120, blank=True)
+    # Channel-scoped idempotency (same as notification key + channel).
+    idempotency_key = models.CharField(max_length=220)
+    created_at = models.DateTimeField(auto_now_add=True)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["next_attempt_at", "pk"]
+        indexes = [
+            models.Index(fields=["status", "next_attempt_at", "id"]),
+            models.Index(fields=["school", "status", "channel"]),
+        ]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "idempotency_key"],
+                name="one_delivery_per_school_idempotency_key",
+            ),
+            models.UniqueConstraint(
+                fields=["notification", "channel"],
+                name="one_delivery_per_notification_channel",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.notification, "The notification")
+
+    def __str__(self):
+        return f"{self.channel}:{self.status}:{self.notification_id}"
+
+
+class NotificationPreference(TenantModel):
+    """Per-user channel toggle for an event type. Missing row = use defaults."""
+
+    user = models.ForeignKey(
+        User,
+        on_delete=models.CASCADE,
+        related_name="notification_preferences",
+    )
+    event_type = models.CharField(max_length=40, choices=Notification.EventType.choices)
+    channel = models.CharField(max_length=20, choices=NotificationDelivery.Channel.choices)
+    enabled = models.BooleanField(default=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "user", "event_type", "channel"],
+                name="one_pref_per_user_event_channel",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.user, "The user")
+
+    def __str__(self):
+        return f"{self.user_id}:{self.event_type}:{self.channel}={'on' if self.enabled else 'off'}"

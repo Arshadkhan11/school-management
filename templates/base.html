@@ -29,6 +29,9 @@
           {% endblock %}
         </div>
         <div class="topbar-right">
+          {% if user.school and not user.is_platform_user %}
+            {% include "school/_notification_bell.html" with unread=notification_unread %}
+          {% endif %}
           {% if user.school %}
             <p class="school-name" title="{{ user.school.name }}">
               {% icon "school" css="icon icon-sm" %}

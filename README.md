@@ -10,6 +10,8 @@ Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers
 
 **Leave:** parents apply for their own children (class teacher approves; coordinator can override); teachers apply for themselves (coordinator approves). Approved student leave marks attendance **On leave** via a superseding revision and is excluded from the monthly attendance % denominator: `(present + late) / (working days − approved leave days)`.
 
+**Notifications (Phase 8a):** domain actions write in-app notification + delivery outbox rows in the same transaction. A `notify-worker` Compose service sends email (console/file in dev, Amazon SES in production). Parents can tune preferences except absence alerts. WhatsApp and push are not built yet — channel enums and provider interface leave room for them.
+
 ## Configuration
 
 Every secret and host-specific value comes from the environment (or a local `.env` file, which is gitignored). Nothing secret is committed.

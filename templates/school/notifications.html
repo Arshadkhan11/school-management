@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Notifications · KaroBapaar{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Notifications" lede="Alerts about your children, leave, announcements, and school updates." only %}
+
+  <div class="toolbar" style="margin-bottom:1rem;display:flex;gap:1rem;flex-wrap:wrap;align-items:center">
+    <p class="lede" style="margin:0">{% if unread %}{{ unread }} unread{% else %}All caught up{% endif %}</p>
+    {% if unread %}
+      <form
+        method="post"
+        action="{% url 'notification_mark_all_read' %}"
+        hx-post="{% url 'notification_mark_all_read' %}"
+        hx-target="#notify-list"
+        hx-swap="outerHTML"
+      >
+        {% csrf_token %}
+        <button type="submit" class="btn btn-secondary">Mark all read</button>
+      </form>
+    {% endif %}
+    {% if user.role == "parent" or user.role == "teacher" %}
+      <a class="text-link" href="{% url 'notification_preferences' %}">Preferences</a>
+    {% endif %}
+  </div>
+
+  {% include "school/_notification_list.html" %}
+{% endblock %}

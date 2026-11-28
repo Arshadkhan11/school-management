@@ -419,6 +419,8 @@ def move_student(*, actor, school, student, to_section, note="", roll_number=Non
 def reset_school_user_password(*, actor, school, user):
     from karobapaar.platform.services import reset_password
 
+    from .notify import notify_password_reset_admin
+
     require_school_admin(actor, school)
     if user.school_id != school.pk:
         raise PermissionDenied
@@ -430,6 +432,7 @@ def reset_school_user_password(*, actor, school, user):
         note=f"Reset password for {user.username}",
         new={"username": user.username},
     )
+    notify_password_reset_admin(school=school, admin_user=actor, target_user=user)
     return password
 
 

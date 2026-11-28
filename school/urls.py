@@ -126,6 +126,33 @@ urlpatterns = [
     path("leave/apply/", views.leave_apply_student, name="leave_apply_student"),
     path("leave/apply/mine/", views.leave_apply_teacher, name="leave_apply_teacher"),
     path("leave/<int:pk>/", views.leave_detail, name="leave_detail"),
+    path("notifications/", views.notification_list, name="notifications"),
+    path("notifications/bell/", views.notification_bell, name="notification_bell"),
+    path(
+        "notifications/preferences/",
+        views.notification_preferences,
+        name="notification_preferences",
+    ),
+    path(
+        "notifications/mark-all-read/",
+        views.notification_mark_all_read,
+        name="notification_mark_all_read",
+    ),
+    path(
+        "notifications/<int:pk>/read/",
+        views.notification_mark_read,
+        name="notification_mark_read",
+    ),
+    path(
+        "notifications/<int:pk>/open/",
+        views.notification_open,
+        name="notification_open",
+    ),
+    path(
+        "notifications/unsubscribe/<str:token>/",
+        views.notify_unsubscribe,
+        name="notify_unsubscribe",
+    ),
     path("settings/", views.settings_page, name="settings"),
     path("styleguide/", views.styleguide, name="styleguide"),
     path("styleguide/form/", views.styleguide_form, name="styleguide_form"),

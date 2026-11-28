@@ -133,6 +133,14 @@ ACTIVE_GROUPS = {
         "leave_apply_teacher",
         "leave_detail",
     },
+    "notifications": {
+        "notifications",
+        "notification_bell",
+        "notification_preferences",
+        "notification_mark_read",
+        "notification_mark_all_read",
+        "notification_open",
+    },
     "platform_schools": {
         "platform_schools",
         "platform_school",

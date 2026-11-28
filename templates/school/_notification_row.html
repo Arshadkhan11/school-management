@@ -1,0 +1,24 @@
+<article class="notify-row{% if not item.read_at %} is-unread{% endif %}" id="notify-row-{{ item.pk }}">
+  <div class="notify-row-body">
+    <p class="notify-row-title">{{ item.title }}</p>
+    <p class="notify-row-text">{{ item.body }}</p>
+    <p class="notify-row-meta">{{ item.created_at|date:"j M Y, g:i A" }}</p>
+  </div>
+  <div class="notify-row-actions">
+    {% if item.link %}
+      <a class="text-link" href="{% url 'notification_open' item.pk %}">Open</a>
+    {% endif %}
+    {% if not item.read_at %}
+      <form
+        method="post"
+        action="{% url 'notification_mark_read' item.pk %}"
+        hx-post="{% url 'notification_mark_read' item.pk %}"
+        hx-target="#notify-row-{{ item.pk }}"
+        hx-swap="outerHTML"
+      >
+        {% csrf_token %}
+        <button type="submit" class="text-link">Mark read</button>
+      </form>
+    {% endif %}
+  </div>
+</article>

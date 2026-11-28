@@ -479,6 +479,47 @@ class IsolationTests(PhaseCase):
                 submitted_by=parent,
             )
 
+        def notification_row(school, mark):
+            from school.models import Notification
+
+            recipient = self.admin if school == self.school else admin_b
+            return Notification.objects.create(
+                school=school,
+                recipient=recipient,
+                event_type=Notification.EventType.ANNOUNCEMENT_NEW,
+                title=f"Hello {mark}",
+                body="Body",
+                idempotency_key=f"iso-notify-{school.pk}-{mark}",
+            )
+
+        def notification_delivery_row(school, mark):
+            from school.models import Notification, NotificationDelivery
+
+            recipient = self.admin if school == self.school else admin_b
+            note = (
+                Notification.objects.filter(school=school).first()
+                or notification_row(school, mark)
+            )
+            return NotificationDelivery.objects.create(
+                school=school,
+                notification=note,
+                channel=NotificationDelivery.Channel.IN_APP,
+                status=NotificationDelivery.Status.SENT,
+                idempotency_key=f"iso-del-{school.pk}-{mark}-{note.pk}",
+            )
+
+        def notification_preference_row(school, mark):
+            from school.models import Notification, NotificationDelivery, NotificationPreference
+
+            recipient = self.admin if school == self.school else admin_b
+            return NotificationPreference.objects.create(
+                school=school,
+                user=recipient,
+                event_type=Notification.EventType.LEAVE_DECIDED,
+                channel=NotificationDelivery.Channel.EMAIL,
+                enabled=False,
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -512,6 +553,9 @@ class IsolationTests(PhaseCase):
             announcement_target_row,
             announcement_read_row,
             leave_request_row,
+            notification_row,
+            notification_delivery_row,
+            notification_preference_row,
         ]
         seen = set()
         for build in builders:

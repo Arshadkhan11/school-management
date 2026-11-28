@@ -120,6 +120,18 @@ curl -sS -H "Authorization: Bearer TOKEN" \
   "https://admin.example.com/api/support/v1/audit-events/?school=sunrise&source=school&action=user_deactivate"
 ```
 
+### Notification deliveries (status / error only)
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/notifications/deliveries/?school=sunrise&user=42&date=2026-11-27"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/notifications/deliveries/?school=sunrise&status=failed"
+```
+
+Response fields: `status`, `attempts`, `last_error`, `channel`, `event_type`, ids and timestamps — never the notification title/body.
+
 ## Finding a request in the logs
 
 Every response includes `X-Request-ID`. JSON logs include the same id on every

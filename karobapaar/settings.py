@@ -338,6 +338,12 @@ SHOW_DEMO_LOGINS = DEBUG and os.environ.get("SHOW_DEMO_LOGINS", "0") == "1"
 # Staging banner (also shown on the login page). Empty = no banner.
 TEST_BANNER_TEXT = os.environ.get("TEST_BANNER_TEXT", "").strip()
 
+# Notifications (Phase 8a). Credentials for SES come only from the environment.
+NOTIFY_EMAIL_BACKEND = os.environ.get("NOTIFY_EMAIL_BACKEND", "console").strip().lower()
+NOTIFY_EMAIL_FROM = os.environ.get("NOTIFY_EMAIL_FROM", "").strip()
+NOTIFY_EMAIL_FILE = os.environ.get("NOTIFY_EMAIL_FILE", "").strip()
+NOTIFY_PUBLIC_BASE_URL = os.environ.get("NOTIFY_PUBLIC_BASE_URL", "").strip().rstrip("/")
+
 # Structured JSON logs to stdout (request id, school slug, user id — never names).
 LOGGING = {
     "version": 1,
@@ -370,6 +376,7 @@ LOGGING = {
         "django.request": {"level": "WARNING", "propagate": True},
         "django.security": {"level": "WARNING", "propagate": True},
         "karobapaar.request": {"level": "INFO", "propagate": False, "handlers": ["console"]},
+        "karobapaar.notify": {"level": "INFO", "propagate": False, "handlers": ["console"]},
         "axes": {"level": "WARNING", "propagate": True},
     },
 }

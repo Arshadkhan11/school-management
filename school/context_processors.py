@@ -4,11 +4,12 @@ from django.utils import timezone
 
 from .models import School
 from .navigation import navigation_for
+from .notify import unread_count
 
 
 def shell(request):
     banner_text = (os.environ.get("TEST_BANNER_TEXT") or "").strip()
-    base = {"test_banner_text": banner_text}
+    base = {"test_banner_text": banner_text, "notification_unread": 0}
     user = getattr(request, "user", None)
     if user is None or not user.is_authenticated:
         return base
@@ -22,6 +23,12 @@ def shell(request):
         greeting = "Good evening"
     school = getattr(request, "school", None)
     read_only = bool(school and school.access_state() == School.Access.READ_ONLY)
+    notify_unread = 0
+    if school is not None and not getattr(user, "is_platform_user", False):
+        try:
+            notify_unread = unread_count(user)
+        except Exception:  # noqa: BLE001 — never break the shell for notify
+            notify_unread = 0
     return {
         **base,
         "greeting": greeting,
@@ -31,4 +38,5 @@ def shell(request):
         "more_active": any(item["active"] for item in more),
         "today": timezone.localdate(),
         "read_only": read_only,
+        "notification_unread": notify_unread,
     }

@@ -89,4 +89,9 @@ urlpatterns = [
         support_api.LeaveLookup.as_view(),
         name="support_leave_detail",
     ),
+    path(
+        "api/support/v1/notifications/deliveries/",
+        support_api.NotificationDeliveryLookup.as_view(),
+        name="support_notification_deliveries",
+    ),
 ]

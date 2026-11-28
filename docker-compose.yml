@@ -97,6 +97,41 @@ services:
     networks:
       - data
 
+  notify-worker:
+    image: ${APP_IMAGE:-ghcr.io/arshadkhan11/school-management:latest}
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    env_file:
+      - ${ENV_FILE:-/etc/karobapaar/staging.env}
+    environment:
+      APP_ENV: ${APP_ENV:-staging}
+      NOTIFY_EMAIL_BACKEND: ${NOTIFY_EMAIL_BACKEND:-console}
+    depends_on:
+      db:
+        condition: service_healthy
+      app:
+        condition: service_healthy
+    command:
+      [
+        "python",
+        "manage.py",
+        "notify_worker",
+        "--sleep",
+        "5",
+        "--batch-size",
+        "20",
+      ]
+    logging: *default-logging
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: "0.50"
+    networks:
+      - data
+
   backup:
     build:
       context: ./deploy/backup

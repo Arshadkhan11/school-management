@@ -3,9 +3,15 @@
 from django.db import connection
 from django.http import HttpResponse
 
+from school.notify import queue_depth
+
 
 def health(request):
-    """200 only when the process and the database respond. Empty body by design."""
+    """200 only when the process and the database respond. Empty body by design.
+
+    Notify queue depth is exposed as response headers so monitors can alert when
+    the outbox backs up without changing the empty-body health contract.
+    """
     try:
         connection.ensure_connection()
         with connection.cursor() as cursor:
@@ -13,4 +19,12 @@ def health(request):
             cursor.fetchone()
     except Exception:  # noqa: BLE001 — probe must not leak internals
         return HttpResponse(status=503)
-    return HttpResponse(status=200)
+    response = HttpResponse(status=200)
+    try:
+        depth = queue_depth()
+        response["X-Notify-Pending"] = str(depth["pending"])
+        response["X-Notify-Failed"] = str(depth["failed"])
+    except Exception:  # noqa: BLE001
+        response["X-Notify-Pending"] = "-1"
+        response["X-Notify-Failed"] = "-1"
+    return response

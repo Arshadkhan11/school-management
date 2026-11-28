@@ -247,6 +247,8 @@ def withdraw_announcement(actor, announcement):
 
 
 def publish_announcement(actor, announcement, when=None):
+    from .notify import announcement_recipients, notify_announcement
+
     if not can_manage_announcement(actor, announcement):
         raise PermissionDenied
     require_writable_school(announcement.school)
@@ -263,6 +265,10 @@ def publish_announcement(actor, announcement, when=None):
             SchoolAuditEvent.Action.ANNOUNCEMENT_PUBLISH,
             note=f"Announcement {announcement.pk}",
             new_value={"announcement_id": announcement.pk, "publish_at": when.isoformat()},
+        )
+        notify_announcement(
+            announcement=announcement,
+            recipients=announcement_recipients(announcement),
         )
     return announcement
 

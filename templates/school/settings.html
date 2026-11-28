@@ -38,4 +38,13 @@
       <p class="lede">Correction approval is <strong>{{ approval_mode_label }}</strong>. Only the school admin can change it.</p>
     </section>
   {% endif %}
+
+  {% if user.role == "parent" or user.role == "teacher" %}
+    <section class="dash-section" style="margin-top:2rem">
+      <h2 class="section-title">Notifications</h2>
+      <p class="lede">
+        <a class="text-link" href="{% url 'notification_preferences' %}">Choose which alerts you get in the app and by email</a>
+      </p>
+    </section>
+  {% endif %}
 {% endblock %}

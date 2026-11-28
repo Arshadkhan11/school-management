@@ -1,0 +1,13 @@
+<div id="notify-list">
+  {% if notifications %}
+    <div class="notify-list">
+      {% for item in notifications %}
+        {% include "school/_notification_row.html" with item=item only %}
+      {% empty %}
+        <p class="empty-text">No notifications yet.</p>
+      {% endfor %}
+    </div>
+  {% else %}
+    <p class="empty-text">No notifications yet.</p>
+  {% endif %}
+</div>
