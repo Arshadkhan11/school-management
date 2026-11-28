@@ -111,6 +111,7 @@ def school_detail(request, pk):
             "payments": payments,
             "can_pay": can_record_payment(request.user),
             "is_superuser": request.user.role == User.Role.PLATFORM_SUPERUSER,
+            "can_reset_otp": request.user.is_platform_user,
         },
     )
 
@@ -283,7 +284,7 @@ def user_otp_reset(request, pk):
         reset_otp(actor=request.user, user=user, source=_panel())
         messages.success(request, f"Two-factor sign-in was reset for {user.username}.")
     except PermissionDenied:
-        messages.error(request, "Only a platform superuser can reset two-factor sign-in.")
+        messages.error(request, "Only platform staff can reset two-factor sign-in.")
     if user.school_id:
         return redirect("platform_school", pk=user.school_id)
     return redirect("platform_schools")

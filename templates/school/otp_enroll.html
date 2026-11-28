@@ -1,0 +1,40 @@
+{% extends "base.html" %}
+{% block title %}Set up two-factor · {{ school_name|default:"School" }}{% endblock %}
+{% block content %}
+  <div class="auth-card">
+    <h1>Set up your authenticator</h1>
+    {% if encouraged %}
+      <p class="lede">Two-factor sign-in is optional for coordinators, but we recommend it for anyone who can approve leave and marks.</p>
+    {% else %}
+      <p class="lede">School admins must set this up before using the office. Add the account in your authenticator app, then enter the first code.</p>
+    {% endif %}
+    {% if codes %}
+      {% include "components/banner.html" with tone="warning" heading="Recovery codes" text="These ten codes are shown once. Store them somewhere safe. Each one works a single time." %}
+      <ul>
+        {% for code in codes %}
+          <li><strong>{{ code }}</strong></li>
+        {% endfor %}
+      </ul>
+      <p><a class="text-link" href="{% url 'home' %}">Continue</a></p>
+    {% else %}
+      <p>Scan or enter this in your authenticator app</p>
+      <p><strong>{{ device.config_url }}</strong></p>
+      <p>Manual key</p>
+      <p><strong>{{ device.key }}</strong></p>
+      {% if error %}
+        {% include "components/banner.html" with tone="error" text=error %}
+      {% endif %}
+      <form method="post" class="form-stack">
+        {% csrf_token %}
+        <div class="field">
+          <label class="field-label" for="id_token">Code</label>
+          <input class="field-input" id="id_token" name="token" inputmode="numeric" autocomplete="one-time-code" autofocus>
+        </div>
+        {% include "components/button.html" with label="Confirm code" only %}
+      </form>
+      {% if encouraged %}
+        <p><a class="text-link" href="{% url 'home' %}">Skip for now</a></p>
+      {% endif %}
+    {% endif %}
+  </div>
+{% endblock %}

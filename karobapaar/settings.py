@@ -256,6 +256,15 @@ AXES_RESET_ON_SUCCESS = True
 
 OTP_TOTP_ISSUER = "KaroBapaar"
 
+# School-admin TOTP. On in production. Tests default off (override per test).
+# Local DEBUG may set DJANGO_SKIP_SCHOOL_ADMIN_OTP=1 so seed/demo can run without an app.
+_skip_school_otp = os.environ.get("DJANGO_SKIP_SCHOOL_ADMIN_OTP", "0") == "1"
+SKIP_SCHOOL_ADMIN_OTP = bool(DEBUG and _skip_school_otp)
+if RUNNING_TESTS:
+    SCHOOL_ADMIN_OTP_REQUIRED = os.environ.get("SCHOOL_ADMIN_OTP_REQUIRED", "0") == "1"
+else:
+    SCHOOL_ADMIN_OTP_REQUIRED = not SKIP_SCHOOL_ADMIN_OTP
+
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     "DEFAULT_AUTHENTICATION_CLASSES": ["karobapaar.platform.authentication.BearerTokenAuthentication"],

@@ -206,7 +206,12 @@ class TenantMiddleware:
         if not user.is_authenticated:
             return None
         path = request.path
-        if path.startswith("/logout") or path.startswith("/static/") or path == "/health":
+        if (
+            path.startswith("/logout")
+            or path.startswith("/static/")
+            or path == "/health"
+            or path.startswith("/internal/")
+        ):
             return None
         # Deactivate/archive must kill an existing session; login already rejects is_active=False.
         if not user.is_active or getattr(user, "is_archived", False):
@@ -219,6 +224,21 @@ class TenantMiddleware:
         if school is None and not user.is_platform_user:
             logout(request)
             return render(request, "403.html", status=403)
+        if school is not None:
+            return self.guard_school_otp(request, user)
+        return None
+
+    def guard_school_otp(self, request, user):
+        """School admin must enrol+verify. Coordinators verify only if they enrolled."""
+        path = request.path
+        if path.startswith("/account/otp/"):
+            return None
+        from school.otp import user_must_use_school_otp, user_needs_otp_enrol
+
+        if user_needs_otp_enrol(user):
+            return redirect("school_otp_enroll")
+        if user_must_use_school_otp(user) and not user.is_verified():
+            return redirect("school_otp")
         return None
 
     def guard_platform_otp(self, request, user):

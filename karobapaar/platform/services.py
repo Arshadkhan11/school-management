@@ -292,8 +292,18 @@ def reset_password(*, actor, user, source, token_id=None, school_admin=False):
 
 @transaction.atomic
 def reset_otp(*, actor, user, source, token_id=None):
-    if getattr(actor, "role", "") != User.Role.PLATFORM_SUPERUSER:
+    """Platform staff only. Never available to school admins (including peer admins)."""
+    if not getattr(actor, "is_platform_user", False):
         raise PermissionDenied
+    if getattr(actor, "role", "") not in (
+        User.Role.PLATFORM_SUPERUSER,
+        User.Role.PLATFORM_SUPPORT,
+    ):
+        raise PermissionDenied
+    if user.is_platform_user:
+        # Platform accounts keep the existing superuser-only policy.
+        if getattr(actor, "role", "") != User.Role.PLATFORM_SUPERUSER:
+            raise PermissionDenied
     from django_otp.plugins.otp_static.models import StaticDevice
     from django_otp.plugins.otp_totp.models import TOTPDevice
 
@@ -305,7 +315,14 @@ def reset_otp(*, actor, user, source, token_id=None):
         username=user.username,
         actor=actor,
     )
-    _audit(actor, "otp_reset", user.school, source, token_id, {"username": user.username})
+    _audit(
+        actor,
+        "otp_reset",
+        user.school,
+        source,
+        token_id,
+        {"username": user.username, "role": user.role},
+    )
     return user
 
 

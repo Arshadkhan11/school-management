@@ -109,6 +109,8 @@ Other Lakeview teachers and parents use the same usernames as Sunrise (`T184220`
 
 Platform sign-in asks for an authenticator code. `seed` prints a current code, the secret, three backup codes, and the authenticator link. A superuser can record a payment. Support can manage schools and users, and can record a payment only when `can_record_payment` is turned on.
 
+**School admins** must enrol an authenticator on first sign-in (ten recovery codes shown once). Coordinators may enrol optionally. `seed` installs a demo authenticator for each school admin and prints a current code plus sample recovery codes. For local DEBUG only, `DJANGO_SKIP_SCHOOL_ADMIN_OTP=1` skips the school-admin TOTP gate (never set in staging/production). Platform staff can reset a school admin’s 2FA from the tech panel (audited); a school admin cannot reset another admin’s 2FA.
+
 School admins open Users on their own host to reset, deactivate, or reactivate a teacher, parent, coordinator, or management login. They cannot change another admin. New teacher and parent logins can also be created by a school admin (username and temporary password shown once).
 
 ## Platform API

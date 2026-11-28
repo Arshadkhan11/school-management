@@ -11,6 +11,7 @@ from .bulk_users import (
 from .user_create import user_create, username_suggest
 from .attendance import attendance_corrections, attendance_home, attendance_register, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page, server_error_page
+from .otp_views import school_otp_enroll, school_otp_verify
 from .calendar_views import calendar_edit, calendar_home
 from .report_views import attendance_report, attendance_report_csv, attendance_report_picker
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
@@ -109,6 +110,8 @@ __all__ = [
     "parent_archive",
     "parent_create",
     "password_change",
+    "school_otp_enroll",
+    "school_otp_verify",
     "parent_edit",
     "parent_list",
     "parent_restore",

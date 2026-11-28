@@ -46,6 +46,16 @@ Wildcard `*.example.com` serves every school subdomain. `admin.example.com` is t
 
 SSL/TLS mode: **Full (strict)**.
 
+### Block `/internal/*` at Cloudflare
+
+Ops metrics live at `/internal/metrics/` (authenticated). Caddy already returns **404** for `/internal` and `/internal/*` on the public HTTPS site so the path never reaches the app through Cloudflare. Add a matching Cloudflare rule as defence in depth:
+
+1. Cloudflare → Security → WAF → Custom rules (or Configuration Rules).
+2. Expression: `(starts_with(http.request.uri.path, "/internal"))`
+3. Action: **Block** (or Managed Challenge).
+
+Reach metrics only from the droplet/Docker network (for example `docker compose exec app curl … http://127.0.0.1:8000/internal/metrics/` with a signed-in session cookie), never via `https://school.example.com/internal/…`.
+
 ## 2. Cloudflare Origin Certificate
 
 1. Cloudflare → SSL/TLS → Origin Server → Create certificate.

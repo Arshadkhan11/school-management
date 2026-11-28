@@ -47,7 +47,7 @@
               {% else %}
                 <form method="post" action="{% url 'platform_user_reactivate' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reactivate</button></form>
               {% endif %}
-              {% if is_superuser %}
+              {% if can_reset_otp %}
                 <form method="post" action="{% url 'platform_otp_reset' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reset 2FA</button></form>
               {% endif %}
             </td>

@@ -134,8 +134,21 @@ def _user(school, username, email, full_name, role, credentials):
     return user
 
 
-def _load_people(school, email_domain, admission_prefix, admin, coordinator, parent, parent_two, credentials):
-    _user(school, admin[0], admin[1], admin[2], User.Role.ADMIN, credentials)
+def _seed_admin_totp(user, lines):
+    """Demo school admins get a confirmed authenticator so local OTP stays usable."""
+    from school.otp import install_demo_totp
+
+    _device, codes, token = install_demo_totp(user)
+    lines.append(
+        f"2FA for {user.username} @{user.school.slug}: current code {token}; "
+        f"recovery (once each): {', '.join(codes[:3])}…"
+    )
+
+
+def _load_people(school, email_domain, admission_prefix, admin, coordinator, parent, parent_two, credentials, lines=None):
+    admin_user = _user(school, admin[0], admin[1], admin[2], User.Role.ADMIN, credentials)
+    if lines is not None:
+        _seed_admin_totp(admin_user, lines)
     _user(school, coordinator[0], coordinator[1], coordinator[2], User.Role.COORDINATOR, credentials)
     _user(
         school,
@@ -237,6 +250,7 @@ def seed_demo(*, allow_production=False):
                 ("P184220", "meera.kulkarni@sampleschool.edu.in", "Meera Kulkarni"),
                 ("P902114", SECOND_PARENT_EMAIL, "Rahul Gupta"),
                 credentials,
+                lines=lines,
             )
             seed_holidays(sunrise, today.year)
         lakeview = _school("Lakeview Academy", "lakeview", today - timedelta(days=1), School.Status.ACTIVE)
@@ -251,6 +265,7 @@ def seed_demo(*, allow_production=False):
                 ("P184220", "meera.kulkarni@lakeview.test", "Meera Kulkarni"),
                 ("P902114", "rahul.gupta@lakeview.test", "Rahul Gupta"),
                 credentials,
+                lines=lines,
             )
             seed_holidays(lakeview, today.year)
         _superuser, super_device, super_code, super_codes = _platform_user(

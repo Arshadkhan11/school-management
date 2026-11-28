@@ -26,6 +26,19 @@ https:// {
 		-Server
 	}
 
+	# Cap upload bodies before they hit Django (announcements ≤5 MiB; leave headroom).
+	request_body {
+		max_size 6MB
+	}
+
+	# Ops metrics must not be reachable via Cloudflare / the public edge.
+	# Call the app on the Docker network instead, e.g.:
+	#   docker compose exec app curl -sS -H 'Cookie: …' http://127.0.0.1:8000/internal/metrics/
+	# Or from another container on the compose network to http://app:8000/internal/metrics/
+	# Also add a Cloudflare WAF/custom rule blocking /internal/* (see docs/deploy.md).
+	@internal path /internal /internal/*
+	respond @internal "Not found" 404
+
 	# Preserve the real client IP for Django (Cloudflare → Caddy → app).
 	reverse_proxy app:8000 {
 		header_up X-Forwarded-Proto {http.request.scheme}
