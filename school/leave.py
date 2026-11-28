@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import timedelta
 
 from django.core.cache import cache
@@ -9,6 +10,8 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
+
+logger = logging.getLogger("karobapaar.notify")
 
 from workflow.models import WorkItem
 from workflow.services import WorkflowError, create_item, revise_attendance_for_leave, submit
@@ -367,7 +370,6 @@ def _lock_leave(leave):
 
 
 @transaction.atomic
-@transaction.atomic
 def approve_leave(actor, leave, *, decision_reason="", override=False):
     from .notify import notify_leave_decided
 
@@ -416,7 +418,10 @@ def approve_leave(actor, leave, *, decision_reason="", override=False):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "override": bool(override)},
     )
-    notify_leave_decided(leave=leave)
+    try:
+        notify_leave_decided(leave=leave)
+    except Exception:  # noqa: BLE001 — notify must not undo the leave decision
+        logger.exception("notify_leave_decided_failed leave_id=%s", leave.pk)
     return leave
 
 
@@ -453,7 +458,10 @@ def reject_leave(actor, leave, *, decision_reason):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "was_approved": was_approved},
     )
-    notify_leave_decided(leave=leave)
+    try:
+        notify_leave_decided(leave=leave)
+    except Exception:  # noqa: BLE001 — notify must not undo the leave decision
+        logger.exception("notify_leave_decided_failed leave_id=%s", leave.pk)
     return leave
 
 

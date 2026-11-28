@@ -45,14 +45,39 @@ def claim_pending(limit=20):
         )
 
 
+def _finish_sent(delivery: NotificationDelivery, provider_message_id: str = "") -> str:
+    mid = (provider_message_id or delivery.provider_message_id or "")[:120]
+    delivery.status = NotificationDelivery.Status.SENT
+    delivery.sent_at = timezone.now()
+    delivery.provider_message_id = mid
+    delivery.last_error = ""
+    delivery.next_attempt_at = None
+    delivery.save(
+        update_fields=[
+            "status",
+            "sent_at",
+            "provider_message_id",
+            "last_error",
+            "next_attempt_at",
+            "attempts",
+        ]
+    )
+    return delivery.status
+
+
 def process_one(delivery: NotificationDelivery) -> str:
-    """Send one delivery. Returns new status string."""
+    """Send one delivery. Returns new status string.
+
+    Crash-after-send handling (at-most-once email):
+    Before calling the provider we persist a durable ``handoff:`` marker on
+    ``provider_message_id``. If the process dies after the provider accepts the
+    message but before status becomes ``sent``, the next worker sees the marker
+    and marks ``sent`` without calling the provider again — so a restart never
+    sends a second email. A failed provider call clears the marker so retries
+    can send.
+    """
     if delivery.channel == NotificationDelivery.Channel.IN_APP:
-        delivery.status = NotificationDelivery.Status.SENT
-        delivery.sent_at = timezone.now()
-        delivery.last_error = ""
-        delivery.save(update_fields=["status", "sent_at", "last_error", "attempts"])
-        return delivery.status
+        return _finish_sent(delivery, provider_message_id="in_app")
 
     if delivery.channel != NotificationDelivery.Channel.EMAIL:
         # Extension point: WhatsApp / push providers plug in here.
@@ -60,6 +85,15 @@ def process_one(delivery: NotificationDelivery) -> str:
         delivery.last_error = "channel_not_implemented"
         delivery.save(update_fields=["status", "last_error", "attempts"])
         return delivery.status
+
+    # Prior handoff (crash after send or after marking handoff): never re-send.
+    if delivery.provider_message_id:
+        logger.info(
+            "delivery_resume_without_resend id=%s marker=%s",
+            delivery.pk,
+            delivery.provider_message_id[:40],
+        )
+        return _finish_sent(delivery)
 
     notification = delivery.notification
     recipient = notification.recipient
@@ -69,6 +103,22 @@ def process_one(delivery: NotificationDelivery) -> str:
         delivery.last_error = "no_email"
         delivery.save(update_fields=["status", "last_error", "attempts"])
         return delivery.status
+
+    # Durable handoff marker before provider call (at-most-once).
+    handoff = f"handoff:{delivery.pk}:{delivery.attempts}"
+    with transaction.atomic():
+        locked = (
+            NotificationDelivery.unscoped.select_for_update()
+            .filter(pk=delivery.pk, status=NotificationDelivery.Status.PENDING)
+            .first()
+        )
+        if locked is None:
+            return NotificationDelivery.Status.PENDING
+        if locked.provider_message_id:
+            return _finish_sent(locked)
+        locked.provider_message_id = handoff[:120]
+        locked.save(update_fields=["provider_message_id"])
+        delivery.provider_message_id = locked.provider_message_id
 
     unsub = ""
     if notification.event_type != Notification.EventType.ABSENCE_MARKED:
@@ -89,44 +139,45 @@ def process_one(delivery: NotificationDelivery) -> str:
         subject=notification.title,
         body=body,
         school_slug=delivery.school.slug,
+        idempotency_key=delivery.idempotency_key,
     )
     if result.ok:
-        delivery.status = NotificationDelivery.Status.SENT
-        delivery.sent_at = timezone.now()
-        delivery.provider_message_id = (result.provider_message_id or "")[:120]
-        delivery.last_error = ""
-        delivery.next_attempt_at = None
-        delivery.save(
-            update_fields=[
-                "status",
-                "sent_at",
-                "provider_message_id",
-                "last_error",
-                "next_attempt_at",
-                "attempts",
-            ]
-        )
+        mid = (result.provider_message_id or handoff)[:120]
+        status = _finish_sent(delivery, provider_message_id=mid)
         logger.info(
             "delivery_sent id=%s channel=email attempts=%s",
             delivery.pk,
             delivery.attempts,
         )
-        return delivery.status
+        return status
 
+    # Provider failed — clear handoff so a later attempt may send.
     attempts = delivery.attempts
+    clear = {
+        "provider_message_id": "",
+        "last_error": (result.error or "send_failed")[:200],
+    }
     if attempts >= MAX_DELIVERY_ATTEMPTS:
-        delivery.status = NotificationDelivery.Status.FAILED
-        delivery.last_error = (result.error or "send_failed")[:200]
-        delivery.next_attempt_at = None
-        delivery.save(update_fields=["status", "last_error", "next_attempt_at", "attempts"])
+        clear.update(
+            {
+                "status": NotificationDelivery.Status.FAILED,
+                "next_attempt_at": None,
+            }
+        )
+        NotificationDelivery.unscoped.filter(pk=delivery.pk).update(**clear, attempts=attempts)
+        delivery.refresh_from_db()
         logger.warning("delivery_failed id=%s error=%s", delivery.pk, delivery.last_error)
         return delivery.status
 
     delay = _backoff_seconds(attempts)
-    delivery.status = NotificationDelivery.Status.PENDING
-    delivery.last_error = (result.error or "send_failed")[:200]
-    delivery.next_attempt_at = timezone.now() + timedelta(seconds=delay)
-    delivery.save(update_fields=["status", "last_error", "next_attempt_at", "attempts"])
+    clear.update(
+        {
+            "status": NotificationDelivery.Status.PENDING,
+            "next_attempt_at": timezone.now() + timedelta(seconds=delay),
+        }
+    )
+    NotificationDelivery.unscoped.filter(pk=delivery.pk).update(**clear, attempts=attempts)
+    delivery.refresh_from_db()
     logger.info(
         "delivery_retry id=%s attempts=%s next_in=%ss",
         delivery.pk,

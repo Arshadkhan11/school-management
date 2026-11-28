@@ -1,16 +1,35 @@
 """Email providers for notification deliveries.
 
 Credentials come only from the environment. Never log secrets or full addresses
-beyond what is needed for ops (we log delivery id + status only).
+beyond a masked local-part for ops (we log delivery id + status only).
 """
 
 from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import dataclass
 
 logger = logging.getLogger("karobapaar.notify")
+
+
+def mask_email(address: str) -> str:
+    """Mask an email for logs/files: a***@example.com (never the full address)."""
+    address = (address or "").strip()
+    if not address or "@" not in address:
+        return "***"
+    local, _, domain = address.partition("@")
+    if not local:
+        return f"***@{domain}"
+    return f"{local[0]}***@{domain}"
+
+
+_EMAIL_IN_TEXT = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+
+
+def scrub_emails(text: str) -> str:
+    return _EMAIL_IN_TEXT.sub(lambda m: mask_email(m.group(0)), text or "")
 
 
 @dataclass
@@ -23,23 +42,49 @@ class SendResult:
 class EmailProvider:
     """Extension point: WhatsApp/push providers can mirror this interface later."""
 
-    def send(self, *, to_email: str, subject: str, body: str, school_slug: str) -> SendResult:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        body: str,
+        school_slug: str,
+        idempotency_key: str = "",
+    ) -> SendResult:
         raise NotImplementedError
 
 
 class ConsoleEmailProvider(EmailProvider):
-    """Dev/test backend: write to a log file under BASE_DIR/tmp or stdout."""
+    """Dev/test backend: write to a log file under NOTIFY_EMAIL_FILE or stdout."""
 
     def __init__(self, path=None):
         self.path = path
+        self._seen = set()  # process-local idempotency for crash/retry tests
 
-    def send(self, *, to_email: str, subject: str, body: str, school_slug: str) -> SendResult:
-        line = f"[notify-email] school={school_slug} to={to_email!r} subject={subject!r}\n{body}\n---\n"
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        body: str,
+        school_slug: str,
+        idempotency_key: str = "",
+    ) -> SendResult:
+        if idempotency_key and idempotency_key in self._seen:
+            return SendResult(ok=True, provider_message_id=f"console-dedup:{idempotency_key[:40]}")
+        masked = mask_email(to_email)
+        # Never write the full address; body may contain first names only by design.
+        line = (
+            f"[notify-email] school={school_slug} to={masked} "
+            f"subject={subject!r}\n{scrub_emails(body)}\n---\n"
+        )
         if self.path:
             with open(self.path, "a", encoding="utf-8") as fh:
                 fh.write(line)
         else:
-            logger.info("console_email school=%s subject=%s", school_slug, subject)
+            logger.info("console_email school=%s subject=%s to=%s", school_slug, subject, masked)
+        if idempotency_key:
+            self._seen.add(idempotency_key)
         return SendResult(ok=True, provider_message_id="console")
 
 
@@ -52,20 +97,32 @@ class SESEmailProvider(EmailProvider):
         if not self.from_email:
             raise RuntimeError("NOTIFY_EMAIL_FROM is required for SES")
 
-    def send(self, *, to_email: str, subject: str, body: str, school_slug: str) -> SendResult:
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        body: str,
+        school_slug: str,
+        idempotency_key: str = "",
+    ) -> SendResult:
         import boto3
         from botocore.exceptions import BotoCoreError, ClientError
 
         client = boto3.client("ses", region_name=self.region)
         try:
-            resp = client.send_email(
-                Source=self.from_email,
-                Destination={"ToAddresses": [to_email]},
-                Message={
+            # Do not log to_email. Tags carry only the opaque outbox key.
+            kwargs = {
+                "Source": self.from_email,
+                "Destination": {"ToAddresses": [to_email]},
+                "Message": {
                     "Subject": {"Data": subject, "Charset": "UTF-8"},
                     "Body": {"Text": {"Data": body, "Charset": "UTF-8"}},
                 },
-            )
+            }
+            if idempotency_key:
+                kwargs["Tags"] = [{"Name": "outbox_key", "Value": idempotency_key[:256]}]
+            resp = client.send_email(**kwargs)
             mid = (resp or {}).get("MessageId") or ""
             return SendResult(ok=True, provider_message_id=mid[:120])
         except (BotoCoreError, ClientError) as exc:

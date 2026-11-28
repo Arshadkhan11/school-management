@@ -231,9 +231,16 @@ def submit(item, actor):
             new = {**new, "marks": _academic_marks_payload(item)}
         _record(item, actor, AuditEvent.Action.SUBMIT, before, old, new, note)
         if item.state == WorkItem.State.PUBLISHED and item.kind == rules.ATTENDANCE:
-            from school.notify import on_attendance_published
+            try:
+                from school.notify import on_attendance_published
 
-            on_attendance_published(item)
+                on_attendance_published(item)
+            except Exception:  # noqa: BLE001 — attendance publish must not roll back for notify
+                import logging
+
+                logging.getLogger("karobapaar.notify").exception(
+                    "on_attendance_published_failed work_item_id=%s", item.pk
+                )
         return item
 
 
@@ -342,9 +349,16 @@ def approve(item, actor, note=""):
 
             recompute_report_card(item)
         if item.state == WorkItem.State.PUBLISHED and item.kind == rules.ATTENDANCE:
-            from school.notify import on_attendance_published
+            try:
+                from school.notify import on_attendance_published
 
-            on_attendance_published(item)
+                on_attendance_published(item)
+            except Exception:  # noqa: BLE001 — approve must not roll back for notify
+                import logging
+
+                logging.getLogger("karobapaar.notify").exception(
+                    "on_attendance_published_failed work_item_id=%s", item.pk
+                )
         return item
 
 
@@ -394,9 +408,16 @@ def publish(item, actor, publish_at=None):
         item.save()
         _record(item, actor, AuditEvent.Action.PUBLISH, before, old, _values(item), "Published now.")
         if item.kind == rules.REPORT_CARD:
-            from school.notify import on_report_card_published
+            try:
+                from school.notify import on_report_card_published
 
-            on_report_card_published(item)
+                on_report_card_published(item)
+            except Exception:  # noqa: BLE001 — publish must not roll back for notify
+                import logging
+
+                logging.getLogger("karobapaar.notify").exception(
+                    "on_report_card_published_failed work_item_id=%s", item.pk
+                )
         return item
 
 
@@ -534,9 +555,16 @@ def _publish_due_for_current_school(moment):
                 "Released because the chosen time has passed.",
             )
             if item.kind == rules.REPORT_CARD:
-                from school.notify import on_report_card_published
+                try:
+                    from school.notify import on_report_card_published
 
-                on_report_card_published(item)
+                    on_report_card_published(item)
+                except Exception:  # noqa: BLE001 — due publish must not abort the batch
+                    import logging
+
+                    logging.getLogger("karobapaar.notify").exception(
+                        "on_report_card_published_failed work_item_id=%s", item.pk
+                    )
             published.append(item)
     return published
 

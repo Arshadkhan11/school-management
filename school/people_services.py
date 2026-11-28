@@ -432,7 +432,16 @@ def reset_school_user_password(*, actor, school, user):
         note=f"Reset password for {user.username}",
         new={"username": user.username},
     )
-    notify_password_reset_admin(school=school, admin_user=actor, target_user=user)
+    try:
+        notify_password_reset_admin(school=school, admin_user=actor, target_user=user)
+    except Exception:  # noqa: BLE001 — password reset must succeed even if notify fails
+        import logging
+
+        logging.getLogger("karobapaar.notify").exception(
+            "notify_password_reset_admin_failed admin_id=%s target_id=%s",
+            actor.pk,
+            user.pk,
+        )
     return password
 
 

@@ -266,10 +266,17 @@ def publish_announcement(actor, announcement, when=None):
             note=f"Announcement {announcement.pk}",
             new_value={"announcement_id": announcement.pk, "publish_at": when.isoformat()},
         )
-        notify_announcement(
-            announcement=announcement,
-            recipients=announcement_recipients(announcement),
-        )
+        try:
+            notify_announcement(
+                announcement=announcement,
+                recipients=announcement_recipients(announcement),
+            )
+        except Exception:  # noqa: BLE001 — publish must succeed even if notify fails
+            import logging
+
+            logging.getLogger("karobapaar.notify").exception(
+                "notify_announcement_failed announcement_id=%s", announcement.pk
+            )
     return announcement
 
 
