@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% load school_tags %}
-{% block title %}Attendance · KaroBapaar{% endblock %}
+{% block title %}Attendance · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Attendance" lede="Today's register for every section." only %}
   <p class="today">{{ day|date:"l, j F Y" }}</p>

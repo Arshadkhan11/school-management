@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ section.label }} · Timetable · KaroBapaar{% endblock %}
+{% block title %}{{ section.label }} · Timetable · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=section.label lede="Weekly grid. Leave a cell empty for a free period. Breaks cannot hold a subject." only %}
   <p><a href="{% url 'timetable' %}">Back to timetable</a></p>

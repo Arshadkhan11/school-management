@@ -1,0 +1,43 @@
+{% extends "base.html" %}
+{% block title %}Consent status · {{ brand_name }}{% endblock %}
+{% block content %}
+  <div class="stack">
+    <h1>Consent by class</h1>
+    <p class="lede">See who has accepted the current privacy notice for each class.</p>
+    <form method="get" class="form-stack">
+      <label class="field">
+        <span class="field-label">Class</span>
+        <select class="field-input" name="section" onchange="this.form.submit()">
+          <option value="">Choose a class</option>
+          {% for s in sections %}
+            <option value="{{ s.pk }}" {% if section and section.pk == s.pk %}selected{% endif %}>{{ s.label }}</option>
+          {% endfor %}
+        </select>
+      </label>
+    </form>
+    {% if status %}
+      <p>
+        Accepted: <strong>{{ status.accepted }}</strong> /
+        {{ status.total_students }} students
+        {% if status.notice %}(notice {{ status.notice.version }}){% endif %}
+      </p>
+      <p><a class="btn btn-secondary" href="{% url 'consent_office_csv' %}?section={{ section.pk }}">Download CSV</a></p>
+      <div class="data-table-wrap">
+        <table class="data-table">
+          <thead><tr><th>Student</th><th>Parent</th><th>Reason</th></tr></thead>
+          <tbody>
+            {% for row in status.missing %}
+              <tr>
+                <td>{{ row.student.full_name }}</td>
+                <td>{% if row.parent %}{{ row.parent.full_name }}{% else %}—{% endif %}</td>
+                <td>{{ row.reason }}</td>
+              </tr>
+            {% empty %}
+              <tr><td colspan="3">Everyone linked has accepted.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    {% endif %}
+  </div>
+{% endblock %}

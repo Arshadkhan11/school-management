@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ title }} · KaroBapaar{% endblock %}
+{% block title %}{{ title }} · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=title lede=lede %}
   {% include "components/banner.html" with tone="warning" heading="Copy this now" text="This temporary password is shown once. It is not saved in plain text." %}

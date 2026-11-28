@@ -12,6 +12,13 @@ from .user_create import user_create, username_suggest
 from .attendance import attendance_corrections, attendance_home, attendance_register, attendance_section
 from .auth import SignInView, forbidden_page, logout_view, not_found_page, server_error_page
 from .otp_views import school_otp_enroll, school_otp_verify
+from .privacy_views import (
+    consent_gate,
+    consent_history,
+    consent_office,
+    consent_office_csv,
+    privacy_notice_public,
+)
 from .calendar_views import calendar_edit, calendar_home
 from .report_views import attendance_report, attendance_report_csv, attendance_report_picker
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
@@ -112,6 +119,11 @@ __all__ = [
     "password_change",
     "school_otp_enroll",
     "school_otp_verify",
+    "privacy_notice_public",
+    "consent_gate",
+    "consent_history",
+    "consent_office",
+    "consent_office_csv",
     "parent_edit",
     "parent_list",
     "parent_restore",

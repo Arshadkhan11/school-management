@@ -30,6 +30,7 @@ ANONYMOUS_ALLOWLIST = {
     "login",
     "health",
     "notify_unsubscribe",  # signed token; bad token → 404, not data leak
+    "privacy_notice",  # published school privacy text
     # Django admin login is its own auth; still requires credentials to act.
     "admin:login",
     "admin:index",  # redirects to login when anonymous
@@ -42,6 +43,7 @@ ANONYMOUS_PATH_PREFIXES = (
     "/login/",
     "/admin/login/",
     "/notifications/unsubscribe/",
+    "/privacy/",
 )
 
 # Named routes with path converters — exercised with foreign IDs below.

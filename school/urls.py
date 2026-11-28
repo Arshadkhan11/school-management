@@ -156,6 +156,11 @@ urlpatterns = [
         name="notify_unsubscribe",
     ),
     path("settings/", views.settings_page, name="settings"),
+    path("privacy/", views.privacy_notice_public, name="privacy_notice"),
+    path("consent/", views.consent_gate, name="consent_gate"),
+    path("consent/history/", views.consent_history, name="consent_history"),
+    path("consent/office/", views.consent_office, name="consent_office"),
+    path("consent/office/csv/", views.consent_office_csv, name="consent_office_csv"),
     path("styleguide/", views.styleguide, name="styleguide"),
     path("styleguide/form/", views.styleguide_form, name="styleguide_form"),
 ]

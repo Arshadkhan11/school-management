@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}My classes · KaroBapaar{% endblock %}
+{% block title %}My classes · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="My classes" lede="Sections where you are the class teacher." only %}
   {% if sections %}

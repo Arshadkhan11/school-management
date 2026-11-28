@@ -201,8 +201,22 @@ Find a request in logs by `X-Request-ID` / `request_id` in JSON logs.
 | `school.SchoolAuditEvent` | School office actions not tied to a work item: calendar, settings, report export, **people admin** (create/update/reset/deactivate/move/bulk import), **announcements** (`announcement_*`), **leave** (`leave_*`). Never stores passwords. | Yes — same endpoint (`source=school`). Omit `source` to search both. Password keys are scrubbed from JSON. |
 | Announcements / leave | Support read-only: `GET /api/support/v1/announcements/` and `GET /api/support/v1/leave/` (school-scoped, audited). | Yes |
 | Notification deliveries | Outbox status only (no email body/title): `GET /api/support/v1/notifications/deliveries/?school=&user=&date=` | Yes |
+| Consent status | Per-section **counts** only (accepted / missing / total). No parent or child names. `GET /api/support/v1/consent/?school=` | Yes |
 | `school.SecurityEvent` | Login success/failure, lockout, password reset, user created/deactivated (security trail). Never stores passwords. | No |
 | `platform.PlatformAuditEvent` | Tech-team panel and platform/support API calls | Panel `/platform/audit/` and platform API |
+
+### Consent status (troubleshooting)
+
+When parents cannot see child pages after a new notice version:
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.HOST/api/support/v1/consent/?school=SLUG"
+```
+
+Optional `&section=<id>`. Returns notice version plus counts. For names of who has not accepted, the school office uses the in-app Consent board (CSV) — not this API.
+
+Data export / deletion holds: platform panel on the school detail page (tech team, written request reference). Purge after hold: `manage.py purge_held_deletions --actor-username=…`. Retention: `DATA_RETENTION_DAYS` (default 365); backups age out with `BACKUP_RETENTION_DAYS` (default 14). See [privacy-and-legal-todo.md](privacy-and-legal-todo.md) and [support-process.md](support-process.md).
 
 For “who reset this teacher’s password?” use support audit-events with `?school=<slug>&source=school&action=user_reset` (or omit `source` to include workflow rows too). `SecurityEvent` remains a separate login-side trail and is not in this endpoint.
 

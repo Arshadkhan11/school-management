@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Report cards · KaroBapaar{% endblock %}
+{% block title %}Report cards · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Report cards" lede="Released report cards for your children." only %}
   {% if not cards %}

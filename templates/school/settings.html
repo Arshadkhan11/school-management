@@ -1,7 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Settings · KaroBapaar{% endblock %}
+{% block title %}Settings · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Settings" lede="Your name is used in the greeting." only %}
+  {% if user.role == "parent" %}
+    <p class="lede"><a class="text-link" href="{% url 'consent_history' %}">Privacy and consent</a></p>
+  {% elif user.role == "admin" or user.role == "coordinator" %}
+    <p class="lede"><a class="text-link" href="{% url 'consent_office' %}">Class consent status</a></p>
+  {% endif %}
   <form method="post" class="form-card" novalidate>
     {% csrf_token %}
     <input type="hidden" name="action" value="profile">

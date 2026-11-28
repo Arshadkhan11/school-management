@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ school.name }} · KaroBapaar{% endblock %}
+{% block title %}{{ school.name }} · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=school.name lede=school.slug %}
   <p class="lede">{{ school.get_status_display }}. Paid until {{ school.paid_until|default:"not set" }}. Access is {{ access }}.</p>
@@ -85,4 +85,51 @@
   {% else %}
     {% include "components/empty_state.html" with title="No payments yet" text="Mark the school as paid when you receive the money." %}
   {% endif %}
+
+  <h2>Privacy notice</h2>
+  <p class="lede">
+    {% if privacy_notice %}
+      Published version {{ privacy_notice.version }} (effective {{ privacy_notice.effective_on }}).
+    {% else %}
+      No published notice yet.
+    {% endif %}
+  </p>
+  <form method="post" action="{% url 'platform_privacy_copy' school.pk %}" class="form-stack">
+    {% csrf_token %}
+    <label><input type="checkbox" name="publish" value="1" checked> Publish after copy</label>
+    {% include "components/button.html" with label="Copy DRAFT notice to this school" only %}
+  </form>
+
+  <h2>Data rights</h2>
+  <p class="lede">Tech-team only. Needs the school admin’s written request reference. Exports expire and download once.</p>
+  <form method="post" action="{% url 'platform_data_export' school.pk %}" class="form-stack">
+    {% csrf_token %}
+    <label class="field">
+      <span class="field-label">Request reference</span>
+      <input class="field-input" name="request_reference" required placeholder="Ticket or email id">
+    </label>
+    {% include "components/button.html" with label="Export school data (zip)" only %}
+  </form>
+  <form method="post" action="{% url 'platform_child_delete' school.pk %}" class="form-stack" style="margin-top:1rem">
+    {% csrf_token %}
+    <label class="field">
+      <span class="field-label">Student id</span>
+      <input class="field-input" name="student" required>
+    </label>
+    <label class="field">
+      <span class="field-label">Request reference</span>
+      <input class="field-input" name="request_reference" required>
+    </label>
+    {% include "components/button.html" with label="Start child deletion hold" only %}
+  </form>
+  <form method="post" action="{% url 'platform_school_delete' school.pk %}" class="form-stack" style="margin-top:1rem">
+    {% csrf_token %}
+    <label class="field">
+      <span class="field-label">Request reference</span>
+      <input class="field-input" name="request_reference" required>
+    </label>
+    <label><input type="checkbox" name="backups_noted"> Backups noted (age out per retention)</label>
+    <label><input type="checkbox" name="admin_confirmed"> School admin confirmed in writing</label>
+    {% include "components/button.html" with label="Start school deletion hold" only %}
+  </form>
 {% endblock %}

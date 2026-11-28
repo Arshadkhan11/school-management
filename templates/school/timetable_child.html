@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{% if child %}{{ child.full_name }}{% else %}Child{% endif %} timetable · KaroBapaar{% endblock %}
+{% block title %}{% if child %}{{ child.full_name }}{% else %}Child{% endif %} timetable · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Class timetable" lede="Your child's published weekly timetable." only %}
 

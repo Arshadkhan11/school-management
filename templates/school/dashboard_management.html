@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Home · KaroBapaar{% endblock %}
+{% block title %}Home · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Management" lede="Today's attendance across every section. View only — the office marks and manages users." only %}
   <p class="today">{{ day|date:"l, j F Y" }}</p>

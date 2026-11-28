@@ -403,6 +403,10 @@ class Student(TenantModel):
     guardian_name = models.CharField(max_length=120, blank=True)
     guardian_phone = models.CharField(max_length=20, blank=True)
     archived_at = models.DateTimeField(null=True, blank=True)
+    # Phase 9b data-rights: soft-delete / purge markers (personal fields cleared on purge).
+    deletion_hold_until = models.DateTimeField(null=True, blank=True)
+    personal_data_purged_at = models.DateTimeField(null=True, blank=True)
+    dispute_open = models.BooleanField(default=False)
 
     @property
     def is_archived(self):
@@ -923,6 +927,15 @@ class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
         LEAVE_APPROVE = "leave_approve", "Leave approved"
         LEAVE_REJECT = "leave_reject", "Leave rejected"
         LEAVE_CANCEL = "leave_cancel", "Leave cancelled"
+        CONSENT_GRANT = "consent_grant", "Consent granted"
+        CONSENT_WITHDRAW = "consent_withdraw", "Consent withdrawn"
+        CONSENT_EXPORT = "consent_export", "Consent status exported"
+        PRIVACY_PUBLISH = "privacy_publish", "Privacy notice published"
+        DATA_EXPORT = "data_export", "School data export"
+        CHILD_DELETE_HOLD = "child_delete_hold", "Child deletion hold"
+        CHILD_DELETE_PURGE = "child_delete_purge", "Child data purged"
+        SCHOOL_DELETE_HOLD = "school_delete_hold", "School deletion hold"
+        SCHOOL_DELETE_PURGE = "school_delete_purge", "School data purged"
 
     actor = models.ForeignKey(
         User,
@@ -1444,3 +1457,205 @@ class NotifyOpsCounter(models.Model):
 
     def __str__(self):
         return f"{self.name}={self.value}"
+
+
+# --- Phase 9b: privacy notices, consent, data-rights holds ----------------------
+
+
+class PlatformPrivacyNoticeDraft(models.Model):
+    """Platform-owned default privacy notice text (DRAFT until a lawyer reviews)."""
+
+    version = models.CharField(max_length=32, unique=True)
+    language = models.CharField(max_length=16, default="en")
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    is_current = models.BooleanField(default=False)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="privacy_drafts_edited",
+    )
+
+    class Meta:
+        ordering = ["-updated_at", "-pk"]
+
+    def __str__(self):
+        return f"draft {self.version} ({self.language})"
+
+
+class PrivacyNotice(TenantModel):
+    """Versioned privacy notice for one school (copied from platform draft or edited)."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        ARCHIVED = "archived", "Archived"
+
+    version = models.CharField(max_length=32)
+    language = models.CharField(max_length=16, default="en")
+    title = models.CharField(max_length=200)
+    body = models.TextField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.DRAFT)
+    effective_on = models.DateField(null=True, blank=True)
+    published_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-effective_on", "-pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "version", "language"],
+                name="one_privacy_notice_per_school_version_lang",
+            ),
+        ]
+        indexes = [models.Index(fields=["school", "status", "effective_on"])]
+
+    def __str__(self):
+        return f"{self.school_id}:{self.version}/{self.language}"
+
+
+class ConsentPurpose(models.TextChoices):
+    """Purposes shown on the consent screen. Core is required; others optional."""
+
+    CORE_SCHOOL_SERVICE = "core_school_service", "Core school service"
+    WHATSAPP_UPDATES = "whatsapp_updates", "WhatsApp updates (optional)"
+    AI_FEATURES = "ai_features", "AI features (optional)"
+
+
+REQUIRED_CONSENT_PURPOSES = frozenset({ConsentPurpose.CORE_SCHOOL_SERVICE})
+
+
+class ConsentRecord(AppendOnlyMixin, TenantModel):
+    """Append-only consent given by a parent/guardian for a child and notice version."""
+
+    class Decision(models.TextChoices):
+        GRANTED = "granted", "Granted"
+        WITHDRAWN = "withdrawn", "Withdrawn"
+
+    class HowGiven(models.TextChoices):
+        IN_APP = "in_app", "In-app tick"
+
+    parent = models.ForeignKey(User, on_delete=models.PROTECT, related_name="consent_records")
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="consent_records")
+    notice = models.ForeignKey(PrivacyNotice, on_delete=models.PROTECT, related_name="consent_records")
+    purpose = models.CharField(max_length=40, choices=ConsentPurpose.choices)
+    decision = models.CharField(max_length=16, choices=Decision.choices)
+    how_given = models.CharField(max_length=16, choices=HowGiven.choices, default=HowGiven.IN_APP)
+    # Masked IP (last octet / last hextet zeroed) — never store full client IP here.
+    source_ip_masked = models.CharField(max_length=64, blank=True)
+    # Explicit: consent is by the parent/guardian, not the child.
+    given_by_parent_guardian = models.BooleanField(default=True)
+    at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-at", "-pk"]
+        indexes = [
+            models.Index(fields=["school", "parent", "student", "purpose", "at"]),
+            models.Index(fields=["school", "notice", "purpose"]),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.parent, "The parent")
+        _same(self.school_id, self.student, "The student")
+        _same(self.school_id, self.notice, "The notice")
+
+    def __str__(self):
+        return f"{self.purpose}:{self.decision} child={self.student_id}"
+
+
+class DataExportJob(TenantModel):
+    """One-time school data export for a written school-admin request (tech team)."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending"
+        READY = "ready", "Ready"
+        EXPIRED = "expired", "Expired"
+        FAILED = "failed", "Failed"
+
+    requested_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="data_export_jobs",
+    )
+    request_reference = models.CharField(max_length=200)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    token = models.CharField(max_length=64, unique=True)
+    file_path = models.CharField(max_length=500, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    downloaded_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+        indexes = [models.Index(fields=["school", "created_at"])]
+
+    def check_same_school(self):
+        _same(self.school_id, self.requested_by, "The requester")
+
+
+class ChildDeletionHold(TenantModel):
+    """Soft-delete hold for a child's personal data (30 days, then purge)."""
+
+    class Status(models.TextChoices):
+        HOLD = "hold", "On hold"
+        PURGED = "purged", "Purged"
+        CANCELLED = "cancelled", "Cancelled"
+
+    student = models.ForeignKey(Student, on_delete=models.PROTECT, related_name="deletion_holds")
+    requested_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="child_deletion_holds",
+    )
+    request_reference = models.CharField(max_length=200)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.HOLD)
+    dispute_open = models.BooleanField(default=False)
+    hold_until = models.DateTimeField()
+    purged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def check_same_school(self):
+        _same(self.school_id, self.student, "The student")
+        _same(self.school_id, self.requested_by, "The requester")
+
+
+class SchoolDeletionHold(TenantModel):
+    """Contract-end school data deletion hold + signed-off checklist."""
+
+    class Status(models.TextChoices):
+        HOLD = "hold", "On hold"
+        PURGED = "purged", "Purged"
+        CANCELLED = "cancelled", "Cancelled"
+
+    requested_by = models.ForeignKey(
+        User,
+        on_delete=models.PROTECT,
+        related_name="school_deletion_holds",
+    )
+    request_reference = models.CharField(max_length=200)
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.HOLD)
+    hold_until = models.DateTimeField()
+    checklist = models.JSONField(default=dict, blank=True)
+    signed_off_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.PROTECT,
+        related_name="school_deletion_signoffs",
+    )
+    signed_off_at = models.DateTimeField(null=True, blank=True)
+    purged_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-created_at", "-pk"]
+
+    def check_same_school(self):
+        _same(self.school_id, self.requested_by, "The requester")
+        _same(self.school_id, self.signed_off_by, "The sign-off")

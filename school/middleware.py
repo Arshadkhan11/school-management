@@ -225,7 +225,10 @@ class TenantMiddleware:
             logout(request)
             return render(request, "403.html", status=403)
         if school is not None:
-            return self.guard_school_otp(request, user)
+            denied = self.guard_school_otp(request, user)
+            if denied is not None:
+                return denied
+            return self.guard_parent_consent(request, user)
         return None
 
     def guard_school_otp(self, request, user):
@@ -239,6 +242,32 @@ class TenantMiddleware:
             return redirect("school_otp_enroll")
         if user_must_use_school_otp(user) and not user.is_verified():
             return redirect("school_otp")
+        return None
+
+    def guard_parent_consent(self, request, user):
+        """Parents must accept the current privacy notice before child data pages."""
+        path = request.path
+        if path.startswith(
+            (
+                "/privacy/",
+                "/consent/",
+                "/account/",
+                "/settings/",
+                "/login/",
+                "/logout/",
+                "/static/",
+                "/health",
+                "/internal/",
+            )
+        ):
+            return None
+        from school.models import User
+        from school.privacy import parent_needs_consent
+
+        if user.role != User.Role.PARENT:
+            return None
+        if parent_needs_consent(user):
+            return redirect("consent_gate")
         return None
 
     def guard_platform_otp(self, request, user):

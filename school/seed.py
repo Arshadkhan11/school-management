@@ -62,6 +62,7 @@ _APPEND_ONLY_TABLES = (
     "school_securityevent",
     "school_schoolauditevent",
     "school_subscriptionpayment",
+    "school_consentrecord",
     "platform_platformauditevent",
 )
 
@@ -268,6 +269,14 @@ def seed_demo(*, allow_production=False):
                 lines=lines,
             )
             seed_holidays(lakeview, today.year)
+        # Platform DRAFT privacy text + a published copy for each sample school.
+        from school.privacy import copy_draft_to_school, ensure_platform_draft, publish_notice
+
+        ensure_platform_draft()
+        for school in (sunrise, lakeview):
+            with tenant_context(school):
+                notice = copy_draft_to_school(school=school, actor=None)
+                publish_notice(school=school, notice=notice, actor=None)
         _superuser, super_device, super_code, super_codes = _platform_user(
             "super", "Arun Mehta", User.Role.PLATFORM_SUPERUSER, credentials
         )

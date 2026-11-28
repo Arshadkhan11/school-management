@@ -12,6 +12,11 @@ urlpatterns = [
     path("platform/schools/<int:pk>/pay/", views.school_pay, name="platform_school_pay"),
     path("platform/schools/<int:pk>/suspend/", views.school_suspend, name="platform_school_suspend"),
     path("platform/schools/<int:pk>/reactivate/", views.school_reactivate, name="platform_school_reactivate"),
+    path("platform/schools/<int:pk>/privacy-copy/", views.school_privacy_copy, name="platform_privacy_copy"),
+    path("platform/schools/<int:pk>/data-export/", views.school_data_export, name="platform_data_export"),
+    path("platform/schools/<int:pk>/child-delete/", views.school_child_delete_hold, name="platform_child_delete"),
+    path("platform/schools/<int:pk>/school-delete/", views.school_delete_hold, name="platform_school_delete"),
+    path("platform/exports/<str:token>/", views.export_download, name="platform_export_download"),
     path("platform/schools/<int:pk>/users/new/", views.user_create, name="platform_user_create"),
     path("platform/users/<int:pk>/reset/", views.user_reset, name="platform_user_reset"),
     path("platform/users/<int:pk>/deactivate/", views.user_active, {"active": False}, name="platform_user_deactivate"),
@@ -93,5 +98,10 @@ urlpatterns = [
         "api/support/v1/notifications/deliveries/",
         support_api.NotificationDeliveryLookup.as_view(),
         name="support_notification_deliveries",
+    ),
+    path(
+        "api/support/v1/consent/",
+        support_api.ConsentStatusLookup.as_view(),
+        name="support_consent_status",
     ),
 ]

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Bulk import · KaroBapaar{% endblock %}
+{% block title %}Bulk import · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=title lede=lede %}
   <p><a class="btn btn-secondary" href="{% url 'school_users' %}">Back to users</a></p>

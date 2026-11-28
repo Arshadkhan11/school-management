@@ -96,6 +96,18 @@ curl -sS -H "Authorization: Bearer TOKEN" \
 
 Filter with `kind=student|teacher`, `student=<id>`, or `teacher=<id>`.
 
+### Consent status (counts only — no personal fields)
+
+```bash
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/consent/?school=sunrise"
+
+curl -sS -H "Authorization: Bearer TOKEN" \
+  "https://admin.example.com/api/support/v1/consent/?school=sunrise&section=3"
+```
+
+Returns the published notice version and per-section `total_students`, `accepted`, and `missing_count`. It does **not** return parent or child names, emails, or phones. For the named missing list, use the school office Consent CSV.
+
 ### School audit search (workflow + people)
 
 Searches `workflow.AuditEvent` and `school.SchoolAuditEvent`. Each row has a

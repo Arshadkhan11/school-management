@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Attendance · KaroBapaar{% endblock %}
+{% block title %}Attendance · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Attendance" lede="Take today's register for your class." only %}
   <p class="today">{{ day|date:"l, j F Y" }}</p>

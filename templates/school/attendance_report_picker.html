@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Attendance reports · KaroBapaar{% endblock %}
+{% block title %}Attendance reports · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Attendance reports" lede="Monthly summary and day-by-day grid from live registers only." only %}
   {% if not sections %}

@@ -1,7 +1,7 @@
-"""Settings for the KaroBapaar school office app.
+"""Django settings for the school office app.
 
-Secrets and host-specific values come from the environment (or a local .env file).
-Nothing secret is hardcoded here.
+Secrets, brand strings, and host-specific values come from the environment
+(or a local .env file). Nothing secret is hardcoded here.
 """
 
 import os
@@ -254,7 +254,22 @@ AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
 AXES_USERNAME_CALLABLE = "school.authentication.axes_username"
 AXES_RESET_ON_SUCCESS = True
 
-OTP_TOTP_ISSUER = "KaroBapaar"
+# Public brand and support copy (never hardcode the product name in templates).
+BRAND_NAME = os.environ.get("BRAND_NAME", "School Office").strip() or "School Office"
+SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@example.com").strip() or "support@example.com"
+SUPPORT_HOURS = os.environ.get("SUPPORT_HOURS", "Mon–Fri 08:00–18:00 IST").strip() or "Mon–Fri 08:00–18:00 IST"
+LEGAL_ENTITY = os.environ.get(
+    "LEGAL_ENTITY",
+    "Example Education Technology Pvt Ltd (placeholder)",
+).strip() or "Example Education Technology Pvt Ltd (placeholder)"
+DATA_RETENTION_DAYS = int(os.environ.get("DATA_RETENTION_DAYS", "365"))
+DATA_EXPORT_TTL_HOURS = int(os.environ.get("DATA_EXPORT_TTL_HOURS", "24"))
+DATA_DELETION_HOLD_DAYS = int(os.environ.get("DATA_DELETION_HOLD_DAYS", "30"))
+# Encrypted backups age out after this many days (see Compose backup service).
+BACKUP_RETENTION_DAYS = int(os.environ.get("BACKUP_RETENTION_DAYS", "14"))
+KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "").strip()
+
+OTP_TOTP_ISSUER = BRAND_NAME
 
 # School-admin TOTP. On in production. Tests default off (override per test).
 # Local DEBUG may set DJANGO_SKIP_SCHOOL_ADMIN_OTP=1 so seed/demo can run without an app.
@@ -278,7 +293,7 @@ REST_FRAMEWORK = {
 }
 
 SPECTACULAR_SETTINGS = {
-    "TITLE": "KaroBapaar platform API",
+    "TITLE": f"{BRAND_NAME} platform API",
     "DESCRIPTION": "Tech-team API. Send Authorization: Bearer <token>.",
     "VERSION": "1.0.0",
 }

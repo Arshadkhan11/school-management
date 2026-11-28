@@ -1,7 +1,7 @@
 {% extends "base.html" %}
-{% block title %}Styleguide · KaroBapaar{% endblock %}
+{% block title %}Styleguide · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Styleguide" lede="Every shared part of the KaroBapaar interface. Use this page to check the look." only %}
+  {% include "components/page_header.html" with title="Styleguide" lede=styleguide_lede only %}
 
   <section class="guide-section" aria-labelledby="type-heading">
     <h2 id="type-heading">Type and colour</h2>

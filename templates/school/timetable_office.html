@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Office timetables · KaroBapaar{% endblock %}
+{% block title %}Office timetables · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Office print views" lede="Print-friendly class and teacher timetables from live published revisions." only %}
   <p><a href="{% url 'timetable' %}">Back to timetable</a></p>

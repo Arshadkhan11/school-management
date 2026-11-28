@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Attendance corrections · KaroBapaar{% endblock %}
+{% block title %}Attendance corrections · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Corrections inbox" lede="Approve or return attendance corrections after the cutoff. Approve from this list without opening each register." only %}
   {% if approval_mode_label %}

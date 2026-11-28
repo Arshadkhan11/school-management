@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Edit calendar entry · KaroBapaar{% endblock %}
+{% block title %}Edit calendar entry · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Edit calendar entry" lede=entry.name only %}
   <form method="post" class="form-card" novalidate>

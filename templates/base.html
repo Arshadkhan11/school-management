@@ -5,7 +5,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#0A233F">
-  <title>{% block title %}KaroBapaar{% endblock %}</title>
+  <title>{% block title %}{{ brand_name }}{% endblock %}</title>
   <link rel="icon" href="{% static 'favicon.svg' %}" type="image/svg+xml">
   <link rel="stylesheet" href="{% static 'css/app.css' %}">
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
@@ -66,6 +66,17 @@
           {% include "components/banner.html" with tone="warning" heading="Read only" text="This school can be viewed, but changes are paused until the subscription is paid." %}
         {% endif %}
         {% block content %}{% endblock %}
+        <footer class="site-footer muted">
+          <p>
+            {% if request.school %}
+              <a href="{% url 'privacy_notice' %}">Privacy</a> ·
+            {% endif %}
+            {{ brand_name }}
+            · {{ legal_entity }}
+            · <a href="mailto:{{ support_email }}">{{ support_email }}</a>
+            ({{ support_hours }})
+          </p>
+        </footer>
       </main>
   {% if user.is_authenticated %}
     </div>

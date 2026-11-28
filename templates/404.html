@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Page not found · KaroBapaar{% endblock %}
+{% block title %}Page not found · {{ brand_name }}{% endblock %}
 {% block content %}
   <div class="{% if not user.is_authenticated %}auth-card{% endif %}">
     {% if school_name %}<p class="brand-mark">{{ school_name }}</p>{% endif %}

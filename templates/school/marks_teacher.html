@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}My marks · KaroBapaar{% endblock %}
+{% block title %}My marks · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="My marks" lede="Enter marks for the subjects and classes assigned to you." only %}
   {% if not assignments %}

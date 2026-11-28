@@ -2,6 +2,7 @@
 
 from functools import wraps
 
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -101,6 +102,12 @@ def school_detail(request, pk):
     users = User.objects.filter(school=school).order_by("role", "username")
     with tenant_context(school):
         payments = list(SubscriptionPayment.objects.filter(school=school))
+        from school.models import PrivacyNotice
+        from school.privacy import copy_draft_to_school, current_published_notice, ensure_platform_draft
+
+        ensure_platform_draft(actor=request.user)
+        notice = current_published_notice(school)
+        drafts = list(PrivacyNotice.objects.filter(school=school).order_by("-pk")[:5])
     return render(
         request,
         "platform/school_detail.html",
@@ -112,6 +119,8 @@ def school_detail(request, pk):
             "can_pay": can_record_payment(request.user),
             "is_superuser": request.user.role == User.Role.PLATFORM_SUPERUSER,
             "can_reset_otp": request.user.is_platform_user,
+            "privacy_notice": notice,
+            "privacy_drafts": drafts,
         },
     )
 
@@ -364,3 +373,109 @@ def otp_verify(request):
                 return redirect("platform_schools")
         error = "That code is not right."
     return render(request, "platform/otp.html", {"error": error})
+
+
+@platform_required
+@require_POST
+def school_privacy_copy(request, pk):
+    from school.privacy import copy_draft_to_school, publish_notice
+
+    school = get_object_or_404(School, pk=pk)
+    with tenant_context(school):
+        notice = copy_draft_to_school(school=school, actor=request.user)
+        if request.POST.get("publish") == "1":
+            publish_notice(school=school, notice=notice, actor=request.user)
+            messages.success(request, "Privacy notice copied and published (still marked DRAFT in the text).")
+        else:
+            messages.success(request, "Privacy notice draft copied to this school.")
+    return redirect("platform_school", pk=pk)
+
+
+@platform_required
+@require_POST
+def school_data_export(request, pk):
+    from school.data_rights import DataRightsError, request_school_export
+
+    school = get_object_or_404(School, pk=pk)
+    ref = (request.POST.get("request_reference") or "").strip()
+    try:
+        job = request_school_export(actor=request.user, school=school, request_reference=ref)
+    except (DataRightsError, PermissionDenied) as exc:
+        messages.error(request, getattr(exc, "message", str(exc)))
+        return redirect("platform_school", pk=pk)
+    messages.success(
+        request,
+        f"Export ready. One-time download token ends {job.expires_at}. Use the download button once.",
+    )
+    return redirect("platform_export_download", token=job.token)
+
+
+@platform_required
+def export_download(request, token):
+    from pathlib import Path
+
+    from django.http import FileResponse
+
+    from school.data_rights import DataRightsError, get_export_for_download
+
+    try:
+        job = get_export_for_download(actor=request.user, token=token)
+    except (DataRightsError, PermissionDenied) as exc:
+        messages.error(request, getattr(exc, "message", str(exc)))
+        return redirect("platform_schools")
+    path = Path(job.file_path)
+    return FileResponse(path.open("rb"), as_attachment=True, filename=path.name)
+
+
+@platform_required
+@require_POST
+def school_child_delete_hold(request, pk):
+    from school.data_rights import DataRightsError, start_child_deletion_hold
+    from school.models import Student
+
+    school = get_object_or_404(School, pk=pk)
+    with tenant_context(school):
+        student = get_object_or_404(Student, pk=request.POST.get("student"), school=school)
+        try:
+            hold = start_child_deletion_hold(
+                actor=request.user,
+                school=school,
+                student=student,
+                request_reference=request.POST.get("request_reference", ""),
+            )
+        except (DataRightsError, PermissionDenied) as exc:
+            messages.error(request, getattr(exc, "message", str(exc)))
+            return redirect("platform_school", pk=pk)
+    messages.success(request, f"Child deletion on hold until {hold.hold_until.date()}.")
+    return redirect("platform_school", pk=pk)
+
+
+@platform_required
+@require_POST
+def school_delete_hold(request, pk):
+    from school.data_rights import DataRightsError, start_school_deletion_hold
+
+    from school.data_rights import signoff_school_deletion
+
+    school = get_object_or_404(School, pk=pk)
+    checklist = {
+        "backups_noted": request.POST.get("backups_noted") == "on",
+        "admin_confirmed": request.POST.get("admin_confirmed") == "on",
+        "retention_noted": True,
+        "retention_days": int(getattr(settings, "DATA_RETENTION_DAYS", 365)),
+        "backup_retention_days": int(getattr(settings, "BACKUP_RETENTION_DAYS", 14)),
+    }
+    try:
+        hold = start_school_deletion_hold(
+            actor=request.user,
+            school=school,
+            request_reference=request.POST.get("request_reference", ""),
+            checklist=checklist,
+        )
+        if checklist["backups_noted"] and checklist["admin_confirmed"]:
+            signoff_school_deletion(actor=request.user, hold=hold, checklist=checklist)
+    except (DataRightsError, PermissionDenied) as exc:
+        messages.error(request, getattr(exc, "message", str(exc)))
+        return redirect("platform_school", pk=pk)
+    messages.success(request, f"School deletion on hold until {hold.hold_until.date()}.")
+    return redirect("platform_school", pk=pk)

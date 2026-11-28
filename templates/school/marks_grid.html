@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}{{ exam.name }} · {{ subject.code }} · KaroBapaar{% endblock %}
+{% block title %}{{ exam.name }} · {{ subject.code }} · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=exam.name lede=section.label only %}
   <p class="lede">{{ subject.name }} · Max {{ max_marks }}{% if item %} · Revision {{ item.revision }} · {{ item.get_state_display }}{% endif %}</p>

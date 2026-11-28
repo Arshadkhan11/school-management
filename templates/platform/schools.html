@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Schools · KaroBapaar{% endblock %}
+{% block title %}Schools · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Schools" lede="Each school has its own subdomain. Access follows the subscription." action_label="New school" action_url="/platform/schools/new/" %}
   {% if schools %}

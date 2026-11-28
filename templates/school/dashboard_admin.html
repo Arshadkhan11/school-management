@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Dashboard · KaroBapaar{% endblock %}
+{% block title %}Dashboard · {{ brand_name }}{% endblock %}
 {% block heading %}
   <h1 class="greeting">{{ greeting }}, {{ user.get_short_name }}</h1>
   <p class="today">{{ today|date:"l, j F Y" }}</p>

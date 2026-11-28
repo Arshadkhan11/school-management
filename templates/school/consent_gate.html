@@ -1,0 +1,44 @@
+{% extends "base.html" %}
+{% block title %}Consent · {{ brand_name }}{% endblock %}
+{% block content %}
+  <div class="stack">
+    <h1>{{ copy.consent_heading }}</h1>
+    <p class="lede">{{ copy.consent_lede }}</p>
+    <p><strong>{{ copy.given_by_note }}</strong></p>
+    {% include "components/banner.html" with tone="warning" text=copy.draft_banner %}
+    <h2>{{ notice.title }}</h2>
+    <p class="muted">Version {{ notice.version }}</p>
+    <div class="prose">{{ notice.body|linebreaks }}</div>
+    <h2>Your children</h2>
+    <ul>
+      {% for child in children %}
+        <li>{{ child.full_name }}</li>
+      {% empty %}
+        <li>No children linked yet. Contact the school office.</li>
+      {% endfor %}
+    </ul>
+    {% if error %}
+      {% include "components/banner.html" with tone="error" text=error %}
+    {% endif %}
+    <form method="post" class="form-stack">
+      {% csrf_token %}
+      <label class="field">
+        <input type="checkbox" name="core" value="on" required>
+        <span><strong>{{ copy.purpose_core_label }}</strong> — {{ copy.purpose_core_help }}</span>
+      </label>
+      <label class="field">
+        <input type="checkbox" name="whatsapp" value="on">
+        <span><strong>{{ copy.purpose_whatsapp_label }}</strong> — {{ copy.purpose_whatsapp_help }}</span>
+      </label>
+      <label class="field">
+        <input type="checkbox" name="ai" value="on">
+        <span><strong>{{ copy.purpose_ai_label }}</strong> — {{ copy.purpose_ai_help }}</span>
+      </label>
+      <label class="field">
+        <input type="checkbox" name="confirm" value="on" required>
+        <span>I am the parent or guardian. I have read this notice.</span>
+      </label>
+      {% include "components/button.html" with label=copy.accept_button only %}
+    </form>
+  </div>
+{% endblock %}

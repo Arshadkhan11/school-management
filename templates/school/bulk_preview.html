@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Import preview · KaroBapaar{% endblock %}
+{% block title %}Import preview · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=title lede=lede %}
   <p>{{ batch.row_count }} row{{ batch.row_count|pluralize }} · {{ batch.error_count }} with errors · mode {{ batch.get_mode_display }}</p>

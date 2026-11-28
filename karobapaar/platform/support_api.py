@@ -35,6 +35,7 @@ from school.models import (
     TeacherSubject,
     User,
 )
+from school.privacy import consent_status_for_section, current_published_notice
 from school.tenancy import tenant_context
 from school.timetable import live_timetable, open_timetable_for, pending_timetable_reviews
 from workflow.models import AuditEvent, WorkItem
@@ -695,3 +696,70 @@ class NotificationDeliveryLookup(SupportAPIView):
             },
         )
         return Response({"school": school.slug, "deliveries": rows})
+
+
+class ConsentStatusLookup(SupportAPIView):
+    """School-wide consent counts for troubleshooting (no personal fields)."""
+
+    def get(self, request):
+        school = _require_school(request)
+        section_id = (request.query_params.get("section") or "").strip()
+        with tenant_context(school):
+            notice = current_published_notice(school)
+            sections = Section.objects.filter(school=school, archived_at__isnull=True).order_by(
+                "grade_sort", "name"
+            )
+            if section_id:
+                if not section_id.isdigit():
+                    raise ValidationError(
+                        {"code": "bad_section", "message": "Pass section=<numeric section id>."}
+                    )
+                section = get_object_or_404(Section, pk=int(section_id), school=school)
+                status = consent_status_for_section(school, section)
+                rows = [
+                    {
+                        "section_id": section.pk,
+                        "section_label": section.label,
+                        "total_students": status["total_students"],
+                        "accepted": status["accepted"],
+                        "missing_count": len(status["missing"]),
+                    }
+                ]
+            else:
+                rows = []
+                for section in sections:
+                    status = consent_status_for_section(school, section)
+                    rows.append(
+                        {
+                            "section_id": section.pk,
+                            "section_label": section.label,
+                            "total_students": status["total_students"],
+                            "accepted": status["accepted"],
+                            "missing_count": len(status["missing"]),
+                        }
+                    )
+        payload = {
+            "school": school.slug,
+            "notice": (
+                {
+                    "version": notice.version,
+                    "language": notice.language,
+                    "effective_on": notice.effective_on,
+                    "status": notice.status,
+                }
+                if notice
+                else None
+            ),
+            "sections": rows,
+        }
+        _audit(
+            request,
+            "support.consent_status",
+            school,
+            {
+                "section_id": int(section_id) if section_id.isdigit() else None,
+                "sections": len(rows),
+                "notice_version": notice.version if notice else None,
+            },
+        )
+        return Response(payload)

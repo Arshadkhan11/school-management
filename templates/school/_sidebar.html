@@ -1,7 +1,7 @@
 {% load school_tags %}
 <aside class="sidebar">
   <div class="brand-wrap">
-    <a class="brand" href="{% url 'home' %}">KaroBapaar</a>
+    <a class="brand" href="{% url 'home' %}">{{ brand_name }}</a>
   </div>
   <p class="role-label">{{ user.get_role_display }}</p>
   <nav class="side-nav" aria-label="Main">

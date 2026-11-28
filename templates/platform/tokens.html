@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}API tokens · KaroBapaar{% endblock %}
+{% block title %}API tokens · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="API tokens" lede="Create a token for Postman. It is shown once and stored only as a hash. Tokens expire after 90 days." %}
   {% if revealed %}

@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Results setup · KaroBapaar{% endblock %}
+{% block title %}Results setup · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Results setup" lede="Exams, grade bands, report cards, and parent release." only %}
   <p><a href="{% url 'marks_office' %}">Class result sheets</a> · <a href="{% url 'marks_review' %}">Review queue</a></p>

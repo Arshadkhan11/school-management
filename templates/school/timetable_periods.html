@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Periods · Timetable · KaroBapaar{% endblock %}
+{% block title %}Periods · Timetable · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Periods" lede="Shared bell times for every class. Breaks are not assignable." only %}
   <p><a href="{% url 'timetable' %}">Back to timetable</a></p>

@@ -1,0 +1,18 @@
+{% extends "base.html" %}
+{% block title %}Privacy · {{ brand_name }}{% endblock %}
+{% block content %}
+  <article class="stack">
+    <h1>{% if notice %}{{ notice.title }}{% else %}Privacy{% endif %}</h1>
+    {% if notice %}
+      <p class="lede">Version {{ notice.version }} · effective {{ notice.effective_on|date:"j F Y" }}</p>
+      {% if "DRAFT" in notice.body %}
+        {% include "components/banner.html" with tone="warning" text=copy.draft_banner %}
+      {% endif %}
+      <div class="prose">{{ notice.body|linebreaks }}</div>
+    {% else %}
+      {% include "components/banner.html" with tone="warning" text=copy.draft_banner %}
+      <p>Your school has not published a privacy notice yet. Ask the school office.</p>
+    {% endif %}
+    <p class="muted">{{ legal_entity }} · Support: <a href="mailto:{{ support_email }}">{{ support_email }}</a> ({{ support_hours }})</p>
+  </article>
+{% endblock %}

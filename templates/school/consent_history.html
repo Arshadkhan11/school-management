@@ -1,0 +1,60 @@
+{% extends "base.html" %}
+{% block title %}Consent history · {{ brand_name }}{% endblock %}
+{% block content %}
+  <div class="stack">
+    <h1>{{ copy.history_heading }}</h1>
+    <p>{{ copy.given_by_note }}</p>
+    {% if error %}
+      {% include "components/banner.html" with tone="error" text=error %}
+    {% endif %}
+    <h2>Current choices</h2>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>Child</th><th>Purpose</th><th>Status</th><th></th></tr></thead>
+        <tbody>
+          {% for item in current %}
+            <tr>
+              <td>{{ item.child.full_name }}</td>
+              <td>{{ item.purpose }}</td>
+              <td>{% if item.row %}{{ item.row.get_decision_display }}{% else %}Not set{% endif %}</td>
+              <td>
+                {% if item.purpose not in required and item.row and item.row.decision == "granted" %}
+                  <form method="post">{% csrf_token %}
+                    <input type="hidden" name="purpose" value="{{ item.purpose }}">
+                    <input type="hidden" name="student" value="{{ item.child.pk }}">
+                    <button class="btn btn-secondary" type="submit">{{ copy.withdraw_optional }}</button>
+                  </form>
+                {% elif item.purpose in required %}
+                  <span class="muted">{{ copy.withdraw_required_help }}</span>
+                  <a class="text-link" href="mailto:{{ support_email }}">{{ copy.office_contact }}</a>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="4">No current notice choices yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <h2>History</h2>
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <thead><tr><th>When</th><th>Child</th><th>Purpose</th><th>Decision</th><th>Notice</th></tr></thead>
+        <tbody>
+          {% for row in rows %}
+            <tr>
+              <td>{{ row.at|date:"j M Y H:i" }}</td>
+              <td>{{ row.student.full_name }}</td>
+              <td>{{ row.get_purpose_display }}</td>
+              <td>{{ row.get_decision_display }}</td>
+              <td>{{ row.notice.version }}</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="5">No history yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p><a class="text-link" href="{% url 'privacy_notice' %}">Read the privacy notice</a></p>
+  </div>
+{% endblock %}
