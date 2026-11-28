@@ -426,6 +426,15 @@ class Student(TenantModel):
         return self.full_name
 
 
+# WorkItem.reason prefix when a register exists only to record approved leave.
+# Other students have no mark rows ("Not marked"); they are excluded from % for that day.
+LEAVE_ONLY_REASON = "Not taken (opened for leave only)"
+
+
+def is_leave_only_register(item):
+    return bool(item and (getattr(item, "reason", None) or "").startswith(LEAVE_ONLY_REASON))
+
+
 class AttendanceMark(TenantModel):
     """One student's mark on an attendance WorkItem (kind=attendance)."""
 

@@ -10,12 +10,14 @@ from django.db import transaction
 from django.db.models import Q
 from django.utils import timezone
 
-from workflow.services import WorkflowError, revise_attendance_for_leave, submit
+from workflow.models import WorkItem
+from workflow.services import WorkflowError, create_item, revise_attendance_for_leave, submit
 
-from .attendance import ensure_register, live_version, school_today
+from .attendance import live_version, school_today
 from .calendar import is_working_day, record_school_audit, school_settings, working_days_in_range
 from .models import (
     AttendanceMark,
+    LEAVE_ONLY_REASON,
     LeaveRequest,
     ParentLink,
     School,
@@ -24,12 +26,15 @@ from .models import (
     Student,
     Teacher,
     User,
+    is_leave_only_register,
 )
 from .people_services import require_writable_school
 
 # Defaults (also listed in the Phase 7bc report).
 LEAVE_SUBMIT_RATE_LIMIT = 20  # per user per hour
 DEFAULT_LEAVE_PAST_DAYS_WINDOW = 7
+# Stored in LeaveRequest.applied_days when the student had no prior mark (leave-only register).
+UNMARKED_PREVIOUS = ""
 
 
 class LeaveError(ValidationError):
@@ -246,75 +251,49 @@ def submit_teacher_leave(*, actor, from_date, to_date, reason):
     return leave
 
 
-def _office_actor_for_leave(school, preferred):
-    """Prefer preferred actor; fall back to an admin for late register opens."""
-    if preferred.role in (User.Role.ADMIN, User.Role.COORDINATOR):
-        return preferred
-    return (
-        User.objects.filter(
-            school=school,
-            role__in=(User.Role.ADMIN, User.Role.COORDINATOR),
-            is_active=True,
-            archived_at__isnull=True,
-        )
-        .order_by("pk")
-        .first()
-        or preferred
-    )
-
-
 def _leave_approved_reason(leave):
-    """Workflow AuditEvent note for the On leave revision (approver is the event actor)."""
+    """Workflow AuditEvent note / WorkItem.reason suffix for leave attendance."""
     return f"Leave {leave.pk} approved"
 
 
-def _ensure_live_with_on_leave(actor, section, day, student, leave):
-    """Open a past/missing register if needed, then revise On leave as the leave approver.
+def _publish_leave_only_register(actor, section, day, student, leave):
+    """Publish a leave-only register: On leave for this student, no marks for anyone else.
 
-    Late-entry open may use an office account for permission only. The On leave
-    revision and its AuditEvents always use ``actor`` (the leave approver) and
-    name the leave request id in the reason.
+    Labelled ``Not taken (opened for leave only)``. Other students stay Not marked and
+    are excluded from that day's attendance % denominator. Audit actor is the leave
+    approver.
     """
-    opener = actor
-    if day < school_today() and actor.role == User.Role.TEACHER:
-        opener = _office_actor_for_leave(section.school, actor)
-    try:
-        item = ensure_register(opener, section, day)
-    except (WorkflowError, PermissionDenied) as exc:
-        admin = (
-            User.objects.filter(
-                school=section.school,
-                role=User.Role.ADMIN,
-                is_active=True,
-                archived_at__isnull=True,
-            )
-            .order_by("pk")
-            .first()
-        )
-        if admin is None or admin.pk == opener.pk:
-            raise LeaveError(str(exc)) from exc
-        item = ensure_register(admin, section, day)
-        opener = admin
-
-    if item.state != item.State.PUBLISHED or item.superseded_at is not None:
-        # Publish defaults (Present) first — do not bake On leave into this submit,
-        # so the leave revision AuditEvents name the real approver and leave id.
-        try:
-            item = submit(item, actor)
-        except (WorkflowError, PermissionDenied):
-            item = submit(item, opener)
-
-    return revise_attendance_for_leave(
-        item,
-        actor,
-        student,
-        AttendanceMark.Status.ON_LEAVE,
-        _leave_approved_reason(leave),
+    late_entry = day < school_today()
+    if actor.role == User.Role.TEACHER:
+        owner = actor
+    elif section.class_teacher_id and section.class_teacher.user_id:
+        owner = section.class_teacher.user
+    else:
+        owner = actor
+    reason = f"{LEAVE_ONLY_REASON}. {_leave_approved_reason(leave)}"
+    item = create_item(
+        actor=actor,
+        owner=owner,
+        school=section.school,
+        kind=WorkItem.Kind.ATTENDANCE,
+        title=f"{section.label} · {day.isoformat()}",
+        section=section,
+        day=day,
+        late_entry=late_entry,
     )
+    item.reason = reason
+    item.save(update_fields=["reason", "updated_at", "lock_version"])
+    AttendanceMark.objects.create(
+        school=section.school,
+        work_item=item,
+        student=student,
+        status=AttendanceMark.Status.ON_LEAVE,
+    )
+    return submit(item, actor)
 
 
 def _apply_student_attendance(actor, leave):
-    """Set On leave via revision for each working day; store previous statuses for reverse."""
+    """Set On leave via revision (or leave-only register) for each working day."""
     student = leave.student
     section = student.section
     if section is None:
@@ -324,12 +303,12 @@ def _apply_student_attendance(actor, leave):
     for day in working_days_in_range(leave.school, leave.from_date, leave.to_date):
         live = live_version(section, day)
         if live is None:
-            # No register yet: open one and mark On leave (previous = present default).
-            applied[day.isoformat()] = AttendanceMark.Status.PRESENT
-            _ensure_live_with_on_leave(actor, section, day, student, leave)
+            # No register: leave-only live item — other students remain unmarked.
+            applied[day.isoformat()] = UNMARKED_PREVIOUS
+            _publish_leave_only_register(actor, section, day, student, leave)
             continue
         mark = AttendanceMark.objects.filter(work_item=live, student=student).first()
-        previous = mark.status if mark else AttendanceMark.Status.PRESENT
+        previous = mark.status if mark else UNMARKED_PREVIOUS
         if previous == AttendanceMark.Status.ON_LEAVE:
             applied[day.isoformat()] = previous
             continue
@@ -362,7 +341,11 @@ def _reverse_student_attendance(actor, leave):
         mark = AttendanceMark.objects.filter(work_item=live, student=student).first()
         if mark is None or mark.status != AttendanceMark.Status.ON_LEAVE:
             continue
-        restore = previous if previous in AttendanceMark.Status.values else AttendanceMark.Status.PRESENT
+        if previous in AttendanceMark.Status.values:
+            restore = previous
+        else:
+            # Was unmarked (leave-only register) — clear the mark again.
+            restore = None
         revise_attendance_for_leave(
             live,
             actor,

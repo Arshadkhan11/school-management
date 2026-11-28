@@ -738,23 +738,25 @@ def record_late_arrival(item, actor, student, note=""):
 
 
 def revise_attendance_for_leave(item, actor, student, new_status, reason):
-    """Publish a superseding revision that sets one student's mark for leave apply/reverse.
+    """Publish a superseding revision that sets or clears one student's mark for leave.
 
-    Uses the same revision/supersede path as late arrival and corrections. Leave already
-    has maker-checker on the leave request, so this revision publishes in one step.
+    ``new_status`` may be a normal mark, or ``None`` / ``""`` to remove the mark
+    (restore "Not marked" on a leave-only register). Leave already has maker-checker
+    on the leave request, so this revision publishes in one step.
     """
-    from school.models import AttendanceMark, Student
+    from school.models import AttendanceMark, LEAVE_ONLY_REASON, Student, is_leave_only_register
 
     reason = " ".join((reason or "").split())
     if not reason:
         raise WorkflowError("A leave attendance change needs a reason.")
+    clear_mark = new_status in (None, "")
     allowed = {
         AttendanceMark.Status.PRESENT,
         AttendanceMark.Status.ABSENT,
         AttendanceMark.Status.LATE,
         AttendanceMark.Status.ON_LEAVE,
     }
-    if new_status not in allowed:
+    if not clear_mark and new_status not in allowed:
         raise WorkflowError("Choose Present, Absent, Late, or On leave.")
     with transaction.atomic():
         item = _lock(item)
@@ -788,13 +790,20 @@ def revise_attendance_for_leave(item, actor, student, new_status, reason):
         old_marks = {
             m.student_id: m.status for m in AttendanceMark.objects.filter(work_item=item)
         }
-        if student_obj.pk not in old_marks:
-            raise WorkflowError("That student has no mark on this register.")
-        if old_marks[student_obj.pk] == new_status:
-            return item
-        new_marks = dict(old_marks)
-        new_marks[student_obj.pk] = new_status
+        if clear_mark:
+            if student_obj.pk not in old_marks:
+                return item
+            new_marks = {sid: status for sid, status in old_marks.items() if sid != student_obj.pk}
+        else:
+            if old_marks.get(student_obj.pk) == new_status:
+                return item
+            new_marks = dict(old_marks)
+            new_marks[student_obj.pk] = new_status
         now = timezone.now()
+        # Preserve leave-only labelling when clearing back to unmarked on that register.
+        revision_reason = reason[:500]
+        if clear_mark and is_leave_only_register(item):
+            revision_reason = (item.reason or LEAVE_ONLY_REASON)[:500]
         revision = WorkItem.objects.create(
             school=item.school,
             kind=item.kind,
@@ -807,16 +816,22 @@ def revise_attendance_for_leave(item, actor, student, new_status, reason):
             state=WorkItem.State.DRAFT,
             revision=item.revision + 1,
             supersedes=item,
-            reason=reason[:500],
+            reason=revision_reason,
             created_by=item.created_by,
             submitted_by=actor,
             submitted_at=now,
             edit_until=item.edit_until,
         )
         _copy_attendance_marks(item, revision)
-        AttendanceMark.objects.filter(work_item=revision, student=student_obj).update(
-            status=new_status
-        )
+        if clear_mark:
+            AttendanceMark.objects.filter(work_item=revision, student=student_obj).delete()
+        else:
+            AttendanceMark.objects.update_or_create(
+                school=revision.school,
+                work_item=revision,
+                student=student_obj,
+                defaults={"status": new_status},
+            )
         _record(
             revision,
             actor,

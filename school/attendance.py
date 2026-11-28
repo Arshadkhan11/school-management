@@ -299,6 +299,8 @@ def tally(item):
 
 
 def child_mark(student, day):
+    from .models import is_leave_only_register
+
     status = day_status(student.school, day)
     if not status["working"]:
         if status["reason"] == "holiday":
@@ -320,12 +322,22 @@ def child_mark(student, day):
     if mark is None:
         mark = AttendanceMark.objects.filter(work_item=item, student=student).first()
     if mark is None:
-        return {"word": "Not marked yet", "tone": "later", "mark": None, "item": item}
+        word = "Not marked yet"
+        if is_leave_only_register(item):
+            word = "Not marked yet"
+        return {
+            "word": word,
+            "tone": "later",
+            "mark": None,
+            "item": item,
+            "leave_only": is_leave_only_register(item),
+        }
     return {
         "word": mark.get_status_display(),
         "tone": STATUS_TONE[mark.status],
         "mark": mark,
         "item": item,
+        "leave_only": is_leave_only_register(item),
     }
 
 

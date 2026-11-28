@@ -21,6 +21,9 @@
         Submitted by {{ item.submitted_by.full_name }} at {{ item.submitted_at|date:"g:i a" }}.
       {% endif %}
     </p>
+    {% if leave_only_label %}
+      <p class="result-count"><strong>{{ leave_only_label }}</strong></p>
+    {% endif %}
     {% if cover_label %}
       <p class="result-count">{{ cover_label }}.</p>
     {% endif %}
@@ -29,6 +32,9 @@
       {% include "components/chip.html" with tone="ready" label="Submitted (live)" only %}
       {{ counts.present }} present, {{ counts.absent }} absent, {{ counts.late }} late, {{ counts.on_leave }} on leave.
     </p>
+    {% if leave_only_label %}
+      <p class="result-count"><strong>{{ leave_only_label }}</strong></p>
+    {% endif %}
     {% if cover_label %}
       <p class="result-count">{{ cover_label }}.</p>
     {% endif %}

@@ -806,8 +806,9 @@ class VerificationNSupport(Phase7bcVerificationBase):
 
 class VerificationPastDayPath(Phase7bcVerificationBase):
     def test_past_day_leave_audit_records_real_approver_and_leave_id(self):
-        """On leave revision AuditEvents name the leave approver, leave id, and 'approved'."""
+        """Leave-only register AuditEvents name the leave approver, leave id, and 'approved'."""
         from school.calendar import is_working_day
+        from school.models import LEAVE_ONLY_REASON, is_leave_only_register
 
         day = self.today - timedelta(days=1)
         for _ in range(10):
@@ -827,20 +828,26 @@ class VerificationPastDayPath(Phase7bcVerificationBase):
         approve_leave(self.teacher.user, leave)
         live = live_version(self.section, day)
         self.assertIsNotNone(live)
-        self.assertEqual(live.supersedes_id is not None, True)
+        self.assertTrue(is_leave_only_register(live))
+        self.assertIn(LEAVE_ONLY_REASON, live.reason)
+        self.assertIn(f"Leave {leave.pk}", live.reason)
         self.assertEqual(
             AttendanceMark.objects.get(work_item=live, student=self.aisha).status,
             AttendanceMark.Status.ON_LEAVE,
         )
+        # Classmates have no mark rows.
+        self.assertFalse(
+            AttendanceMark.objects.filter(work_item=live, student=self.vihaan).exists()
+        )
         leave_events = list(
             AuditEvent.objects.filter(item=live).select_related("actor").order_by("pk")
         )
-        self.assertTrue(leave_events, "expected AuditEvent rows on the On leave revision")
-        notes = " ".join(e.note or "" for e in leave_events)
-        self.assertIn(f"Leave {leave.pk}", notes)
-        self.assertIn("approved", notes.lower())
-        # CREATE + PUBLISH on the revision must be the leave approver (class teacher),
-        # not a substituted office account used only to open the late register.
+        self.assertTrue(leave_events, "expected AuditEvent rows on the leave-only register")
+        blob = " ".join(
+            f"{e.note or ''}{e.new_value or ''}" for e in leave_events
+        )
+        self.assertIn(f"Leave {leave.pk}", blob)
+        self.assertIn("approved", blob.lower())
         for event in leave_events:
             self.assertEqual(
                 event.actor_id,
@@ -891,3 +898,118 @@ class VerificationPastDayPath(Phase7bcVerificationBase):
         # can_open_late_entry remains False for the teacher even after leave created a register
         # (live already exists → late entry closed anyway).
         self.assertFalse(can_open_late_entry(self.teacher.user, self.section, day))
+
+
+class VerificationLeaveOnlyRegister(Phase7bcVerificationBase):
+    """Past-day leave with no register: classmates stay Not marked; correction fills later."""
+
+    def _past_working_day(self):
+        from school.calendar import is_working_day
+
+        day = self.today - timedelta(days=1)
+        for _ in range(10):
+            if is_working_day(self.school, day):
+                return day
+            day -= timedelta(days=1)
+        self.fail("no past working day in window")
+
+    def test_other_students_not_present_percent_and_parent_view(self):
+        from school.attendance import child_mark
+        from school.models import LEAVE_ONLY_REASON, is_leave_only_register
+
+        day = self._past_working_day()
+        leave = submit_student_leave(
+            actor=self.parent,
+            student=self.aisha,
+            from_date=day,
+            to_date=day,
+            reason="Clinic",
+        )
+        approve_leave(self.teacher.user, leave)
+        live = live_version(self.section, day)
+        self.assertTrue(is_leave_only_register(live))
+        self.assertTrue(live.reason.startswith(LEAVE_ONLY_REASON))
+        # Other students: no mark row, never Present.
+        self.assertFalse(
+            AttendanceMark.objects.filter(work_item=live, student=self.vihaan).exists()
+        )
+        self.assertEqual(
+            list(
+                AttendanceMark.objects.filter(work_item=live).values_list(
+                    "student_id", "status"
+                )
+            ),
+            [(self.aisha.pk, AttendanceMark.Status.ON_LEAVE)],
+        )
+        vihaan_view = child_mark(self.vihaan, day)
+        self.assertEqual(vihaan_view["word"], "Not marked yet")
+        self.assertIsNone(vihaan_view["mark"])
+        aisha_view = child_mark(self.aisha, day)
+        self.assertEqual(aisha_view["word"], "On leave")
+
+        report = build_monthly_report(self.section, day.year, day.month)
+        vihaan_row = next(r for r in report["rows"] if r["student"].pk == self.vihaan.pk)
+        aisha_row = next(r for r in report["rows"] if r["student"].pk == self.aisha.pk)
+        self.assertEqual(vihaan_row["present"], 0)
+        self.assertGreaterEqual(vihaan_row["leave_only_unmarked"], 1)
+        # That leave-only unmarked day is excluded from denom.
+        self.assertEqual(
+            vihaan_row["effective_days"],
+            vihaan_row["working_days"] - vihaan_row["on_leave"] - vihaan_row["leave_only_unmarked"],
+        )
+        self.assertEqual(aisha_row["on_leave"], 1)
+
+        self.client.force_login(self.teacher.user)
+        page = self.client.get(
+            reverse("attendance_section_day", args=[self.section.pk, day.isoformat()])
+        )
+        self.assertContains(page, LEAVE_ONLY_REASON)
+
+    def test_later_correction_creates_revision_not_inplace(self):
+        from workflow.services import approve as wf_approve
+        from workflow.services import request_correction
+
+        day = self._past_working_day()
+        leave = submit_student_leave(
+            actor=self.parent,
+            student=self.aisha,
+            from_date=day,
+            to_date=day,
+            reason="Trip",
+        )
+        approve_leave(self.teacher.user, leave)
+        live = live_version(self.section, day)
+        live_pk = live.pk
+        old_aisha = AttendanceMark.objects.get(work_item=live, student=self.aisha)
+        old_status = old_aisha.status
+        # Force outside edit window so correction is required.
+        WorkItem.objects.filter(pk=live.pk).update(
+            edit_until=timezone.now() - timedelta(hours=1)
+        )
+        live.refresh_from_db()
+        corr = request_correction(live, self.teacher.user, "Take full attendance")
+        edit_attendance_marks(
+            corr,
+            self.teacher.user,
+            {
+                self.aisha.pk: AttendanceMark.Status.PRESENT,
+                self.vihaan.pk: AttendanceMark.Status.ABSENT,
+            },
+        )
+        submit(corr, self.teacher.user)
+        published = wf_approve(WorkItem.objects.get(pk=corr.pk), self.coordinator, note="ok")
+        self.assertTrue(published.is_live)
+        self.assertEqual(published.supersedes_id, live_pk)
+        live.refresh_from_db()
+        self.assertIsNotNone(live.superseded_at)
+        # Original leave-only mark row unchanged.
+        old_aisha.refresh_from_db()
+        self.assertEqual(old_aisha.status, old_status)
+        # New live has full marks.
+        self.assertEqual(
+            AttendanceMark.objects.get(work_item=published, student=self.vihaan).status,
+            AttendanceMark.Status.ABSENT,
+        )
+        from school.models import is_leave_only_register
+
+        self.assertFalse(is_leave_only_register(published))

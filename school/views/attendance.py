@@ -395,6 +395,9 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             )
             return redirect("attendance")
     display = item or live
+    from ..models import LEAVE_ONLY_REASON, is_leave_only_register
+
+    leave_only_label = LEAVE_ONLY_REASON if is_leave_only_register(display) else ""
     mode = editor_mode(request.user, display)
     if read_only:
         mode = {
@@ -443,6 +446,7 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             and status["working"]
             and can_start_cover(request.user, section, day),
             "cover_label": cover_item.cover_label if cover_item and cover_item.is_cover else "",
+            "leave_only_label": leave_only_label,
             "correction_form": CorrectionForm(),
             "late_arrival_form": late_form,
             "direct_correction_form": DirectCorrectionForm(),

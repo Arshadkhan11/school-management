@@ -11,12 +11,14 @@ from workflow.models import WorkItem
 
 from .attendance import STATUS_LABEL, active_students
 from .calendar import day_status, is_working_day, record_school_audit, working_days_in_range
-from .models import AttendanceMark, SchoolAuditEvent
+from .models import AttendanceMark, SchoolAuditEvent, is_leave_only_register
 
 
 PERCENT_NOTE = (
-    "Attendance % = (present + late) ÷ (working days − approved leave days). "
-    "Approved leave is shown as On leave and is excluded from the denominator."
+    "Attendance % = (present + late) ÷ (working days − approved leave days − "
+    "days opened for leave only with no mark for this student). "
+    "Approved leave is On leave. Leave-only registers leave classmates Not marked "
+    "and do not count those classmates in the denominator for that day."
 )
 
 
@@ -64,6 +66,7 @@ def build_monthly_report(section, year, month):
     rows = []
     for student in students:
         present = absent = late = on_leave = 0
+        leave_only_unmarked = 0
         grid = []
         for day in days:
             if not is_working_day(section.school, day):
@@ -80,6 +83,13 @@ def build_monthly_report(section, year, month):
                     )
                     if mark is None:
                         cell = {"code": "none", "label": "Not marked", "tone": "later"}
+                        if is_leave_only_register(item):
+                            leave_only_unmarked += 1
+                            cell = {
+                                "code": "leave_only",
+                                "label": "Not marked",
+                                "tone": "later",
+                            }
                     else:
                         cell = {
                             "code": mark.status,
@@ -96,9 +106,9 @@ def build_monthly_report(section, year, month):
                             on_leave += 1
             grid.append({"day": day, **cell})
         marked = present + absent + late + on_leave
-        # Phase 7c: (present + late) / (working days − approved-leave days).
+        # (present + late) / (working − on_leave − leave-only unmarked for this student).
         working_count = len(working)
-        denom = working_count - on_leave
+        denom = working_count - on_leave - leave_only_unmarked
         attended = present + late
         percent = round((attended / denom) * 100, 1) if denom > 0 else 0.0
         rows.append(
@@ -109,6 +119,7 @@ def build_monthly_report(section, year, month):
                 "absent": absent,
                 "late": late,
                 "on_leave": on_leave,
+                "leave_only_unmarked": leave_only_unmarked,
                 "effective_days": denom,
                 "marked_days": marked,
                 "percent": percent,
