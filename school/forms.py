@@ -378,7 +378,8 @@ class TeacherForm(StyledForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        taken = User.objects.filter(email__iexact=email)
+        # Unique within this school only — never probe other schools' logins.
+        taken = User.objects.filter(school=self.school, email__iexact=email)
         if self.instance is not None:
             taken = taken.exclude(pk=self.instance.user_id)
         if taken.exists():
@@ -506,7 +507,7 @@ class ParentForm(StyledForm):
 
     def clean_email(self):
         email = self.cleaned_data["email"].strip().lower()
-        taken = User.objects.filter(email__iexact=email)
+        taken = User.objects.filter(school=self.school, email__iexact=email)
         if self.instance is not None:
             taken = taken.exclude(pk=self.instance.pk)
         if taken.exists():

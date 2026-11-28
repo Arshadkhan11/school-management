@@ -215,7 +215,36 @@ class HealthMetricsSplitTests(TestCase):
         self.assertNotIn("X-Notify-Pending", health)
         self.client.force_login(self.admin)
         metrics = self.client.get("/internal/metrics/")
-        self.assertGreaterEqual(metrics.json()["notify_pending"], 1)
+        body = metrics.json()
+        self.assertEqual(body["scope"], "school")
+        self.assertGreaterEqual(body["notify_pending"], 1)
+
+    def test_school_metrics_exclude_other_school_queue(self):
+        other = open_school("Lakeview Academy", "lakeview")
+        with tenant_context(other):
+            SchoolSettings.objects.get_or_create(school=other)
+            other_parent = make_user(
+                other, "Other P", "op@lakeview.test", User.Role.PARENT, "P900002"
+            )
+            enqueue_notification(
+                school=other,
+                recipient=other_parent,
+                event_type=Notification.EventType.LEAVE_DECIDED,
+                title="Other",
+                body="Body",
+                idempotency_key="phase9a-metrics-other",
+                channels={NotificationDelivery.Channel.EMAIL},
+            )
+            NotificationDelivery.objects.filter(
+                notification__idempotency_key="phase9a-metrics-other"
+            ).update(next_attempt_at=timezone.now() + timedelta(hours=2))
+        self.client.force_login(self.admin)
+        # Sunrise has no pending of its own in this test.
+        body = self.client.get("/internal/metrics/").json()
+        self.assertEqual(body["scope"], "school")
+        self.assertEqual(body["notify_pending"], 0)
+        global_depth = queue_depth()
+        self.assertGreaterEqual(global_depth["pending"], 1)
 
 
 class CrossTenantIdorTests(TestCase):
@@ -261,6 +290,34 @@ class CrossTenantIdorTests(TestCase):
         self.client.force_login(self.admin)
 
     def test_other_school_pks_hidden(self):
+        from school.models import CalendarEntry, LeaveRequest, Notification
+
+        with tenant_context(self.other):
+            leave = LeaveRequest.objects.create(
+                school=self.other,
+                kind=LeaveRequest.Kind.STUDENT,
+                status=LeaveRequest.Status.SUBMITTED,
+                student=self.other_student,
+                submitted_by=self.other_parent,
+                from_date=timezone.localdate(),
+                to_date=timezone.localdate(),
+                reason="Away",
+            )
+            cal = CalendarEntry.objects.create(
+                school=self.other,
+                name="Other holiday",
+                entry_type=CalendarEntry.EntryType.HOLIDAY,
+                start_date=timezone.localdate(),
+                end_date=timezone.localdate(),
+            )
+            note = Notification.objects.create(
+                school=self.other,
+                recipient=self.other_parent,
+                event_type=Notification.EventType.LEAVE_DECIDED,
+                title="Secret",
+                body="Body",
+                idempotency_key="phase9a-idor-note",
+            )
         targets = [
             reverse("student_edit", args=[self.other_student.pk]),
             reverse("teacher_edit", args=[self.other_teacher.pk]),
@@ -269,6 +326,11 @@ class CrossTenantIdorTests(TestCase):
             reverse("attendance_section", args=[self.other_section.pk]),
             reverse("workflow_item", args=[self.other_item.pk]),
             reverse("school_user_reset", args=[self.other_parent.pk]),
+            reverse("leave_detail", args=[leave.pk]),
+            reverse("school_calendar_edit", args=[cal.pk]),
+            reverse("notification_open", args=[note.pk]),
+            reverse("timetable_print_class", args=[self.other_section.pk]),
+            reverse("timetable_print_teacher", args=[self.other_teacher.pk]),
         ]
         for url in targets:
             status = self.client.get(url).status_code

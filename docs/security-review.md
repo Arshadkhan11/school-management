@@ -18,24 +18,34 @@
 | M4 | **Medium** | XSS surface | `mark_safe` in icon tag + workflow chip | **Reviewed, remains documented** — icons from on-disk SVG with name allowlist; chip HTML from controlled template context |
 | M5 | **Medium** | Dependencies | Unpinned / unhashed requirements | **Partially fixed** — versions pinned; hash pinning still on checklist |
 | M6 | **Medium** | Bandit B608 | `seed.py` builds `DELETE FROM {name}` | **Accepted risk** — table names from a fixed whitelist constant, not request input |
+| M7 | **Medium** | Tenant | School admin metrics returned **global** notify queue depth | **Fixed** — school staff get `scope=school` counts; platform only sees global |
+| M8 | **Medium** | Tenant | Teacher/parent email uniqueness queried across all schools (oracle) | **Fixed** — `clean_email` scoped to `school=self.school` |
+| M9 | **Medium** | Uploads | MIME sniff may fall back to extension after magic fails | **Remains** — mitigated by `as_attachment` + nosniff; tighten sniff later |
+| M10 | **Medium** | Uploads | No reverse-proxy request-body cap before Django `read()` | **Remains** — add Caddy `request_body` limits before go-live |
 | L1 | **Low** | Rate limits | No dedicated login HTTP rate limit beyond axes lockout | **Remains** — axes (5 fails / 15 min / username+IP) + Cloudflare; optional edge rate limit later |
 | L2 | **Low** | Password reset | No public self-serve reset endpoint (admin-initiated only) | **OK** — N/A for public rate-limit surface |
 | L3 | **Low** | Secrets in history | Working tree clean; gitleaks not yet required in CI | **Remains** — add gitleaks to CI before go-live |
+| L4 | **Low** | Design | `User` has no `TenantManager` (nullable school for platform) | **Accepted** — intentional; always filter by school/host in views |
+| L5 | **Low** | IDOR coverage | Leave/calendar/notification/print paths thinner in older tests | **Fixed** — Phase 9a IDOR targets extended (views already school-filtered) |
 
 ## What was fixed
 
 1. **Health split** — `school/views/health.py`: public `/health` empty body; `/internal/metrics/` for admin/coordinator/platform.
-2. **CSP + security headers** — `school/security_headers.py` wired into `MIDDLEWARE`.
-3. **Session hardening** — 12h age, save-every-request; Secure cookies when DEBUG off; HttpOnly session cookie; SameSite=Lax.
-4. **HSTS preload** enabled when not DEBUG/tests.
-5. **Authorization sweep + IDOR + session host + logout/password-session tests** — `school/tests/test_phase9a_security.py`.
-6. **Phase 8a tests** updated to assert bare health + metrics JSON.
-7. **Restore drill** executed with real encrypted dump → scratch Postgres; login verified.
-8. **RPO/RTO** recorded in `docs/runbook.md`.
-9. **Load script** — `scripts/load_morning_rush.py` (40 teachers + 300 parents).
-10. **Requirements** pinned to exact versions used in this review.
-11. **`pip-audit`** — no known vulnerabilities.
-12. **`scripts/check-secrets.sh`** — passed on working tree.
+2. **School-scoped metrics** — school staff no longer see other schools' queue depths (`queue_depth(school=…)`).
+3. **Email uniqueness** scoped per school on teacher/parent forms (no cross-school oracle).
+4. **CSP + security headers** — `school/security_headers.py` wired into `MIDDLEWARE`.
+5. **Session hardening** — 12h age, save-every-request; Secure cookies when DEBUG off; HttpOnly session cookie; SameSite=Lax.
+6. **HSTS preload** enabled when not DEBUG/tests.
+7. **Authorization sweep + IDOR + session host + logout/password-session tests** — `school/tests/test_phase9a_security.py`.
+8. **Phase 8a tests** updated to assert bare health + metrics JSON.
+9. **Restore drill** executed with real encrypted dump → scratch Postgres; login verified.
+10. **RPO/RTO** recorded in `docs/runbook.md`.
+11. **Load script** — `scripts/load_morning_rush.py` (40 teachers + 300 parents).
+12. **Requirements** pinned to exact versions used in this review.
+13. **`pip-audit`** — no known vulnerabilities.
+14. **`scripts/check-secrets.sh`** — passed on working tree.
+
+Scan notes folded in from [Tenant isolation model scan](bc-d5c6316b-a6d9-5842-afac-7bee2cfdd99b), [Scan tenant models and isolation](bc-c5f64a44-740f-538b-9750-0e63520a37b8), and [Scan safe/csrf/uploads/secrets](bc-cd1a6528-3252-5eb4-9764-a7644b7738c0).
 
 ## Auth / web security confirmation
 
@@ -105,6 +115,8 @@ Parent home stayed around **14 SQL statements** (students, work items, calendar,
 - [ ] Load test against staging with real Gunicorn workers (not only Django test client)
 - [ ] Review CSP reports / tighten `script-src` if needed
 - [ ] Confirm Sentry scrubbing and that `/health` stays bare on the public edge
+- [ ] Caddy/proxy **request body size** caps for uploads
+- [ ] Tighten attachment MIME sniff (reject when magic fails)
 - [ ] Full Postgres test suite green on the release commit
 
 ## Tests added

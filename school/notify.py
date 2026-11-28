@@ -616,16 +616,28 @@ def mark_all_read(user):
     ).update(read_at=timezone.now())
 
 
-def queue_depth():
-    """Cross-tenant queue depth + hook failures for health/metrics."""
-    pending = NotificationDelivery.unscoped.filter(
-        status=NotificationDelivery.Status.PENDING
-    ).count()
-    failed = NotificationDelivery.unscoped.filter(
-        status=NotificationDelivery.Status.FAILED
-    ).count()
+def queue_depth(*, school=None):
+    """Queue depth + hook failures for ops metrics.
+
+    Pass ``school`` to count only that school's deliveries (school admin view).
+    Omit it for platform-wide depth (platform staff only).
+    """
+    if school is None:
+        pending_qs = NotificationDelivery.unscoped.filter(
+            status=NotificationDelivery.Status.PENDING
+        )
+        failed_qs = NotificationDelivery.unscoped.filter(
+            status=NotificationDelivery.Status.FAILED
+        )
+    else:
+        pending_qs = NotificationDelivery.unscoped.filter(
+            school_id=school.pk, status=NotificationDelivery.Status.PENDING
+        )
+        failed_qs = NotificationDelivery.unscoped.filter(
+            school_id=school.pk, status=NotificationDelivery.Status.FAILED
+        )
     return {
-        "pending": pending,
-        "failed": failed,
+        "pending": pending_qs.count(),
+        "failed": failed_qs.count(),
         "hook_failures": notify_hook_failure_count(),
     }
