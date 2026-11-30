@@ -313,7 +313,12 @@ def purge_child_personal_data(*, actor, hold: ChildDeletionHold) -> ChildDeletio
         raise DataRightsError("Refuse purge while a dispute flag is set.")
     if timezone.now() < hold.hold_until:
         raise DataRightsError("The 30-day hold is still active.")
+    from django.db.models import Q
+
+    from school.models import Notification
+
     student = hold.student
+    old_name = student.full_name
     student.full_name = f"Removed student {student.pk}"
     student.guardian_name = ""
     student.guardian_phone = ""
@@ -328,7 +333,15 @@ def purge_child_personal_data(*, actor, hold: ChildDeletionHold) -> ChildDeletio
             "personal_data_purged_at",
         ]
     )
-    # Scrub parent emails only if this was their only linked child — keep usernames for audit.
+    # Scrub personal text from notifications that named this child; keep delivery rows.
+    name_q = Q(title__icontains=old_name) | Q(body__icontains=old_name) if old_name else Q(pk__in=[])
+    for note in Notification.objects.filter(school=hold.school).filter(
+        Q(source_type="student", source_id=student.pk) | name_q
+    ):
+        note.title = f"Notice about student {student.pk}"
+        note.body = "Personal details removed after a deletion request."
+        note.save(update_fields=["title", "body"])
+    # Marks, attendance, and leave rows stay (anonymised via student FK); no delete.
     hold.status = ChildDeletionHold.Status.PURGED
     hold.purged_at = timezone.now()
     hold.save(update_fields=["status", "purged_at"])

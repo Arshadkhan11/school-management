@@ -1351,9 +1351,8 @@ class NotificationDelivery(TenantModel):
     class Channel(models.TextChoices):
         IN_APP = "in_app", "In-app"
         EMAIL = "email", "Email"
-        # Extension points (not used in Phase 8a):
-        # WHATSAPP = "whatsapp", "WhatsApp"
-        # PUSH = "push", "Push"
+        # Optional; never in DEFAULT_CHANNELS. Requires WhatsApp consent (see privacy.parent_allows_purpose).
+        WHATSAPP = "whatsapp", "WhatsApp"
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
@@ -1528,6 +1527,14 @@ class ConsentPurpose(models.TextChoices):
 REQUIRED_CONSENT_PURPOSES = frozenset({ConsentPurpose.CORE_SCHOOL_SERVICE})
 
 
+class ConsentRecordQuerySet(AppendOnlyQuerySet):
+    pass
+
+
+class ConsentRecordManager(TenantManager):
+    queryset_class = ConsentRecordQuerySet
+
+
 class ConsentRecord(AppendOnlyMixin, TenantModel):
     """Append-only consent given by a parent/guardian for a child and notice version."""
 
@@ -1549,6 +1556,9 @@ class ConsentRecord(AppendOnlyMixin, TenantModel):
     # Explicit: consent is by the parent/guardian, not the child.
     given_by_parent_guardian = models.BooleanField(default=True)
     at = models.DateTimeField(auto_now_add=True)
+
+    objects = ConsentRecordManager()
+    unscoped = UnscopedManager.from_queryset(ConsentRecordQuerySet)()
 
     class Meta:
         ordering = ["-at", "-pk"]

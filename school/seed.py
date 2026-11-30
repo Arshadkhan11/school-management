@@ -270,13 +270,30 @@ def seed_demo(*, allow_production=False):
             )
             seed_holidays(lakeview, today.year)
         # Platform DRAFT privacy text + a published copy for each sample school.
-        from school.privacy import copy_draft_to_school, ensure_platform_draft, publish_notice
+        # Demo parents get core consent so seeded dashboards work without the gate.
+        from school.models import ConsentPurpose, ParentLink, User as SeedUser
+        from school.privacy import (
+            copy_draft_to_school,
+            ensure_platform_draft,
+            publish_notice,
+            record_consent_batch,
+        )
 
         ensure_platform_draft()
         for school in (sunrise, lakeview):
             with tenant_context(school):
                 notice = copy_draft_to_school(school=school, actor=None)
                 publish_notice(school=school, notice=notice, actor=None)
+                for parent in SeedUser.objects.filter(school=school, role=SeedUser.Role.PARENT):
+                    if not ParentLink.objects.filter(school=school, parent=parent).exists():
+                        continue
+                    record_consent_batch(
+                        school=school,
+                        parent=parent,
+                        notice=notice,
+                        decisions={ConsentPurpose.CORE_SCHOOL_SERVICE: True},
+                        source_ip="",
+                    )
         _superuser, super_device, super_code, super_codes = _platform_user(
             "super", "Arun Mehta", User.Role.PLATFORM_SUPERUSER, credentials
         )

@@ -154,6 +154,28 @@ def parent_needs_consent(parent) -> bool:
     return False
 
 
+def parent_allows_purpose(parent, student, purpose, *, notice=None) -> bool:
+    """True when the latest decision for this purpose on the current notice is granted.
+
+    Optional purposes (WhatsApp, AI) default to off. Callers that would use those
+    features must check this before reading or sending child data for that purpose.
+    """
+    if parent is None or student is None:
+        return False
+    if parent.school_id is None or parent.school_id != student.school_id:
+        return False
+    notice = notice or current_published_notice(parent.school)
+    if notice is None:
+        return False
+    row = latest_decision(parent.school, parent, student, purpose, notice=notice)
+    return row is not None and row.decision == ConsentRecord.Decision.GRANTED
+
+
+def ai_features_allowed_for_child(*, parent, student) -> bool:
+    """Gate for any AI feature that would use a child's data. Off unless consented."""
+    return parent_allows_purpose(parent, student, ConsentPurpose.AI_FEATURES)
+
+
 @transaction.atomic
 def record_consent_batch(
     *,

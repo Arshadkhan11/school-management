@@ -530,6 +530,84 @@ class IsolationTests(PhaseCase):
                 count=0,
             )
 
+        def privacy_notice_row(school, mark):
+            from school.models import PrivacyNotice
+
+            return PrivacyNotice.objects.create(
+                school=school,
+                version=f"v-{mark}",
+                language="en",
+                title=f"Notice {mark}",
+                body="DRAFT body",
+                status=PrivacyNotice.Status.DRAFT,
+            )
+
+        def consent_record_row(school, mark):
+            from school.models import ConsentPurpose, ConsentRecord, PrivacyNotice
+
+            notice = (
+                PrivacyNotice.objects.filter(school=school).first()
+                or privacy_notice_row(school, mark)
+            )
+            if notice.status != PrivacyNotice.Status.PUBLISHED:
+                notice.status = PrivacyNotice.Status.PUBLISHED
+                notice.effective_on = timezone.localdate()
+                notice.published_at = timezone.now()
+                notice.save(update_fields=["status", "effective_on", "published_at"])
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            parent = (
+                User.objects.filter(school=school, role=User.Role.PARENT).first()
+                or make_user(school, f"ParentC {mark}", f"pc{mark}@{school.slug}.test", User.Role.PARENT)
+            )
+            ParentLink.objects.get_or_create(school=school, parent=parent, student=student)
+            return ConsentRecord.objects.create(
+                school=school,
+                parent=parent,
+                student=student,
+                notice=notice,
+                purpose=ConsentPurpose.CORE_SCHOOL_SERVICE,
+                decision=ConsentRecord.Decision.GRANTED,
+                source_ip_masked="127.0.0.0",
+            )
+
+        def data_export_job_row(school, mark):
+            from school.models import DataExportJob
+
+            actor = self.admin if school == self.school else admin_b
+            return DataExportJob.objects.create(
+                school=school,
+                requested_by=actor,
+                request_reference=f"REF-{mark}",
+                status=DataExportJob.Status.PENDING,
+                token=f"export-tok-{school.pk}-{mark}",
+                expires_at=timezone.now() + timedelta(hours=1),
+            )
+
+        def child_deletion_hold_row(school, mark):
+            from school.models import ChildDeletionHold
+
+            actor = self.admin if school == self.school else admin_b
+            student = Student.objects.filter(school=school).first() or student_row(school, mark)
+            return ChildDeletionHold.objects.create(
+                school=school,
+                student=student,
+                requested_by=actor,
+                request_reference=f"CH-{mark}",
+                hold_until=timezone.now() + timedelta(days=30),
+            )
+
+        def school_deletion_hold_row(school, mark):
+            from school.models import SchoolDeletionHold
+
+            actor = self.admin if school == self.school else admin_b
+            return SchoolDeletionHold.objects.create(
+                school=school,
+                requested_by=actor,
+                request_reference=f"SH-{mark}",
+                hold_until=timezone.now() + timedelta(days=30),
+                checklist={"backups_noted": True},
+            )
+
         builders = [
             settings_row,
             teacher_row,
@@ -567,6 +645,11 @@ class IsolationTests(PhaseCase):
             notification_delivery_row,
             notification_preference_row,
             notification_email_cap_counter_row,
+            privacy_notice_row,
+            consent_record_row,
+            data_export_job_row,
+            child_deletion_hold_row,
+            school_deletion_hold_row,
         ]
         seen = set()
         for build in builders:

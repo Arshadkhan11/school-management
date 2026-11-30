@@ -331,6 +331,18 @@ def enqueue_notification(
             for channel in wanted:
                 if not channel_enabled(recipient, event_type, channel):
                     continue
+                # Optional WhatsApp channel: skip unless parent consented for this child.
+                if channel == NotificationDelivery.Channel.WHATSAPP:
+                    from school.models import ConsentPurpose, Student
+                    from school.privacy import parent_allows_purpose
+
+                    child = None
+                    if source_type == "student" and source_id:
+                        child = Student.objects.filter(school=school, pk=source_id).first()
+                    if child is None or not parent_allows_purpose(
+                        recipient, child, ConsentPurpose.WHATSAPP_UPDATES
+                    ):
+                        continue
                 delivery_key = f"{idempotency_key[:180]}:{channel}"
                 status = NotificationDelivery.Status.PENDING
                 next_at = now

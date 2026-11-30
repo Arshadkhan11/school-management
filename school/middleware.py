@@ -245,21 +245,12 @@ class TenantMiddleware:
         return None
 
     def guard_parent_consent(self, request, user):
-        """Parents must accept the current privacy notice before child data pages."""
+        """Parents must accept the current privacy notice before child data pages.
+
+        Until they accept, only the consent flow, logout, and static files are reachable.
+        """
         path = request.path
-        if path.startswith(
-            (
-                "/privacy/",
-                "/consent/",
-                "/account/",
-                "/settings/",
-                "/login/",
-                "/logout/",
-                "/static/",
-                "/health",
-                "/internal/",
-            )
-        ):
+        if path.startswith(("/consent/", "/logout", "/static/")):
             return None
         from school.models import User
         from school.privacy import parent_needs_consent

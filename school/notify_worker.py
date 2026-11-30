@@ -142,10 +142,12 @@ def process_one(delivery: NotificationDelivery) -> str:
             unsub = ""
 
     body = f"{notification.body}{unsub}\n"
+    brand = (getattr(settings, "BRAND_NAME", "") or "").strip()
+    subject = f"[{brand}] {notification.title}" if brand else notification.title
     provider = get_email_provider()
     result = provider.send(
         to_email=email,
-        subject=notification.title,
+        subject=subject,
         body=body,
         school_slug=delivery.school.slug,
         idempotency_key="" if absence_alo else delivery.idempotency_key,
