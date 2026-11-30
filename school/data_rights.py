@@ -304,6 +304,140 @@ def start_child_deletion_hold(*, actor, school, student: Student, request_refere
     return hold
 
 
+def _needles_for_child(*, student: Student, parents: list) -> list[str]:
+    """Distinctive personal strings to scrub (child name + guardian/parent contacts)."""
+    needles = []
+    for value in (
+        student.full_name,
+        student.guardian_name,
+        student.guardian_phone,
+        student.admission_number,
+    ):
+        text = (value or "").strip()
+        if len(text) >= 3:
+            needles.append(text)
+    for parent in parents:
+        for value in (parent.email, parent.phone, parent.full_name):
+            text = (value or "").strip()
+            if len(text) >= 3:
+                needles.append(text)
+    # Deduplicate, longest first so partial overlaps redact cleanly.
+    seen = set()
+    ordered = []
+    for item in sorted(needles, key=len, reverse=True):
+        key = item.casefold()
+        if key not in seen:
+            seen.add(key)
+            ordered.append(item)
+    return ordered
+
+
+def _text_has_needle(value, needles: list[str]) -> bool:
+    if value is None:
+        return False
+    if isinstance(value, (dict, list)):
+        import json
+
+        blob = json.dumps(value, default=str)
+    else:
+        blob = str(value)
+    lower = blob.casefold()
+    return any(n.casefold() in lower for n in needles)
+
+
+def _redact_text(value: str, needles: list[str], replacement: str) -> str:
+    text = value or ""
+    for needle in needles:
+        if not needle:
+            continue
+        # Case-insensitive replace.
+        idx = text.casefold().find(needle.casefold())
+        while idx >= 0:
+            text = text[:idx] + replacement + text[idx + len(needle) :]
+            idx = text.casefold().find(needle.casefold(), idx + len(replacement))
+    return text
+
+
+def _redact_json(value, needles: list[str], replacement: str):
+    if isinstance(value, dict):
+        return {k: _redact_json(v, needles, replacement) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_redact_json(v, needles, replacement) for v in value]
+    if isinstance(value, str):
+        return _redact_text(value, needles, replacement)
+    return value
+
+
+def _force_update(qs, **fields):
+    """Bypass append-only queryset guards for data-rights redaction only."""
+    from django.db.models.query import QuerySet
+
+    return QuerySet.update(qs, **fields)
+
+
+def scan_personal_text_hits(*, school, needles: list[str], ignore_user_ids=None):
+    """Search Char/Text/Email/JSON fields school-wide for personal needles.
+
+    Returns a list of {table, pk, field, sample}. Parent User.email/phone/full_name
+    for ``ignore_user_ids`` (living parent accounts) are skipped as intentional.
+    """
+    from django.apps import apps
+    from django.db import models as dj_models
+
+    ignore_user_ids = set(ignore_user_ids or ())
+    hits = []
+    text_types = (
+        dj_models.CharField,
+        dj_models.TextField,
+        dj_models.EmailField,
+        dj_models.JSONField,
+    )
+    for model in apps.get_models():
+        if model._meta.proxy or model._meta.abstract:
+            continue
+        fields = [
+            f
+            for f in model._meta.get_fields()
+            if getattr(f, "concrete", False) and isinstance(f, text_types)
+        ]
+        if not fields:
+            continue
+        has_school = any(f.name == "school" for f in model._meta.fields)
+        try:
+            if hasattr(model, "unscoped"):
+                qs = model.unscoped.all()
+            else:
+                qs = model.objects.all()
+            if has_school:
+                qs = qs.filter(school_id=school.pk)
+        except Exception:  # noqa: BLE001
+            continue
+        field_names = [f.name for f in fields]
+        for row in qs.only("pk", *field_names).iterator():
+            for field in fields:
+                value = getattr(row, field.name, None)
+                if not _text_has_needle(value, needles):
+                    continue
+                # Living parent account contact details are intentional.
+                if (
+                    model.__name__ == "User"
+                    and row.pk in ignore_user_ids
+                    and field.name in {"email", "phone", "full_name", "username", "login_id"}
+                ):
+                    continue
+                sample = value if isinstance(value, str) else str(value)
+                hits.append(
+                    {
+                        "table": model._meta.db_table,
+                        "model": model.__name__,
+                        "pk": row.pk,
+                        "field": field.name,
+                        "sample": sample[:120],
+                    }
+                )
+    return hits
+
+
 @transaction.atomic
 def purge_child_personal_data(*, actor, hold: ChildDeletionHold) -> ChildDeletionHold:
     _require_platform(actor)
@@ -315,10 +449,27 @@ def purge_child_personal_data(*, actor, hold: ChildDeletionHold) -> ChildDeletio
         raise DataRightsError("The 30-day hold is still active.")
     from django.db.models import Q
 
-    from school.models import Notification
+    from school.models import (
+        Announcement,
+        Notification,
+        NotificationDelivery,
+        ParentLink,
+        ReportCard,
+        SecurityEvent,
+    )
+    from workflow.models import AuditEvent, WorkItem
 
     student = hold.student
+    parents = [
+        link.parent
+        for link in ParentLink.objects.filter(school=hold.school, student=student).select_related(
+            "parent"
+        )
+    ]
+    needles = _needles_for_child(student=student, parents=parents)
+    replacement = f"[removed:{student.pk}]"
     old_name = student.full_name
+
     student.full_name = f"Removed student {student.pk}"
     student.guardian_name = ""
     student.guardian_phone = ""
@@ -333,14 +484,103 @@ def purge_child_personal_data(*, actor, hold: ChildDeletionHold) -> ChildDeletio
             "personal_data_purged_at",
         ]
     )
-    # Scrub personal text from notifications that named this child; keep delivery rows.
+
+    # Leave free-text (rows kept as aggregates via student FK).
+    for leave in LeaveRequest.objects.filter(school=hold.school, student=student):
+        leave.reason = _redact_text(leave.reason, needles, replacement) or f"Removed reason {student.pk}"
+        leave.decision_reason = _redact_text(leave.decision_reason, needles, replacement)
+        leave.save(update_fields=["reason", "decision_reason", "updated_at"])
+
+    # Notifications + delivery errors.
     name_q = Q(title__icontains=old_name) | Q(body__icontains=old_name) if old_name else Q(pk__in=[])
     for note in Notification.objects.filter(school=hold.school).filter(
         Q(source_type="student", source_id=student.pk) | name_q
     ):
-        note.title = f"Notice about student {student.pk}"
-        note.body = "Personal details removed after a deletion request."
+        note.title = _redact_text(note.title, needles, replacement) or f"Notice about student {student.pk}"
+        note.body = (
+            _redact_text(note.body, needles, replacement)
+            or "Personal details removed after a deletion request."
+        )
+        # If title/body still somehow match, hard-replace.
+        if _text_has_needle(note.title, needles) or _text_has_needle(note.body, needles):
+            note.title = f"Notice about student {student.pk}"
+            note.body = "Personal details removed after a deletion request."
         note.save(update_fields=["title", "body"])
+        for delivery in NotificationDelivery.objects.filter(school=hold.school, notification=note):
+            if _text_has_needle(delivery.last_error, needles):
+                delivery.last_error = "redacted"
+                delivery.save(update_fields=["last_error"])
+
+    # Broad notification/delivery scrub for parent contact leakage in any row.
+    for note in Notification.objects.filter(school=hold.school):
+        if not (_text_has_needle(note.title, needles) or _text_has_needle(note.body, needles)):
+            continue
+        note.title = _redact_text(note.title, needles, replacement)
+        note.body = _redact_text(note.body, needles, replacement)
+        note.save(update_fields=["title", "body"])
+    for delivery in NotificationDelivery.objects.filter(school=hold.school):
+        if _text_has_needle(delivery.last_error, needles):
+            delivery.last_error = _redact_text(delivery.last_error, needles, "redacted")
+            delivery.save(update_fields=["last_error"])
+
+    # Announcements / attachment metadata that named the child.
+    for ann in Announcement.objects.filter(school=hold.school):
+        changed = []
+        for field in ("title", "body", "attachment_name", "attachment_path"):
+            raw = getattr(ann, field) or ""
+            if _text_has_needle(raw, needles):
+                setattr(ann, field, _redact_text(raw, needles, replacement))
+                changed.append(field)
+        if changed:
+            ann.save(update_fields=[*changed, "updated_at"])
+
+    # Report-card snapshots.
+    for card in ReportCard.objects.filter(school=hold.school, student=student):
+        if card.snapshot and _text_has_needle(card.snapshot, needles):
+            card.snapshot = _redact_json(card.snapshot, needles, replacement)
+            card.save(update_fields=["snapshot"])
+
+    # Workflow free text.
+    for item in WorkItem.objects.filter(school=hold.school):
+        changed = []
+        for field in ("title", "reason", "cover_reason"):
+            raw = getattr(item, field) or ""
+            if _text_has_needle(raw, needles):
+                setattr(item, field, _redact_text(raw, needles, replacement))
+                changed.append(field)
+        if changed:
+            item.save(update_fields=changed)
+
+    # Append-only / immutable audit trails: force-redact personal strings only.
+    for event in AuditEvent.unscoped.filter(school=hold.school):
+        updates = {}
+        if _text_has_needle(event.note, needles):
+            updates["note"] = _redact_text(event.note, needles, replacement)
+        if _text_has_needle(event.old_value, needles):
+            updates["old_value"] = _redact_json(event.old_value, needles, replacement)
+        if _text_has_needle(event.new_value, needles):
+            updates["new_value"] = _redact_json(event.new_value, needles, replacement)
+        if updates:
+            _force_update(AuditEvent.unscoped.filter(pk=event.pk), **updates)
+
+    for event in SchoolAuditEvent.unscoped.filter(school=hold.school):
+        updates = {}
+        if _text_has_needle(event.note, needles):
+            updates["note"] = _redact_text(event.note, needles, replacement)
+        if _text_has_needle(event.old_value, needles):
+            updates["old_value"] = _redact_json(event.old_value, needles, replacement)
+        if _text_has_needle(event.new_value, needles):
+            updates["new_value"] = _redact_json(event.new_value, needles, replacement)
+        if updates:
+            _force_update(SchoolAuditEvent.unscoped.filter(pk=event.pk), **updates)
+
+    for event in SecurityEvent.unscoped.filter(school=hold.school):
+        updates = {}
+        if _text_has_needle(event.note, needles):
+            updates["note"] = _redact_text(event.note, needles, replacement)
+        if updates:
+            _force_update(SecurityEvent.unscoped.filter(pk=event.pk), **updates)
+
     # Marks, attendance, and leave rows stay (anonymised via student FK); no delete.
     hold.status = ChildDeletionHold.Status.PURGED
     hold.purged_at = timezone.now()

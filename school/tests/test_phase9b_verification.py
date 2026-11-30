@@ -22,6 +22,7 @@ from school.data_rights import (
     purge_child_personal_data,
     purge_school_personal_data,
     request_school_export,
+    scan_personal_text_hits,
     signoff_school_deletion,
     start_child_deletion_hold,
     start_school_deletion_hold,
@@ -593,6 +594,127 @@ class PurgeVerificationTests(PhaseCase):
         ).latest("pk")
         self.assertNotIn("Purge Child", purge_audit.note)
         self.assertNotIn("Family", str(purge_audit.new_value))
+
+    def test_h2_child_purge_leaves_no_name_or_parent_contact_in_text(self):
+        """After purge, scan every text/JSON field for child name and parent phone/email."""
+        from school.models import (
+            Announcement,
+            NotificationDelivery,
+            ReportCard,
+            SecurityEvent,
+        )
+        from workflow.models import AuditEvent
+
+        child_name = "ZyxwvPurgeChild99"
+        parent_email = "zyxwv.parent99@example.test"
+        parent_phone = "9111999888"
+        self.student.full_name = child_name
+        self.student.guardian_name = "ZyxwvGuardian99"
+        self.student.guardian_phone = parent_phone
+        self.student.save(update_fields=["full_name", "guardian_name", "guardian_phone"])
+        self.parent.email = parent_email
+        self.parent.phone = parent_phone
+        self.parent.full_name = "ZyxwvParent99"
+        self.parent.save(update_fields=["email", "phone", "full_name"])
+
+        leave = LeaveRequest.objects.get(student=self.student)
+        leave.reason = f"{child_name} visiting grandma — call {parent_phone}"
+        leave.decision_reason = f"Approved for {child_name}; email {parent_email}"
+        leave.save(update_fields=["reason", "decision_reason", "updated_at"])
+
+        note = Notification.objects.get(idempotency_key="purge-note")
+        note.title = f"{child_name} was marked absent"
+        note.body = f"Contact {parent_email} or {parent_phone} about {child_name}."
+        note.save(update_fields=["title", "body"])
+        NotificationDelivery.objects.create(
+            school=self.school,
+            notification=note,
+            channel=NotificationDelivery.Channel.EMAIL,
+            status=NotificationDelivery.Status.FAILED,
+            last_error=f"bounce {parent_email} for {child_name}",
+            idempotency_key="purge-del-err",
+        )
+
+        Announcement.objects.create(
+            school=self.school,
+            title=f"Well done {child_name}",
+            body=f"Please email {parent_email}",
+            audience=Announcement.Audience.SCHOOL,
+            status=Announcement.Status.PUBLISHED,
+            publish_at=timezone.now(),
+            attachment_name=f"{child_name}-photo.pdf",
+            attachment_path=f"/media/{child_name}.pdf",
+            created_by=self.admin,
+        )
+
+        report_item = create_item(
+            school=self.school,
+            kind=WorkItem.Kind.REPORT_CARD,
+            title=f"Report for {child_name}",
+            section=self.section,
+            actor=self.admin,
+            owner=self.admin,
+            student=self.student,
+            academic_year="2025-26",
+            term="1",
+        )
+        card = report_item.report_card
+        card.snapshot = {"student_name": child_name, "parent_email": parent_email}
+        card.save(update_fields=["snapshot"])
+
+        att = WorkItem.objects.filter(school=self.school, kind=WorkItem.Kind.ATTENDANCE).first()
+        att.reason = f"Opened for {child_name}"
+        att.save(update_fields=["reason"])
+        AuditEvent.objects.create(
+            school=self.school,
+            item=att,
+            actor=self.admin,
+            action=AuditEvent.Action.EDIT,
+            note=f"Edited register mentioning {child_name} and {parent_phone}",
+            new_value={"comment": f"call {parent_email}"},
+        )
+        SecurityEvent.objects.create(
+            school=self.school,
+            actor=self.admin,
+            username=self.admin.username,
+            action=SecurityEvent.Action.LOGIN_SUCCEEDED,
+            note=f"Support looked up {child_name}",
+        )
+        SchoolAuditEvent.objects.create(
+            school=self.school,
+            actor=self.admin,
+            action=SchoolAuditEvent.Action.SETTINGS_CHANGE,
+            note=f"Ticket about {child_name}",
+            new_value={"hint": parent_email},
+        )
+
+        hold = start_child_deletion_hold(
+            actor=self.tech,
+            school=self.school,
+            student=self.student,
+            request_reference="PURGE-SWEEP-1",
+        )
+        hold.hold_until = timezone.now() - timedelta(hours=1)
+        hold.save(update_fields=["hold_until"])
+        purge_child_personal_data(actor=self.tech, hold=hold)
+
+        needles = [child_name, parent_email, parent_phone, "ZyxwvGuardian99", "ZyxwvParent99"]
+        hits = scan_personal_text_hits(
+            school=self.school,
+            needles=needles,
+            ignore_user_ids={self.parent.pk},
+        )
+        self.assertEqual(hits, [], msg=f"Unexpected personal text after purge: {hits}")
+        # Living parent account keeps email/phone by design.
+        self.parent.refresh_from_db()
+        self.assertEqual(self.parent.email, parent_email)
+        self.assertEqual(self.parent.phone, parent_phone)
+        # Aggregates remain.
+        self.assertEqual(AttendanceMark.objects.filter(student=self.student).count(), 1)
+        self.assertEqual(MarkEntry.objects.filter(student=self.student).count(), 1)
+        leave.refresh_from_db()
+        self.assertNotIn(child_name, leave.reason)
+        self.assertNotIn(parent_email, leave.decision_reason)
 
     def test_i_school_purge_leaves_other_school(self):
         hold = start_school_deletion_hold(
