@@ -151,10 +151,17 @@ class TenantMiddleware:
                 return self.get_response(request)
             return self.get_response(request)
 
-        slug = school_slug_from_host(host_name(request))
+        host = host_name(request)
+        slug = school_slug_from_host(host)
         request.school = None
         request.is_platform_host = False
         if slug is None:
+            # Publish apex (host == BASE_DOMAIN) has no school subdomain; still must
+            # serve / and login for the host health check and first-time visitors.
+            base = settings.BASE_DOMAIN.lower().rstrip(".")
+            if host == base:
+                request.is_platform_host = True
+                return self.apex_host(request)
             return render(request, "404.html", status=404)
         if slug == "admin":
             request.is_platform_host = True
@@ -165,6 +172,18 @@ class TenantMiddleware:
         request.school = school
         with tenant_context(school):
             return self.school_host(request, school)
+
+    def apex_host(self, request):
+        """Cursor/Vercel apex URL: anonymous sign-in shell, no school tenant yet."""
+        path = request.path
+        if path == "/":
+            return redirect("login")
+        if not path.startswith(_PLATFORM_PREFIXES):
+            return render(request, "404.html", status=404)
+        denied = self.guard_user(request, school=None)
+        if denied is not None:
+            return denied
+        return self.get_response(request)
 
     def platform(self, request):
         path = request.path

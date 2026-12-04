@@ -99,6 +99,11 @@ def _hosted_allowed_hosts():
 
 _HOSTED = _platform_hosted()
 
+# Ephemeral only for Cursor/Vercel when the user has not bound DJANGO_SECRET_KEY yet.
+_HOSTED_EPHEMERAL_SECRET = (
+    "cursor-hosted-ephemeral-not-for-droplet-use-bind-DJANGO_SECRET_KEY"
+)
+
 if RUNNING_TESTS:
     SECRET_KEY = os.environ.get(
         "DJANGO_SECRET_KEY",
@@ -113,6 +118,9 @@ elif DEBUG:
         "DJANGO_SECRET_KEY is not set. Create a local .env with a generated key: "
         "python3 scripts/generate_secret_key.py"
     )
+elif _HOSTED:
+    # Publish host must boot and serve / before secrets are added.
+    SECRET_KEY = _HOSTED_EPHEMERAL_SECRET
 else:
     raise ImproperlyConfigured(
         "DJANGO_SECRET_KEY is required when DEBUG is off. "
@@ -369,8 +377,9 @@ MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media"
 MEDIA_URL = ""  # never serve /media/ directly
 if DEBUG or RUNNING_TESTS:
     _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
-elif os.environ.get("KAROBAPAAR_BUILD") == "1":
-    # Build image: compress without strict manifest cross-checks.
+elif os.environ.get("KAROBAPAAR_BUILD") == "1" or _HOSTED:
+    # Build image / Cursor publish: compress without strict manifest cross-checks.
+    # Manifest storage raises ValueError on missing hashed entries and crashes /.
     _static_backend = "whitenoise.storage.CompressedStaticFilesStorage"
 else:
     _static_backend = "whitenoise.storage.CompressedManifestStaticFilesStorage"
@@ -378,6 +387,9 @@ STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
     "staticfiles": {"BACKEND": _static_backend},
 }
+# Vercel collects static during build; finders cover local/dev-server gaps on hosted.
+if _HOSTED:
+    WHITENOISE_USE_FINDERS = True
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
@@ -386,12 +398,19 @@ SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
 _SECURE_SSL_REDIRECT = os.environ.get(
     "DJANGO_SECURE_SSL_REDIRECT",
-    "0" if (DEBUG or RUNNING_TESTS or os.environ.get("KAROBAPAAR_BUILD") == "1") else "1",
+    "0"
+    if (DEBUG or RUNNING_TESTS or _HOSTED or os.environ.get("KAROBAPAAR_BUILD") == "1")
+    else "1",
 ) == "1"
 SECURE_SSL_REDIRECT = _SECURE_SSL_REDIRECT
-SECURE_HSTS_SECONDS = 0 if (DEBUG or RUNNING_TESTS) else int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
-SECURE_HSTS_INCLUDE_SUBDOMAINS = not (DEBUG or RUNNING_TESTS)
-SECURE_HSTS_PRELOAD = not (DEBUG or RUNNING_TESTS)
+# Hosted publish URLs terminate TLS at the edge; skip HSTS until a custom domain is set.
+SECURE_HSTS_SECONDS = (
+    0
+    if (DEBUG or RUNNING_TESTS or _HOSTED)
+    else int(os.environ.get("DJANGO_HSTS_SECONDS", "31536000"))
+)
+SECURE_HSTS_INCLUDE_SUBDOMAINS = not (DEBUG or RUNNING_TESTS or _HOSTED)
+SECURE_HSTS_PRELOAD = not (DEBUG or RUNNING_TESTS or _HOSTED)
 SECURE_CONTENT_TYPE_NOSNIFF = True
 SECURE_REFERRER_POLICY = "same-origin"
 X_FRAME_OPTIONS = "DENY"
@@ -497,11 +516,8 @@ if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
 # Cursor/Vercel hosted apps derive ALLOWED_HOSTS / BASE_DOMAIN and receive
 # DATABASE_URL from the platform (cursor-app.json → postgres); do not require
 # those names in the process environment when hosted defaults already apply.
-if not DEBUG and not RUNNING_TESTS and os.environ.get("KAROBAPAAR_BUILD") != "1":
-    _required_env = ["DJANGO_SECRET_KEY"]
-    if not _HOSTED:
-        _required_env.extend(["ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"])
-    for name in _required_env:
+if not DEBUG and not RUNNING_TESTS and os.environ.get("KAROBAPAAR_BUILD") != "1" and not _HOSTED:
+    for name in ("DJANGO_SECRET_KEY", "ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"):
         raw = os.environ.get(name, "").strip()
         if not raw or _is_placeholder(raw):
             raise ImproperlyConfigured(

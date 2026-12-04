@@ -50,6 +50,21 @@ class CloudflareIPTests(SimpleTestCase):
 
 
 @override_settings(BASE_DOMAIN="example.com", ALLOWED_HOSTS=[".example.com", "example.com", "testserver"])
+class ApexHostTests(TestCase):
+    def setUp(self):
+        self.client = Client()
+
+    def test_apex_root_redirects_to_login_without_throwing(self):
+        response = self.client.get("/", HTTP_HOST="example.com", follow=False)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response["Location"])
+
+    def test_apex_login_renders_for_anonymous_viewer(self):
+        response = self.client.get("/login/", HTTP_HOST="example.com")
+        self.assertEqual(response.status_code, 200)
+
+
+@override_settings(BASE_DOMAIN="example.com", ALLOWED_HOSTS=[".example.com", "example.com", "testserver"])
 class ProxySchoolAndIPTests(TestCase):
     def setUp(self):
         self.school = open_school(slug="sunrise", name="Sunrise")

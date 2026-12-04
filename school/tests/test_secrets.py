@@ -78,6 +78,26 @@ class ProductionSecretKeyTests(SimpleTestCase):
         self.assertIn("BASE_DOMAIN=karo-bapaar.vercel.app", result.stdout)
         self.assertIn("ENGINE=django.db.backends.sqlite3", result.stdout)
 
+    def test_hosted_boots_without_django_secret_key(self):
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "0"
+        env.pop("DJANGO_SECRET_KEY", None)
+        env["KAROBAPAAR_TESTING"] = "0"
+        env["DJANGO_SETTINGS_MODULE"] = "karobapaar.settings"
+        env["VERCEL"] = "1"
+        env["VERCEL_URL"] = "karo-bapaar.vercel.app"
+        env["VERCEL_PROJECT_PRODUCTION_URL"] = "karo-bapaar.vercel.app"
+        for key in ("ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"):
+            env.pop(key, None)
+        result = subprocess.run(
+            [sys.executable, "-c", _import_settings_code()],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_hosted_uses_platform_database_url_when_present(self):
         env = os.environ.copy()
         env["DJANGO_DEBUG"] = "0"
