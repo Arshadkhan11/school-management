@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import time
 import uuid
 
@@ -155,19 +156,41 @@ class TenantMiddleware:
         slug = school_slug_from_host(host)
         request.school = None
         request.is_platform_host = False
+        base = settings.BASE_DOMAIN.lower().rstrip(".")
+        hosted = bool(
+            getattr(settings, "BASE_DOMAIN", None)
+            and (
+                os.environ.get("VERCEL")
+                or os.environ.get("VERCEL_ENV")
+                or os.environ.get("VERCEL_URL")
+                or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+            )
+        )
         if slug is None:
             # Publish apex (host == BASE_DOMAIN) has no school subdomain; still must
             # serve / and login for the host health check and first-time visitors.
-            base = settings.BASE_DOMAIN.lower().rstrip(".")
-            if host == base:
+            if host == base or hosted:
                 request.is_platform_host = True
                 return self.apex_host(request)
             return render(request, "404.html", status=404)
         if slug == "admin":
             request.is_platform_host = True
             return self.platform(request)
-        school = School.objects.filter(slug=slug).first()
+        try:
+            school = School.objects.filter(slug=slug).first()
+        except Exception:  # noqa: BLE001 — empty/unmigrated hosted DB must not crash /
+            logging.getLogger("karobapaar.request").exception(
+                "tenant_lookup_failed",
+                extra={"school_slug": slug, "path": request.path},
+            )
+            if hosted or host == base or host.endswith(".vercel.app"):
+                request.is_platform_host = True
+                return self.apex_host(request)
+            return render(request, "404.html", status=404)
         if school is None:
+            if hosted or host == base:
+                request.is_platform_host = True
+                return self.apex_host(request)
             return render(request, "404.html", status=404)
         request.school = school
         with tenant_context(school):

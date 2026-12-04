@@ -62,11 +62,13 @@ def _require_secret(name):
 
 
 def _platform_hosted():
-    """True on Cursor publish / Vercel build and runtime (VERCEL* is set there)."""
+    """True on Cursor publish / Vercel build and runtime."""
     return bool(
         os.environ.get("VERCEL")
         or os.environ.get("VERCEL_ENV")
         or os.environ.get("VERCEL_URL")
+        or os.environ.get("VERCEL_REGION")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
     )
 
 
@@ -83,7 +85,9 @@ def _host_from_env(*names):
 
 
 def _hosted_allowed_hosts():
-    hosts = []
+    # Accept any Host the publish edge sends (vercel.app, cursor.app, previews).
+    # Django still validates the header format; "*" is the portable hosted default.
+    hosts = ["*"]
     for name in (
         "VERCEL_URL",
         "VERCEL_BRANCH_URL",
@@ -92,7 +96,7 @@ def _hosted_allowed_hosts():
         host = _host_from_env(name)
         if host and host not in hosts:
             hosts.append(host)
-    for extra in (".vercel.app", "localhost", "127.0.0.1"):
+    for extra in (".vercel.app", ".cursor.app", "localhost", "127.0.0.1"):
         if extra not in hosts:
             hosts.append(extra)
     return hosts
@@ -293,11 +297,19 @@ if not BASE_DOMAIN:
     if DEBUG or RUNNING_TESTS:
         BASE_DOMAIN = "localhost"
     elif _HOSTED:
-        BASE_DOMAIN = (
-            _host_from_env("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL") or "vercel.app"
-        )
+        # Prefer the full deployment host. Never fall back to bare "vercel.app" —
+        # that makes every *.vercel.app request look like a school slug and hits the DB.
+        BASE_DOMAIN = _host_from_env(
+            "VERCEL_PROJECT_PRODUCTION_URL",
+            "VERCEL_URL",
+            "VERCEL_BRANCH_URL",
+        ) or "hosted.local"
     else:
         raise ImproperlyConfigured("BASE_DOMAIN is required when DEBUG is off.")
+
+# Hosted publish: avoid DB-backed sessions before migrate has run.
+if _HOSTED and not RUNNING_TESTS:
+    SESSION_ENGINE = "django.contrib.sessions.backends.signed_cookies"
 
 # Do not set SESSION_COOKIE_DOMAIN. A parent-domain cookie would be sent to every school.
 SESSION_COOKIE_HTTPONLY = True

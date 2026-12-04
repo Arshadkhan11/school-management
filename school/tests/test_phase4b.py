@@ -63,6 +63,22 @@ class ApexHostTests(TestCase):
         response = self.client.get("/login/", HTTP_HOST="example.com")
         self.assertEqual(response.status_code, 200)
 
+    def test_missing_school_table_on_hosted_subdomain_falls_back_to_login(self):
+        """Empty publish DB + *.vercel.app must not 500 on /."""
+        with patch.dict("os.environ", {"VERCEL": "1"}, clear=False):
+            with patch(
+                "school.middleware.School.objects.filter",
+                side_effect=Exception("no such table: school_school"),
+            ):
+                with override_settings(BASE_DOMAIN="vercel.app", ALLOWED_HOSTS=["*"]):
+                    response = self.client.get(
+                        "/",
+                        HTTP_HOST="karo-bapaar.vercel.app",
+                        follow=False,
+                    )
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response["Location"])
+
 
 @override_settings(BASE_DOMAIN="example.com", ALLOWED_HOSTS=[".example.com", "example.com", "testserver"])
 class ProxySchoolAndIPTests(TestCase):
