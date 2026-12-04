@@ -5,6 +5,7 @@ Secrets, brand strings, and host-specific values come from the environment
 """
 
 import os
+import secrets
 import sys
 from datetime import timedelta
 from pathlib import Path
@@ -99,11 +100,6 @@ def _hosted_allowed_hosts():
 
 _HOSTED = _platform_hosted()
 
-# Ephemeral only for Cursor/Vercel when the user has not bound DJANGO_SECRET_KEY yet.
-_HOSTED_EPHEMERAL_SECRET = (
-    "cursor-hosted-ephemeral-not-for-droplet-use-bind-DJANGO_SECRET_KEY"
-)
-
 if RUNNING_TESTS:
     SECRET_KEY = os.environ.get(
         "DJANGO_SECRET_KEY",
@@ -119,8 +115,10 @@ elif DEBUG:
         "python3 scripts/generate_secret_key.py"
     )
 elif _HOSTED:
-    # Publish host must boot and serve / before secrets are added.
-    SECRET_KEY = _HOSTED_EPHEMERAL_SECRET
+    # No fixed key in source. Prefer the bound DJANGO_SECRET_KEY secret; if it is
+    # not injected yet (settings import / cold boot), mint a process-local value
+    # so the host can still open / without shipping a known signing key.
+    SECRET_KEY = secrets.token_urlsafe(64)
 else:
     raise ImproperlyConfigured(
         "DJANGO_SECRET_KEY is required when DEBUG is off. "
