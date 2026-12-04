@@ -60,6 +60,45 @@ def _require_secret(name):
     return value
 
 
+def _platform_hosted():
+    """True on Cursor publish / Vercel build and runtime (VERCEL* is set there)."""
+    return bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("VERCEL_ENV")
+        or os.environ.get("VERCEL_URL")
+    )
+
+
+def _host_from_env(*names):
+    """First non-empty hostname from Vercel URL env vars (no scheme or path)."""
+    for name in names:
+        raw = (os.environ.get(name) or "").strip()
+        if not raw:
+            continue
+        host = raw.removeprefix("https://").removeprefix("http://").split("/")[0].strip()
+        if host:
+            return host
+    return ""
+
+
+def _hosted_allowed_hosts():
+    hosts = []
+    for name in (
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "VERCEL_PROJECT_PRODUCTION_URL",
+    ):
+        host = _host_from_env(name)
+        if host and host not in hosts:
+            hosts.append(host)
+    for extra in (".vercel.app", "localhost", "127.0.0.1"):
+        if extra not in hosts:
+            hosts.append(extra)
+    return hosts
+
+
+_HOSTED = _platform_hosted()
+
 if RUNNING_TESTS:
     SECRET_KEY = os.environ.get(
         "DJANGO_SECRET_KEY",
@@ -87,6 +126,9 @@ elif RUNNING_TESTS:
     ALLOWED_HOSTS = ["testserver", "localhost", "127.0.0.1", ".localhost"]
 elif DEBUG:
     ALLOWED_HOSTS = ["localhost", "127.0.0.1", ".localhost"]
+elif _HOSTED:
+    # Cursor/Vercel injects deployment hosts; .vercel.app covers preview URLs.
+    ALLOWED_HOSTS = _hosted_allowed_hosts()
 else:
     raise ImproperlyConfigured(
         "ALLOWED_HOSTS is required when DEBUG is off. "
@@ -200,6 +242,15 @@ elif RUNNING_TESTS or DEBUG:
             "OPTIONS": {"timeout": 30},
         }
     }
+elif _HOSTED:
+    # cursor-app.json requests Postgres; the host sets DATABASE_URL at runtime.
+    # Settings import during build may run before that URL exists — throwaway sqlite.
+    DATABASES = {
+        "default": {
+            "ENGINE": "django.db.backends.sqlite3",
+            "NAME": ":memory:",
+        }
+    }
 else:
     raise ImproperlyConfigured(
         "DATABASE_URL is required when DEBUG is off. "
@@ -231,9 +282,16 @@ if RUNNING_TESTS:
     # Still Argon2, with a low cost so the suite stays fast.
     PASSWORD_HASHERS = ["school.hashers.FastArgon2PasswordHasher"]
 
-BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "localhost" if (DEBUG or RUNNING_TESTS) else "")
-if not BASE_DOMAIN and not RUNNING_TESTS:
-    raise ImproperlyConfigured("BASE_DOMAIN is required when DEBUG is off.")
+BASE_DOMAIN = os.environ.get("BASE_DOMAIN", "").strip()
+if not BASE_DOMAIN:
+    if DEBUG or RUNNING_TESTS:
+        BASE_DOMAIN = "localhost"
+    elif _HOSTED:
+        BASE_DOMAIN = (
+            _host_from_env("VERCEL_PROJECT_PRODUCTION_URL", "VERCEL_URL") or "vercel.app"
+        )
+    else:
+        raise ImproperlyConfigured("BASE_DOMAIN is required when DEBUG is off.")
 
 # Do not set SESSION_COOKIE_DOMAIN. A parent-domain cookie would be sent to every school.
 SESSION_COOKIE_HTTPONLY = True
@@ -436,8 +494,14 @@ if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
 
 # Fail fast in production if a required value is still a placeholder.
 # Build-time collectstatic sets KAROBAPAAR_BUILD=1 and may use throwaways.
+# Cursor/Vercel hosted apps derive ALLOWED_HOSTS / BASE_DOMAIN and receive
+# DATABASE_URL from the platform (cursor-app.json → postgres); do not require
+# those names in the process environment when hosted defaults already apply.
 if not DEBUG and not RUNNING_TESTS and os.environ.get("KAROBAPAAR_BUILD") != "1":
-    for name in ("DJANGO_SECRET_KEY", "ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"):
+    _required_env = ["DJANGO_SECRET_KEY"]
+    if not _HOSTED:
+        _required_env.extend(["ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"])
+    for name in _required_env:
         raw = os.environ.get(name, "").strip()
         if not raw or _is_placeholder(raw):
             raise ImproperlyConfigured(

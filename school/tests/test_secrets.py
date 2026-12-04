@@ -17,6 +17,19 @@ from school.tenancy import tenant_context
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _import_settings_code():
+    return (
+        "import os, sys\n"
+        "from unittest.mock import patch\n"
+        "with patch('dotenv.load_dotenv', lambda *a, **k: False):\n"
+        "    sys.modules.pop('karobapaar.settings', None)\n"
+        "    import karobapaar.settings as s\n"
+        "    print('ALLOWED_HOSTS=' + ','.join(s.ALLOWED_HOSTS))\n"
+        "    print('BASE_DOMAIN=' + s.BASE_DOMAIN)\n"
+        "    print('ENGINE=' + s.DATABASES['default']['ENGINE'])\n"
+    )
+
+
 class ProductionSecretKeyTests(SimpleTestCase):
     def test_app_refuses_to_start_in_production_without_secret_key(self):
         env = os.environ.copy()
@@ -27,17 +40,11 @@ class ProductionSecretKeyTests(SimpleTestCase):
         env["DATABASE_URL"] = "sqlite:///:memory:"
         env["KAROBAPAAR_TESTING"] = "0"
         env["DJANGO_SETTINGS_MODULE"] = "karobapaar.settings"
+        for key in ("VERCEL", "VERCEL_ENV", "VERCEL_URL", "VERCEL_PROJECT_PRODUCTION_URL"):
+            env.pop(key, None)
         # Prevent dotenv from loading a local .env with a key.
-        code = (
-            "import os, sys\n"
-            "from unittest.mock import patch\n"
-            "with patch('dotenv.load_dotenv', lambda *a, **k: False):\n"
-            "    import importlib\n"
-            "    sys.modules.pop('karobapaar.settings', None)\n"
-            "    import karobapaar.settings\n"
-        )
         result = subprocess.run(
-            [sys.executable, "-c", code],
+            [sys.executable, "-c", _import_settings_code()],
             cwd=ROOT,
             env=env,
             capture_output=True,
@@ -45,6 +52,52 @@ class ProductionSecretKeyTests(SimpleTestCase):
         )
         self.assertNotEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("DJANGO_SECRET_KEY", result.stderr)
+
+    def test_hosted_vercel_defaults_without_allowed_hosts_env(self):
+        """Cursor/Vercel build imports settings with DEBUG off and no ALLOWED_HOSTS."""
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "0"
+        env["DJANGO_SECRET_KEY"] = "hosted-test-secret-not-for-real-use-0123456789"
+        env["KAROBAPAAR_TESTING"] = "0"
+        env["DJANGO_SETTINGS_MODULE"] = "karobapaar.settings"
+        env["VERCEL"] = "1"
+        env["VERCEL_URL"] = "karo-bapaar.vercel.app"
+        env["VERCEL_PROJECT_PRODUCTION_URL"] = "karo-bapaar.vercel.app"
+        for key in ("ALLOWED_HOSTS", "BASE_DOMAIN", "DATABASE_URL"):
+            env.pop(key, None)
+        result = subprocess.run(
+            [sys.executable, "-c", _import_settings_code()],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("karo-bapaar.vercel.app", result.stdout)
+        self.assertIn(".vercel.app", result.stdout)
+        self.assertIn("BASE_DOMAIN=karo-bapaar.vercel.app", result.stdout)
+        self.assertIn("ENGINE=django.db.backends.sqlite3", result.stdout)
+
+    def test_hosted_uses_platform_database_url_when_present(self):
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "0"
+        env["DJANGO_SECRET_KEY"] = "hosted-test-secret-not-for-real-use-0123456789"
+        env["KAROBAPAAR_TESTING"] = "0"
+        env["DJANGO_SETTINGS_MODULE"] = "karobapaar.settings"
+        env["VERCEL"] = "1"
+        env["VERCEL_URL"] = "karo-bapaar.vercel.app"
+        env["DATABASE_URL"] = "postgres://user:pass@db.example:5432/karobapaar"
+        env.pop("ALLOWED_HOSTS", None)
+        env.pop("BASE_DOMAIN", None)
+        result = subprocess.run(
+            [sys.executable, "-c", _import_settings_code()],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("ENGINE=django.db.backends.postgresql", result.stdout)
 
 
 class SignInCredentialTests(TestCase):
