@@ -30,5 +30,20 @@
         </dl>
       </div>
     {% endif %}
+    {% if show_hosted_demo_logins %}
+      <div class="demo-box">
+        <p class="demo-title">Hosted demo logins</p>
+        <p>Password for every row: <code>{{ hosted_demo_password }}</code></p>
+        <p>School roles: type the username exactly as shown (includes the school prefix).</p>
+        <dl>
+          {% for role, username, note in hosted_demo_logins %}
+            <div>
+              <dt>{{ role }}</dt>
+              <dd><code>{{ username }}</code> — {{ note }}</dd>
+            </div>
+          {% endfor %}
+        </dl>
+      </div>
+    {% endif %}
   </div>
 {% endblock %}

@@ -19,6 +19,17 @@ class SignInView(LoginView):
         show = bool(getattr(settings, "SHOW_DEMO_LOGINS", False))
         context["show_demo_logins"] = show
         context["demo_logins"] = DEMO_LOGINS if show else ()
+        # Private Cursor-hosted app: show fixed demo credentials so every role can be checked.
+        hosted = bool(getattr(settings, "PLATFORM_HOSTED", False))
+        context["show_hosted_demo_logins"] = hosted
+        if hosted:
+            from school.hosted_demo import HOSTED_DEMO_LOGINS, HOSTED_DEMO_PASSWORD
+
+            context["hosted_demo_logins"] = HOSTED_DEMO_LOGINS
+            context["hosted_demo_password"] = HOSTED_DEMO_PASSWORD
+        else:
+            context["hosted_demo_logins"] = ()
+            context["hosted_demo_password"] = ""
         return context
 
     def form_invalid(self, form):

@@ -67,6 +67,9 @@ def _ensure_hosted_db():
             # seed_demo yields progress lines; consume so work actually runs.
             for _line in seed_demo(allow_production=True):
                 pass
+        from school.hosted_demo import sync_hosted_demo_passwords
+
+        sync_hosted_demo_passwords()
         _hosted_db_ready = True
     except Exception:  # noqa: BLE001 — login page must still render
         request_logger.exception("hosted_db_ready_failed")
@@ -86,10 +89,14 @@ class HostedSafeRootMiddleware:
         if not _is_hosted_runtime():
             return self.get_response(request)
         path = request.path or "/"
-        if request.method == "GET" and (path == "/" or path == ""):
+        session_cookie = getattr(settings, "SESSION_COOKIE_NAME", "sessionid")
+        has_session = session_cookie in request.COOKIES
+        # Anonymous probe of / must not touch sessions or Postgres.
+        # Signed-in users keep a session cookie — TenantMiddleware routes them home.
+        if request.method == "GET" and (path == "/" or path == "") and not has_session:
             return HttpResponseRedirect("/login/")
-        # Prepare DB for real login / app use; never block the / health redirect above.
-        if path.rstrip("/") == "/login" or request.method == "POST":
+        # Prepare DB for login and for any authenticated session traffic.
+        if path.rstrip("/") == "/login" or request.method == "POST" or has_session:
             _ensure_hosted_db()
         return self.get_response(request)
 
@@ -227,6 +234,20 @@ class TenantMiddleware:
             # Publish apex (host == BASE_DOMAIN) has no school subdomain; still must
             # serve / and login for the host health check and first-time visitors.
             if host == base or hosted:
+                user = getattr(request, "user", None)
+                # After apex login as "sunrise:A184220", attach that school for the session.
+                if (
+                    hosted
+                    and user is not None
+                    and getattr(user, "is_authenticated", False)
+                    and getattr(user, "school_id", None)
+                    and not getattr(user, "is_platform_user", False)
+                ):
+                    school = user.school
+                    request.school = school
+                    request.is_platform_host = False
+                    with tenant_context(school):
+                        return self.school_host(request, school)
                 request.is_platform_host = True
                 return self.apex_host(request)
             return render(request, "404.html", status=404)
@@ -254,9 +275,12 @@ class TenantMiddleware:
             return self.school_host(request, school)
 
     def apex_host(self, request):
-        """Cursor/Vercel apex URL: anonymous sign-in shell, no school tenant yet."""
+        """Cursor/Vercel apex URL: platform shell when no school user is signed in."""
         path = request.path
+        user = request.user
         if path == "/":
+            if user.is_authenticated and getattr(user, "is_platform_user", False):
+                return redirect("platform_schools")
             return redirect("login")
         if not path.startswith(_PLATFORM_PREFIXES):
             return render(request, "404.html", status=404)
@@ -332,6 +356,9 @@ class TenantMiddleware:
 
     def guard_school_otp(self, request, user):
         """School admin must enrol+verify. Coordinators verify only if they enrolled."""
+        if getattr(settings, "PLATFORM_HOSTED", False):
+            # Private hosted demo: skip TOTP so every role can be checked without an app.
+            return None
         path = request.path
         if path.startswith("/account/otp/"):
             return None
@@ -361,6 +388,8 @@ class TenantMiddleware:
         return None
 
     def guard_platform_otp(self, request, user):
+        if getattr(settings, "PLATFORM_HOSTED", False):
+            return None
         path = request.path
         if path.startswith("/login/"):
             return None
