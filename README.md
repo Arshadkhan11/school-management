@@ -2,6 +2,20 @@
 
 School office app. Many schools share one database. Each school is a subdomain and sees only its own students, teachers, parents, sections, attendance, and workflow items. A school can write data only while its subscription is in the full state. Payments are recorded by hand. The tech team manages schools from a panel or from the platform API.
 
+## How to use (testers & client)
+
+**Live app:** https://karo-bapaar.apps.grok.bot (private — invite people in Publish Settings)
+
+Full walkthrough: **[docs/how-to-use.md](docs/how-to-use.md)**
+
+Short version:
+
+1. Open the live URL while signed into Cursor (invite testers from Publish Settings).
+2. You sign in as `super` with your `PLATFORM_BOOTSTRAP_PASSWORD` secret.
+3. Create school users in the app; send each tester their username and password privately.
+4. On the hosted URL, school users type `schoolslug:username` (example: `sunrise:T184220`).
+5. Hosted testing is username + password only; two-factor stays off until `KAROBAPAAR_REQUIRE_OTP=1`.
+
 The Django app package is `school`. That name is provisional until the product name is settled. The platform app lives at `karobapaar/platform` (app label `platform`) so it does not shadow Python's standard-library `platform` module.
 
 Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers save a draft and submit; the first submit publishes and goes live. Edits are allowed until the school's cutoff (default 11:00 Asia/Kolkata). After that, a correction needs coordinator or admin approval (the requester cannot approve their own). Parents see only the live published version. Admins and coordinators can **Mark as cover** when a class teacher is absent. Students, parents, teachers, and sections are **archived** (not hard-deleted) from the office UI. Management has a read-only attendance board. The workflow sandbox and styleguide show only when `DEBUG` is on (or to platform staff); teachers and coordinators never see them.
