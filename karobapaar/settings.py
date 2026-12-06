@@ -165,6 +165,8 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # Hosted / and GET /login must not touch Postgres, sessions, or Axes.
+    "school.middleware.HostedSafeRootMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "whitenoise.middleware.WhiteNoiseMiddleware",
     "school.middleware.CloudflareClientIPMiddleware",
@@ -243,6 +245,12 @@ if _database_url:
     if not RUNNING_TESTS and not DEBUG and _is_placeholder(_database_url):
         raise ImproperlyConfigured("DATABASE_URL looks like a placeholder. Set a real database URL.")
     DATABASES = {"default": _database_from_url(_database_url)}
+    # Never let a slow/unreachable host DB block cold start or the first /.
+    if DATABASES["default"]["ENGINE"] == "django.db.backends.postgresql":
+        options = dict(DATABASES["default"].get("OPTIONS") or {})
+        # psycopg connection kwargs (seconds).
+        options.setdefault("connect_timeout", 3)
+        DATABASES["default"]["OPTIONS"] = options
 elif RUNNING_TESTS or DEBUG:
     DATABASES = {
         "default": {
@@ -315,7 +323,7 @@ if _HOSTED and not RUNNING_TESTS:
 SESSION_COOKIE_HTTPONLY = True
 SESSION_COOKIE_SAMESITE = "Lax"
 SESSION_COOKIE_AGE = 60 * 60 * 12  # 12 hours — morning office shift
-SESSION_SAVE_EVERY_REQUEST = True
+SESSION_SAVE_EVERY_REQUEST = not (_HOSTED and not RUNNING_TESTS)
 CSRF_COOKIE_HTTPONLY = False  # readable by same-origin JS for HTMX csrf header
 CSRF_COOKIE_SAMESITE = "Lax"
 _SECURE_COOKIES = os.environ.get("DJANGO_SECURE_COOKIES", "0" if DEBUG else "1") == "1"
@@ -400,6 +408,8 @@ STORAGES = {
 # Vercel collects static during build; finders cover local/dev-server gaps on hosted.
 if _HOSTED:
     WHITENOISE_USE_FINDERS = True
+    # WhiteNoise warns/errors if STATIC_ROOT is missing on cold start.
+    Path(STATIC_ROOT).mkdir(parents=True, exist_ok=True)
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 

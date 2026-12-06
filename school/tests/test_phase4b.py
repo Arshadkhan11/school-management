@@ -63,6 +63,30 @@ class ApexHostTests(TestCase):
         response = self.client.get("/login/", HTTP_HOST="example.com")
         self.assertEqual(response.status_code, 200)
 
+    def test_hosted_safe_root_redirects_without_db(self):
+        """Publish health check: VERCEL set, GET / must not touch the DB."""
+        with patch.dict("os.environ", {"VERCEL": "1"}, clear=False):
+            with patch("school.middleware.School.objects.filter") as school_filter:
+                response = self.client.get(
+                    "/",
+                    HTTP_HOST="karo-bapaar.vercel.app",
+                    follow=False,
+                )
+                school_filter.assert_not_called()
+        self.assertEqual(response.status_code, 302)
+        self.assertIn("/login", response["Location"])
+
+    def test_hosted_safe_login_get_without_db(self):
+        with patch.dict("os.environ", {"VERCEL": "1"}, clear=False):
+            with patch("school.middleware.School.objects.filter") as school_filter:
+                response = self.client.get(
+                    "/login/",
+                    HTTP_HOST="karo-bapaar.vercel.app",
+                )
+                school_filter.assert_not_called()
+        self.assertEqual(response.status_code, 200)
+        self.assertContains(response, "Sign in")
+
     def test_missing_school_table_on_hosted_subdomain_falls_back_to_login(self):
         """Empty publish DB + *.vercel.app must not 500 on /."""
         with patch.dict("os.environ", {"VERCEL": "1"}, clear=False):

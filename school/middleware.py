@@ -9,7 +9,9 @@ import uuid
 
 from django.conf import settings
 from django.contrib.auth import logout
+from django.http import HttpResponse, HttpResponseRedirect
 from django.shortcuts import redirect, render
+from django.utils.html import escape
 
 from .cloudflare import client_ip_from_request
 from .models import School
@@ -32,8 +34,57 @@ _PLATFORM_PREFIXES = (
 request_logger = logging.getLogger("karobapaar.request")
 
 
+def _is_hosted_runtime() -> bool:
+    return bool(
+        os.environ.get("VERCEL")
+        or os.environ.get("VERCEL_ENV")
+        or os.environ.get("VERCEL_URL")
+        or os.environ.get("VERCEL_REGION")
+        or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+    )
+
+
+class HostedSafeRootMiddleware:
+    """On Cursor/Vercel, answer / and GET /login without touching the database.
+
+    The publish health check opens / with no viewer. Import-time migrate and
+    tenant DB lookups previously hung or 500'd the function; this middleware
+    short-circuits before sessions, auth, tenant, or Axes run.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if not _is_hosted_runtime() or request.method != "GET":
+            return self.get_response(request)
+        path = request.path or "/"
+        if path == "/" or path == "":
+            return HttpResponseRedirect("/login/")
+        if path.rstrip("/") == "/login":
+            brand = escape(getattr(settings, "BRAND_NAME", "School Office") or "School Office")
+            html = (
+                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+                f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
+                f"<title>Sign in · {brand}</title></head><body>"
+                f"<p>{brand}</p><h1>Sign in</h1>"
+                "<p>Use the username and password the school office gave you.</p>"
+                "<form method=\"post\" action=\"/login/\">"
+                "<p><label>Username <input name=\"username\" autocomplete=\"username\"></label></p>"
+                "<p><label>Password <input type=\"password\" name=\"password\" "
+                "autocomplete=\"current-password\"></label></p>"
+                "<button type=\"submit\">Sign in</button></form>"
+                "</body></html>"
+            )
+            return HttpResponse(html, content_type="text/html; charset=utf-8")
+        return self.get_response(request)
+
+
 def host_name(request):
-    return request.get_host().split(":")[0].lower().rstrip(".")
+    try:
+        return request.get_host().split(":")[0].lower().rstrip(".")
+    except Exception:  # noqa: BLE001 — DisallowedHost must not crash hosted /
+        return (request.META.get("HTTP_HOST") or "localhost").split(":")[0].lower().rstrip(".")
 
 
 def school_slug_from_host(host):
@@ -157,15 +208,7 @@ class TenantMiddleware:
         request.school = None
         request.is_platform_host = False
         base = settings.BASE_DOMAIN.lower().rstrip(".")
-        hosted = bool(
-            getattr(settings, "BASE_DOMAIN", None)
-            and (
-                os.environ.get("VERCEL")
-                or os.environ.get("VERCEL_ENV")
-                or os.environ.get("VERCEL_URL")
-                or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
-            )
-        )
+        hosted = _is_hosted_runtime()
         if slug is None:
             # Publish apex (host == BASE_DOMAIN) has no school subdomain; still must
             # serve / and login for the host health check and first-time visitors.
