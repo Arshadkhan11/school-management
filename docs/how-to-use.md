@@ -58,37 +58,19 @@ Platform users type only: `super` (or `support`).
 
 Also try a school near end of subscription (read-only) if you create one.
 
-## 5. Run locally (developers)
+## 5. Run locally (QA / cybersecurity)
+
+Testers should **clone the GitHub repo and run locally** (not only the hosted URL).
+
+Full steps, role matrix, and security checklist: **[tester-guide.md](tester-guide.md)**
 
 ```bash
-python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt
-cp .env.example .env
-python3 scripts/generate_secret_key.py
-.venv/bin/python manage.py migrate
-.venv/bin/python manage.py seed
-.venv/bin/python manage.py runserver 0.0.0.0:8741
+git clone https://github.com/Arshadkhan11/school-management.git
+cd school-management
+# then follow tester-guide.md: venv, .env, migrate, seed, runserver
 ```
 
-`seed` prints one-time passwords in the terminal. Open school hosts (not bare localhost):
-
-| Host | Purpose |
-| --- | --- |
-| http://sunrise.localhost:8741/ | Sample school (full access) |
-| http://lakeview.localhost:8741/ | Sample school (read-only grace) |
-| http://admin.localhost:8741/platform/schools/ | Platform panel |
-
-Sample usernames after seed (passwords only in the seed terminal output):
-
-| Role | Username |
-| --- | --- |
-| Sunrise admin | `A184220` |
-| Sunrise coordinator | `C552001` |
-| Sunrise teacher | `T184220` |
-| Sunrise parent | `P184220` |
-| Sunrise management | `M441908` |
-| Platform | `super` / `support` on `admin.localhost` |
-
+`seed` prints one-time passwords in the terminal. Open `sunrise.localhost:8741`, `lakeview.localhost:8741`, or `admin.localhost:8741` — not bare localhost.
 ## 6. Turn two-factor back on later
 
 Set `KAROBAPAAR_REQUIRE_OTP=1` in the deployment environment and redeploy. Until then, this test build stays username + password only.

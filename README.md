@@ -7,7 +7,8 @@ School office app. Many schools share one database. Each school is a subdomain a
 **Live app:** https://karo-bapaar.apps.grok.bot  
 **GitHub:** https://github.com/Arshadkhan11/school-management
 
-Full walkthrough: **[docs/how-to-use.md](docs/how-to-use.md)**
+Full walkthrough: **[docs/how-to-use.md](docs/how-to-use.md)**  
+Local QA / cybersecurity setup: **[docs/tester-guide.md](docs/tester-guide.md)**
 
 Short version:
 
