@@ -4,17 +4,17 @@ School office app. Many schools share one database. Each school is a subdomain a
 
 ## How to use (testers & client)
 
-**Live app:** https://karo-bapaar.apps.grok.bot (private — invite people in Publish Settings)
+**Live app:** https://karo-bapaar.apps.grok.bot
 
 Full walkthrough: **[docs/how-to-use.md](docs/how-to-use.md)**
 
 Short version:
 
-1. Open the live URL while signed into Cursor (invite testers from Publish Settings).
-2. You sign in as `super` with your `PLATFORM_BOOTSTRAP_PASSWORD` secret.
+1. Open the live URL (invite testers from the app’s sharing settings).
+2. Owner signs in as `super` with the configured bootstrap password.
 3. Create school users in the app; send each tester their username and password privately.
 4. On the hosted URL, school users type `schoolslug:username` (example: `sunrise:T184220`).
-5. Hosted testing is username + password only; two-factor stays off until `KAROBAPAAR_REQUIRE_OTP=1`.
+5. This test build uses username + password only; set `KAROBAPAAR_REQUIRE_OTP=1` later if you want two-factor.
 
 The Django app package is `school`. That name is provisional until the product name is settled. The platform app lives at `karobapaar/platform` (app label `platform`) so it does not shadow Python's standard-library `platform` module.
 
@@ -40,7 +40,7 @@ Every secret and host-specific value comes from the environment (or a local `.en
 | `DJANGO_SECURE_COOKIES` | No | Defaults to `1` when DEBUG is off, `0` when on. |
 | `CSRF_TRUSTED_ORIGINS` | Often | Comma-separated origins for CSRF, e.g. `https://school.example.com`. |
 | `SHOW_DEMO_LOGINS` | No | `1` only with DEBUG to show sample usernames on sign-in (never passwords). |
-| `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. On Cursor hosting, seed runs only when this is explicitly set to `1` (never auto-enabled). |
+| `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. On managed hosting, seed runs only when this is explicitly set to `1` (never auto-enabled). |
 | `PLATFORM_BOOTSTRAP_PASSWORD` | Hosted first boot | Creates the first platform user `super` when no platform users exist. Prefer rotating after first sign-in. |
 | `PLATFORM_BOOTSTRAP_FORCE` | No | Set to `1` once to reset `super` password from `PLATFORM_BOOTSTRAP_PASSWORD` and clear its authenticator (then remove this flag). |
 | `KAROBAPAAR_REQUIRE_OTP` | No | `1` turns two-factor back on. Hosted defaults to off (simple school testing); droplet/production defaults to on. |

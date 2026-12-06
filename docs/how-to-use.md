@@ -1,44 +1,41 @@
 # How to use KaroBapaar
 
-Live app (private): https://karo-bapaar.apps.grok.bot
+**App URL:** https://karo-bapaar.apps.grok.bot
 
-Code (Cursor Origin): https://cursor.com/codebase/arshad-z3vn1/karo-bapaar
-
-Hosted sign-in is **username + password only** (two-factor is off until you set `KAROBAPAAR_REQUIRE_OTP=1`).
+Sign-in is **username + password** (no authenticator app required for this test build).
 
 ## 1. Open the app
 
-1. Sign in to Cursor.
-2. Open https://karo-bapaar.apps.grok.bot
-3. If you see “Open this app”, click it (private apps need Cursor access).
-4. You land on the school **Sign in** page.
+1. Open the app URL above in your browser.
+2. If you are asked to authorize access, use the account the owner invited you with.
+3. You should see the **Sign in** page.
 
-### Invite testers / client
+### For the owner: invite testers
 
-1. Open the app’s **Publish Settings** in Grok Build / Cursor.
-2. Invite each tester, or change visibility to **team** / **public** if you want wider access.
-3. Send them the live URL above.
+1. Open the app’s publish / sharing settings.
+2. Invite each tester, or set who can open the app (private invite, team, or public link).
+3. Send testers the app URL and their school login (see below).
 
-## 2. First platform login (you)
+## 2. First admin login (owner)
 
 1. Username: `super`
-2. Password: the value you saved as `PLATFORM_BOOTSTRAP_PASSWORD` in Cursor Secrets  
-   (not shown in the app; only you set it).
-3. If the password was set after users already existed and login fails, set `PLATFORM_BOOTSTRAP_FORCE=1` once in Secrets, try again, then remove that force flag.
+2. Password: the platform bootstrap password you configured for this deployment  
+   (kept only in your secret store — not shown on the sign-in page).
+3. If login fails after you first set that password on an already-seeded database, set a one-time force-reset flag in your secret store, sign in once, then remove the flag.
 4. Change the password when the app asks.
 
-From the platform panel you manage schools, payments, and can create or reset school users.
+From the platform panel you manage schools, payments, and school users.
 
 ## 3. Create school users for testers
 
-School accounts are **not** shared demo passwords. You create them:
+There is no shared public demo password list. The owner creates accounts:
 
-1. Sign in as `super` (platform) or as a school admin.
-2. Create a school (if needed), then create users: admin, coordinator, teacher, parent, management.
-3. Copy each **username** and **temporary password** when the app shows them (shown once).
-4. Send those credentials to each tester privately (chat / email — not in the public README).
+1. Sign in as `super` (or as a school admin).
+2. Create a school if needed, then create users: admin, coordinator, teacher, parent, management.
+3. When the app shows a **username** and **temporary password**, copy them (shown once).
+4. Send those credentials to each tester privately.
 
-On the hosted single URL, school roles type:
+On this hosted URL, school roles type:
 
 `schoolslug:username`
 
@@ -57,7 +54,7 @@ Platform users type only: `super` (or `support`).
 | Parent | See child, attendance, apply leave |
 | Management | Read-only attendance board |
 
-Also try a school that is near end of subscription (read-only) if you create one.
+Also try a school near end of subscription (read-only) if you create one.
 
 ## 5. Run locally (developers)
 
@@ -92,4 +89,4 @@ Sample usernames after seed (passwords only in the seed terminal output):
 
 ## 6. Turn two-factor back on later
 
-Set secret / env `KAROBAPAAR_REQUIRE_OTP=1` and republish. Until then, hosted testing stays username + password only.
+Set `KAROBAPAAR_REQUIRE_OTP=1` in the deployment environment and redeploy. Until then, this test build stays username + password only.
