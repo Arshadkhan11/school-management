@@ -44,10 +44,18 @@ from school.tenancy import tenant_context
 from workflow.models import WorkItem
 from workflow.services import create_item, edit_attendance_marks, submit
 
-PASSWORD = "Test-password-only-99"
+def _load_test_password() -> str:
+    """Password for synthetic load-test accounts — never hardcode; require env."""
+    password = (os.environ.get("LOAD_TEST_PASSWORD") or "").strip()
+    if len(password) < 10:
+        raise SystemExit(
+            "Set LOAD_TEST_PASSWORD in the environment (min 10 characters). "
+            "Do not commit that value."
+        )
+    return password
 
 
-def _make_user(school, name, email, role, username):
+def _make_user(school, name, email, role, username, password):
     user = User(
         school=school,
         full_name=name,
@@ -56,19 +64,19 @@ def _make_user(school, name, email, role, username):
         username=username,
         must_change_password=False,
     )
-    user.set_password(PASSWORD)
+    user.set_password(password)
     user.save()
     return user
 
 
-def _make_teacher(school, name, email, code):
+def _make_teacher(school, name, email, code, password):
     # code like LT-001 → username TL001
     suffix = code.split("-")[-1]
-    user = _make_user(school, name, email, User.Role.TEACHER, f"TL{suffix}")
+    user = _make_user(school, name, email, User.Role.TEACHER, f"TL{suffix}", password)
     return Teacher.objects.create(user=user, school=school, employee_code=code, phone="9000000999")
 
 
-def ensure_school():
+def ensure_school(password):
     school, _ = School.objects.get_or_create(
         slug="loadtest",
         defaults={
@@ -98,7 +106,7 @@ def ensure_school():
         while len(teachers) < 40:
             n = len(teachers) + 1
             teachers.append(
-                _make_teacher(school, f"Teacher {n}", f"t{n}@load.test", f"LT-{n:03d}")
+                _make_teacher(school, f"Teacher {n}", f"t{n}@load.test", f"LT-{n:03d}", password)
             )
         while len(sections) < 10:
             n = len(sections) + 1
@@ -135,6 +143,7 @@ def ensure_school():
                 f"p{n}@load.test",
                 User.Role.PARENT,
                 f"LP{n:05d}",
+                password,
             )
             ParentLink.objects.get_or_create(school=school, parent=parent, student=student)
         print(
@@ -172,7 +181,8 @@ def main():
     if not settings.DEBUG:
         print("Set DJANGO_DEBUG=1 so connection.queries is populated.", file=sys.stderr)
         sys.exit(2)
-    school = ensure_school()
+    password = _load_test_password()
+    school = ensure_school(password)
     host = f"{school.slug}.localhost"
     day = timezone.localdate()
 

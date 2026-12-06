@@ -98,18 +98,27 @@ def _host_from_env(*names):
 
 
 def _hosted_allowed_hosts():
-    # Accept any Host the publish edge sends (vercel.app, cursor.app, previews).
-    # Django still validates the header format; "*" is the portable hosted default.
-    hosts = ["*"]
+    """Specific deploy hosts only — never "*" (that disables Host validation)."""
+    hosts = []
     for name in (
         "VERCEL_URL",
         "VERCEL_BRANCH_URL",
         "VERCEL_PROJECT_PRODUCTION_URL",
+        "CURSOR_APP_HOST",
+        "HOST",
     ):
         host = _host_from_env(name)
         if host and host not in hosts:
             hosts.append(host)
-    for extra in (".vercel.app", ".cursor.app", "localhost", "127.0.0.1"):
+    # Cursor Apps / Vercel: allow this product's shared suffix, not every Host.
+    for extra in (
+        "karo-bapaar.apps.grok.bot",
+        ".apps.grok.bot",
+        ".cursor.app",
+        ".vercel.app",
+        "localhost",
+        "127.0.0.1",
+    ):
         if extra not in hosts:
             hosts.append(extra)
     return hosts
@@ -326,7 +335,9 @@ if not BASE_DOMAIN:
             "VERCEL_PROJECT_PRODUCTION_URL",
             "VERCEL_URL",
             "VERCEL_BRANCH_URL",
-        ) or "hosted.local"
+            "CURSOR_APP_HOST",
+            "HOST",
+        ) or "karo-bapaar.apps.grok.bot"
     else:
         raise ImproperlyConfigured("BASE_DOMAIN is required when DEBUG is off.")
 
@@ -376,10 +387,6 @@ _skip_school_otp = os.environ.get("DJANGO_SKIP_SCHOOL_ADMIN_OTP", "0") == "1"
 SKIP_SCHOOL_ADMIN_OTP = bool(DEBUG and _skip_school_otp)
 if RUNNING_TESTS:
     SCHOOL_ADMIN_OTP_REQUIRED = os.environ.get("SCHOOL_ADMIN_OTP_REQUIRED", "0") == "1"
-elif _HOSTED and (os.environ.get("HOSTED_DEMO_PASSWORD") or "").strip():
-    # Hosted private demo with a bound demo password: skip school-admin TOTP so
-    # every role can be walked without an authenticator app. Unset secret → OTP on.
-    SCHOOL_ADMIN_OTP_REQUIRED = False
 else:
     SCHOOL_ADMIN_OTP_REQUIRED = not SKIP_SCHOOL_ADMIN_OTP
 
@@ -486,15 +493,25 @@ if BASE_DOMAIN and not (DEBUG or RUNNING_TESTS):
     ):
         if candidate not in _csrf_from_env:
             _csrf_from_env.append(candidate)
-# Cursor/Vercel publish hosts are often not equal to BASE_DOMAIN (e.g. apps.grok.bot).
+# Hosted: trust only this deployment's exact https origin(s), not every app on the suffix.
 if _HOSTED and not (DEBUG or RUNNING_TESTS):
-    for candidate in (
-        "https://*.apps.grok.bot",
-        "https://*.cursor.app",
-        "https://*.vercel.app",
+    for name in (
+        "VERCEL_PROJECT_PRODUCTION_URL",
+        "VERCEL_URL",
+        "VERCEL_BRANCH_URL",
+        "CURSOR_APP_HOST",
+        "HOST",
     ):
-        if candidate not in _csrf_from_env:
-            _csrf_from_env.append(candidate)
+        host = _host_from_env(name)
+        if not host:
+            continue
+        origin = f"https://{host}"
+        if origin not in _csrf_from_env:
+            _csrf_from_env.append(origin)
+    # Public app hostname for this project (not a secret).
+    _app_origin = "https://karo-bapaar.apps.grok.bot"
+    if _app_origin not in _csrf_from_env:
+        _csrf_from_env.append(_app_origin)
 CSRF_TRUSTED_ORIGINS = _csrf_from_env
 
 # Optional: show sample usernames on the sign-in page (never passwords).

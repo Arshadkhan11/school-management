@@ -122,7 +122,7 @@ class ProductionSecretKeyTests(SimpleTestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("BASE_DOMAIN=hosted.local", result.stdout)
+        self.assertIn("BASE_DOMAIN=karo-bapaar.apps.grok.bot", result.stdout)
         self.assertNotIn("BASE_DOMAIN=vercel.app", result.stdout)
 
     def test_cursor_host_without_vercel_env_still_boots(self):
@@ -153,7 +153,7 @@ class ProductionSecretKeyTests(SimpleTestCase):
             text=True,
         )
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        self.assertIn("BASE_DOMAIN=hosted.local", result.stdout)
+        self.assertIn("BASE_DOMAIN=karo-bapaar.apps.grok.bot", result.stdout)
 
     def test_hosted_uses_platform_database_url_when_present(self):
         env = os.environ.copy()
