@@ -35,17 +35,20 @@ request_logger = logging.getLogger("karobapaar.request")
 
 
 def _is_hosted_runtime() -> bool:
+    if getattr(settings, "PLATFORM_HOSTED", False):
+        return True
     return bool(
         os.environ.get("VERCEL")
         or os.environ.get("VERCEL_ENV")
         or os.environ.get("VERCEL_URL")
         or os.environ.get("VERCEL_REGION")
         or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
+        or os.environ.get("CURSOR_APP")
     )
 
 
 class HostedSafeRootMiddleware:
-    """On Cursor/Vercel, answer / and GET /login without touching the database.
+    """On Cursor hosting, answer / and GET /login without touching the database.
 
     The publish health check opens / with no viewer. Import-time migrate and
     tenant DB lookups previously hung or 500'd the function; this middleware

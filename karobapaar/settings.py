@@ -62,14 +62,27 @@ def _require_secret(name):
 
 
 def _platform_hosted():
-    """True on Cursor publish / Vercel build and runtime."""
-    return bool(
+    """True on Cursor publish / Vercel / Lambda, or managed host without droplet config.
+
+    Droplet/staging always sets ALLOWED_HOSTS. Cursor's host may inject DATABASE_URL
+    and secrets without VERCEL* or ALLOWED_HOSTS — treat that as hosted so settings
+    import never aborts and / can answer without a school DB.
+    """
+    if (
         os.environ.get("VERCEL")
         or os.environ.get("VERCEL_ENV")
         or os.environ.get("VERCEL_URL")
         or os.environ.get("VERCEL_REGION")
         or os.environ.get("AWS_LAMBDA_FUNCTION_NAME")
-    )
+        or os.environ.get("CURSOR_APP")
+    ):
+        return True
+    if RUNNING_TESTS or os.environ.get("DJANGO_DEBUG", "0") == "1":
+        return False
+    # Production-like, but no droplet-style ALLOWED_HOSTS → managed publish host.
+    if not os.environ.get("ALLOWED_HOSTS", "").strip():
+        return True
+    return False
 
 
 def _host_from_env(*names):
@@ -103,6 +116,8 @@ def _hosted_allowed_hosts():
 
 
 _HOSTED = _platform_hosted()
+# Middleware and WSGI read this; keep the name stable for runtime checks.
+PLATFORM_HOSTED = _HOSTED
 
 if RUNNING_TESTS:
     SECRET_KEY = os.environ.get(

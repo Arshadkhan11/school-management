@@ -125,6 +125,36 @@ class ProductionSecretKeyTests(SimpleTestCase):
         self.assertIn("BASE_DOMAIN=hosted.local", result.stdout)
         self.assertNotIn("BASE_DOMAIN=vercel.app", result.stdout)
 
+    def test_cursor_host_without_vercel_env_still_boots(self):
+        """Platform may inject DB/secret without VERCEL* or ALLOWED_HOSTS."""
+        env = os.environ.copy()
+        env["DJANGO_DEBUG"] = "0"
+        env["DJANGO_SECRET_KEY"] = "hosted-test-secret-not-for-real-use-0123456789"
+        env["DATABASE_URL"] = "sqlite:///:memory:"
+        env["KAROBAPAAR_TESTING"] = "0"
+        env["DJANGO_SETTINGS_MODULE"] = "karobapaar.settings"
+        for key in (
+            "ALLOWED_HOSTS",
+            "BASE_DOMAIN",
+            "VERCEL",
+            "VERCEL_ENV",
+            "VERCEL_URL",
+            "VERCEL_BRANCH_URL",
+            "VERCEL_PROJECT_PRODUCTION_URL",
+            "AWS_LAMBDA_FUNCTION_NAME",
+            "CURSOR_APP",
+        ):
+            env.pop(key, None)
+        result = subprocess.run(
+            [sys.executable, "-c", _import_settings_code()],
+            cwd=ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        self.assertIn("BASE_DOMAIN=hosted.local", result.stdout)
+
     def test_hosted_uses_platform_database_url_when_present(self):
         env = os.environ.copy()
         env["DJANGO_DEBUG"] = "0"

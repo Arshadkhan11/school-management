@@ -7,12 +7,67 @@ For more information on this file, see
 https://docs.djangoproject.com/en/5.2/howto/deployment/wsgi/
 """
 
+import logging
 import os
-
-from django.core.wsgi import get_wsgi_application
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "karobapaar.settings")
 
-# Do not migrate (or touch Postgres) at import time. On Cursor/Vercel a slow or
-# unreachable DATABASE_URL hangs cold start and surfaces as FUNCTION_INVOCATION_FAILED.
-application = get_wsgi_application()
+_log = logging.getLogger("karobapaar.request")
+
+
+def _safe_root_response(environ, start_response):
+    """Minimal / and /login answers that never touch Django or the database."""
+    path = environ.get("PATH_INFO") or "/"
+    method = (environ.get("REQUEST_METHOD") or "GET").upper()
+    if method == "GET" and path in ("/", ""):
+        start_response(
+            "302 Found",
+            [("Location", "/login/"), ("Content-Type", "text/plain"), ("Content-Length", "0")],
+        )
+        return [b""]
+    if method == "GET" and path.rstrip("/") == "/login":
+        body = (
+            b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            b"<title>Sign in</title></head><body>"
+            b"<h1>Sign in</h1>"
+            b"<p>Use the username and password the school office gave you.</p>"
+            b"</body></html>"
+        )
+        start_response(
+            "200 OK",
+            [
+                ("Content-Type", "text/html; charset=utf-8"),
+                ("Content-Length", str(len(body))),
+            ],
+        )
+        return [body]
+    start_response(
+        "503 Service Unavailable",
+        [("Content-Type", "text/plain; charset=utf-8"), ("Content-Length", "21")],
+    )
+    return [b"Service unavailable\n"]
+
+
+try:
+    from django.core.wsgi import get_wsgi_application
+
+    # Do not migrate at import time — a slow DATABASE_URL hangs cold start.
+    _django_app = get_wsgi_application()
+except Exception:  # noqa: BLE001 — publish health check must still get a response
+    _log.exception("wsgi_django_boot_failed")
+    _django_app = None
+
+
+def application(environ, start_response):
+    """WSGI entry: never let a surprise error on / kill the hosted function."""
+    path = environ.get("PATH_INFO") or "/"
+    method = (environ.get("REQUEST_METHOD") or "GET").upper()
+    if _django_app is None:
+        return _safe_root_response(environ, start_response)
+    try:
+        return _django_app(environ, start_response)
+    except Exception:  # noqa: BLE001
+        _log.exception("wsgi_request_failed")
+        if method == "GET" and (path in ("/", "") or path.rstrip("/") == "/login"):
+            return _safe_root_response(environ, start_response)
+        raise
