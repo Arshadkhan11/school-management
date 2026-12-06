@@ -486,6 +486,15 @@ if BASE_DOMAIN and not (DEBUG or RUNNING_TESTS):
     ):
         if candidate not in _csrf_from_env:
             _csrf_from_env.append(candidate)
+# Cursor/Vercel publish hosts are often not equal to BASE_DOMAIN (e.g. apps.grok.bot).
+if _HOSTED and not (DEBUG or RUNNING_TESTS):
+    for candidate in (
+        "https://*.apps.grok.bot",
+        "https://*.cursor.app",
+        "https://*.vercel.app",
+    ):
+        if candidate not in _csrf_from_env:
+            _csrf_from_env.append(candidate)
 CSRF_TRUSTED_ORIGINS = _csrf_from_env
 
 # Optional: show sample usernames on the sign-in page (never passwords).

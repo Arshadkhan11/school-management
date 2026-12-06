@@ -47,30 +47,36 @@ def _is_hosted_runtime() -> bool:
 
 
 _hosted_db_ready = False
+_hosted_demo_password_synced = False
 
 
 def _ensure_hosted_db():
     """Migrate (and seed once) after boot — never during wsgi import."""
-    global _hosted_db_ready
-    if _hosted_db_ready or not _is_hosted_runtime():
+    global _hosted_db_ready, _hosted_demo_password_synced
+    if not _is_hosted_runtime():
         return
     try:
-        from django.core.management import call_command
+        if not _hosted_db_ready:
+            from django.core.management import call_command
 
-        call_command("migrate", "--noinput", verbosity=0)
-        from school.models import User
+            call_command("migrate", "--noinput", verbosity=0)
+            from school.models import User
 
-        if not User.objects.filter(school__isnull=True).exists():
-            os.environ.setdefault("ALLOW_DEMO_SEED", "1")
-            from school.seed import seed_demo
+            if not User.objects.filter(school__isnull=True).exists():
+                os.environ.setdefault("ALLOW_DEMO_SEED", "1")
+                from school.seed import seed_demo
 
-            # seed_demo yields progress lines; consume so work actually runs.
-            for _line in seed_demo(allow_production=True):
-                pass
-        from school.hosted_demo import sync_hosted_demo_passwords
+                # seed_demo yields progress lines; consume so work actually runs.
+                for _line in seed_demo(allow_production=True):
+                    pass
+            _hosted_db_ready = True
+        # Sync whenever the secret is present; skip repeat work after one success.
+        if not _hosted_demo_password_synced:
+            from school.hosted_demo import hosted_demo_password, sync_hosted_demo_passwords
 
-        sync_hosted_demo_passwords()
-        _hosted_db_ready = True
+            if hosted_demo_password():
+                sync_hosted_demo_passwords()
+                _hosted_demo_password_synced = True
     except Exception:  # noqa: BLE001 — login page must still render
         request_logger.exception("hosted_db_ready_failed")
 
