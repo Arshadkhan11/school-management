@@ -4,7 +4,8 @@ School office app. Many schools share one database. Each school is a subdomain a
 
 ## How to use (testers & client)
 
-**Live app:** https://karo-bapaar.apps.grok.bot
+**Live app:** https://karo-bapaar.apps.grok.bot  
+**GitHub:** https://github.com/Arshadkhan11/school-management
 
 Full walkthrough: **[docs/how-to-use.md](docs/how-to-use.md)**
 
