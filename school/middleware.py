@@ -356,6 +356,8 @@ class TenantMiddleware:
 
     def guard_school_otp(self, request, user):
         """School admin must enrol+verify. Coordinators verify only if they enrolled."""
+        if not getattr(settings, "REQUIRE_OTP", True):
+            return None
         path = request.path
         if path.startswith("/account/otp/"):
             return None
@@ -385,6 +387,8 @@ class TenantMiddleware:
         return None
 
     def guard_platform_otp(self, request, user):
+        if not getattr(settings, "REQUIRE_OTP", True):
+            return None
         path = request.path
         if path.startswith("/login/"):
             return None

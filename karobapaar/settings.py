@@ -381,14 +381,20 @@ KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "").strip()
 
 OTP_TOTP_ISSUER = BRAND_NAME
 
-# School-admin TOTP. On in production. Tests default off (override per test).
-# Local DEBUG may set DJANGO_SKIP_SCHOOL_ADMIN_OTP=1 so seed/demo can run without an app.
+# Two-factor (TOTP). Off on Cursor-hosted for simple school testing; turn back on
+# later with KAROBAPAAR_REQUIRE_OTP=1. Droplet/production defaults on.
+# Local DEBUG may also set DJANGO_SKIP_SCHOOL_ADMIN_OTP=1.
 _skip_school_otp = os.environ.get("DJANGO_SKIP_SCHOOL_ADMIN_OTP", "0") == "1"
 SKIP_SCHOOL_ADMIN_OTP = bool(DEBUG and _skip_school_otp)
 if RUNNING_TESTS:
+    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "0") == "1"
     SCHOOL_ADMIN_OTP_REQUIRED = os.environ.get("SCHOOL_ADMIN_OTP_REQUIRED", "0") == "1"
+elif _HOSTED:
+    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "0") == "1"
+    SCHOOL_ADMIN_OTP_REQUIRED = REQUIRE_OTP and not SKIP_SCHOOL_ADMIN_OTP
 else:
-    SCHOOL_ADMIN_OTP_REQUIRED = not SKIP_SCHOOL_ADMIN_OTP
+    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "1") == "1"
+    SCHOOL_ADMIN_OTP_REQUIRED = REQUIRE_OTP and not SKIP_SCHOOL_ADMIN_OTP
 
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",

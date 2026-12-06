@@ -27,9 +27,10 @@ Every secret and host-specific value comes from the environment (or a local `.en
 | `CSRF_TRUSTED_ORIGINS` | Often | Comma-separated origins for CSRF, e.g. `https://school.example.com`. |
 | `SHOW_DEMO_LOGINS` | No | `1` only with DEBUG to show sample usernames on sign-in (never passwords). |
 | `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. On Cursor hosting, seed runs only when this is explicitly set to `1` (never auto-enabled). |
-| `PLATFORM_BOOTSTRAP_PASSWORD` | Hosted first boot | Creates the first platform user `super` when no platform users exist. Two-factor still required. Prefer rotating after first sign-in. |
+| `PLATFORM_BOOTSTRAP_PASSWORD` | Hosted first boot | Creates the first platform user `super` when no platform users exist. Prefer rotating after first sign-in. |
 | `PLATFORM_BOOTSTRAP_FORCE` | No | Set to `1` once to reset `super` password from `PLATFORM_BOOTSTRAP_PASSWORD` and clear its authenticator (then remove this flag). |
-| `HOSTED_DEMO_PASSWORD` | No | Removed — do not use. Shared demo passwords and OTP bypass are not supported. |
+| `KAROBAPAAR_REQUIRE_OTP` | No | `1` turns two-factor back on. Hosted defaults to off (simple school testing); droplet/production defaults to on. |
+| `HOSTED_DEMO_PASSWORD` | No | Removed — do not use. Shared demo passwords are not supported. |
 | `TEST_BANNER_TEXT` | No | When set, shows a banner on every page (staging: `TEST VERSION. Do not enter real data.`). |
 | `SENTRY_DSN` | No | Error tracking. Empty disables. `send_default_pii` is off. |
 | `KAROBAPAAR_MEDIA_ROOT` | No | Absolute path for announcement attachments. Defaults to `<repo>/media` (gitignored). |
