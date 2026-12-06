@@ -2,6 +2,8 @@
 
 **App URL:** https://karo-bapaar.apps.grok.bot
 
+**Source code:** https://github.com/Arshadkhan11/school-management
+
 Sign-in is **username + password** (no authenticator app required for this test build).
 
 ## 1. Open the app
