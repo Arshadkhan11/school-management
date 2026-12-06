@@ -2,6 +2,8 @@
 
 Live app (private): https://karo-bapaar.apps.grok.bot
 
+Code (Cursor Origin): https://cursor.com/codebase/arshad-z3vn1/karo-bapaar
+
 Hosted sign-in is **username + password only** (two-factor is off until you set `KAROBAPAAR_REQUIRE_OTP=1`).
 
 ## 1. Open the app
