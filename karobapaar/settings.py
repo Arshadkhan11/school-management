@@ -376,8 +376,9 @@ _skip_school_otp = os.environ.get("DJANGO_SKIP_SCHOOL_ADMIN_OTP", "0") == "1"
 SKIP_SCHOOL_ADMIN_OTP = bool(DEBUG and _skip_school_otp)
 if RUNNING_TESTS:
     SCHOOL_ADMIN_OTP_REQUIRED = os.environ.get("SCHOOL_ADMIN_OTP_REQUIRED", "0") == "1"
-elif _HOSTED:
-    # Private hosted demo: no authenticator app required to walk each role.
+elif _HOSTED and (os.environ.get("HOSTED_DEMO_PASSWORD") or "").strip():
+    # Hosted private demo with a bound demo password: skip school-admin TOTP so
+    # every role can be walked without an authenticator app. Unset secret → OTP on.
     SCHOOL_ADMIN_OTP_REQUIRED = False
 else:
     SCHOOL_ADMIN_OTP_REQUIRED = not SKIP_SCHOOL_ADMIN_OTP

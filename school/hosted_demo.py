@@ -1,39 +1,58 @@
-"""Known demo logins for Cursor-hosted private apps (single apex host).
+"""Hosted private-demo helpers for the Cursor apex host.
 
-Passwords are fixed so the owner can exercise every role without terminal output.
-Only used when PLATFORM_HOSTED is true.
+Passwords are never stored in source. When the bound secret HOSTED_DEMO_PASSWORD
+is set, seeded demo accounts can be synced to that value at boot. When it is
+unset, sync is a no-op and OTP gates stay on.
 """
 
 from __future__ import annotations
 
-# Readable, passes MinLengthValidator(10). Private hosted demo only.
-HOSTED_DEMO_PASSWORD = "demo-k4ro-2026"
+import os
 
-# (role label, username to type on the apex login form, notes)
-HOSTED_DEMO_LOGINS = (
-    ("Platform superuser", "super", "Tech panel — all schools"),
-    ("Platform support", "support", "Support panel"),
-    ("Sunrise admin", "sunrise:A184220", "School admin flows"),
-    ("Sunrise coordinator", "sunrise:C552001", "Approvals / coordination"),
-    ("Sunrise management", "sunrise:M441908", "Management views"),
-    ("Sunrise teacher", "sunrise:T184220", "Attendance, marks, timetable"),
-    ("Sunrise parent", "sunrise:P184220", "Parent dashboard / child data"),
-    ("Lakeview admin", "lakeview:A184220", "Second school (read-only window)"),
-    ("Lakeview teacher", "lakeview:T184220", "Second school teacher"),
-    ("Lakeview parent", "lakeview:P184220", "Second school parent"),
+# Usernames only — never ship passwords. Shared with the owner in chat after publish.
+HOSTED_DEMO_USERNAMES = (
+    ("Platform superuser", "super"),
+    ("Platform support", "support"),
+    ("Sunrise admin", "sunrise:A184220"),
+    ("Sunrise coordinator", "sunrise:C552001"),
+    ("Sunrise management", "sunrise:M441908"),
+    ("Sunrise teacher", "sunrise:T184220"),
+    ("Sunrise parent", "sunrise:P184220"),
+    ("Lakeview admin", "lakeview:A184220"),
+    ("Lakeview teacher", "lakeview:T184220"),
+    ("Lakeview parent", "lakeview:P184220"),
 )
+
+# Keep the old name as an alias for any imports that list usernames only.
+HOSTED_DEMO_LOGINS = HOSTED_DEMO_USERNAMES
+
+
+def hosted_demo_password() -> str:
+    """Return the bound demo password, or empty when the secret is not set."""
+    return (os.environ.get("HOSTED_DEMO_PASSWORD") or "").strip()
+
+
+def hosted_demo_enabled() -> bool:
+    """True only when PLATFORM_HOSTED and a demo password secret is present."""
+    from django.conf import settings
+
+    if not getattr(settings, "PLATFORM_HOSTED", False):
+        return False
+    return bool(hosted_demo_password())
 
 
 def sync_hosted_demo_passwords() -> None:
-    """Set the known demo password on seeded users (idempotent)."""
+    """Apply HOSTED_DEMO_PASSWORD to seeded users when the secret is set."""
+    password = hosted_demo_password()
+    if not password:
+        return
     from django.conf import settings
 
     if not getattr(settings, "PLATFORM_HOSTED", False):
         return
 
-    from school.models import School, User
+    from school.models import User
 
-    password = HOSTED_DEMO_PASSWORD
     updates = [
         (None, "super"),
         (None, "support"),

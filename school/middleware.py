@@ -356,8 +356,10 @@ class TenantMiddleware:
 
     def guard_school_otp(self, request, user):
         """School admin must enrol+verify. Coordinators verify only if they enrolled."""
-        if getattr(settings, "PLATFORM_HOSTED", False):
-            # Private hosted demo: skip TOTP so every role can be checked without an app.
+        from school.hosted_demo import hosted_demo_enabled
+
+        if hosted_demo_enabled():
+            # Bound HOSTED_DEMO_PASSWORD only: skip TOTP for private hosted demos.
             return None
         path = request.path
         if path.startswith("/account/otp/"):
@@ -388,7 +390,10 @@ class TenantMiddleware:
         return None
 
     def guard_platform_otp(self, request, user):
-        if getattr(settings, "PLATFORM_HOSTED", False):
+        from school.hosted_demo import hosted_demo_enabled
+
+        if hosted_demo_enabled():
+            # Bound HOSTED_DEMO_PASSWORD only: skip platform TOTP for private demos.
             return None
         path = request.path
         if path.startswith("/login/"):
