@@ -16,7 +16,7 @@ _log = logging.getLogger("karobapaar.request")
 
 
 def _safe_root_response(environ, start_response):
-    """Minimal / and /login answers that never touch Django or the database."""
+    """Last-resort / and /login when Django fails to boot (still includes a form)."""
     path = environ.get("PATH_INFO") or "/"
     method = (environ.get("REQUEST_METHOD") or "GET").upper()
     if method == "GET" and path in ("/", ""):
@@ -28,9 +28,15 @@ def _safe_root_response(environ, start_response):
     if method == "GET" and path.rstrip("/") == "/login":
         body = (
             b"<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
+            b"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
             b"<title>Sign in</title></head><body>"
             b"<h1>Sign in</h1>"
             b"<p>Use the username and password the school office gave you.</p>"
+            b"<form method=\"post\" action=\"/login/\">"
+            b"<p><label>Username <input name=\"username\" autocomplete=\"username\"></label></p>"
+            b"<p><label>Password <input type=\"password\" name=\"password\" "
+            b"autocomplete=\"current-password\"></label></p>"
+            b"<button type=\"submit\">Sign in</button></form>"
             b"</body></html>"
         )
         start_response(

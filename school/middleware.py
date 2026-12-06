@@ -9,9 +9,8 @@ import uuid
 
 from django.conf import settings
 from django.contrib.auth import logout
-from django.http import HttpResponse, HttpResponseRedirect
+from django.http import HttpResponseRedirect
 from django.shortcuts import redirect, render
-from django.utils.html import escape
 
 from .cloudflare import client_ip_from_request
 from .models import School
@@ -47,39 +46,51 @@ def _is_hosted_runtime() -> bool:
     )
 
 
-class HostedSafeRootMiddleware:
-    """On Cursor hosting, answer / and GET /login without touching the database.
+_hosted_db_ready = False
 
-    The publish health check opens / with no viewer. Import-time migrate and
-    tenant DB lookups previously hung or 500'd the function; this middleware
-    short-circuits before sessions, auth, tenant, or Axes run.
+
+def _ensure_hosted_db():
+    """Migrate (and seed once) after boot — never during wsgi import."""
+    global _hosted_db_ready
+    if _hosted_db_ready or not _is_hosted_runtime():
+        return
+    try:
+        from django.core.management import call_command
+
+        call_command("migrate", "--noinput", verbosity=0)
+        from school.models import User
+
+        if not User.objects.filter(school__isnull=True).exists():
+            os.environ.setdefault("ALLOW_DEMO_SEED", "1")
+            from school.seed import seed_demo
+
+            # seed_demo yields progress lines; consume so work actually runs.
+            for _line in seed_demo(allow_production=True):
+                pass
+        _hosted_db_ready = True
+    except Exception:  # noqa: BLE001 — login page must still render
+        request_logger.exception("hosted_db_ready_failed")
+
+
+class HostedSafeRootMiddleware:
+    """On Cursor hosting, redirect / to login without touching the database.
+
+    /login/ uses the real Django sign-in template (with username/password fields).
+    DB migrate/seed runs lazily on the first request that needs it.
     """
 
     def __init__(self, get_response):
         self.get_response = get_response
 
     def __call__(self, request):
-        if not _is_hosted_runtime() or request.method != "GET":
+        if not _is_hosted_runtime():
             return self.get_response(request)
         path = request.path or "/"
-        if path == "/" or path == "":
+        if request.method == "GET" and (path == "/" or path == ""):
             return HttpResponseRedirect("/login/")
-        if path.rstrip("/") == "/login":
-            brand = escape(getattr(settings, "BRAND_NAME", "School Office") or "School Office")
-            html = (
-                "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">"
-                f"<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">"
-                f"<title>Sign in · {brand}</title></head><body>"
-                f"<p>{brand}</p><h1>Sign in</h1>"
-                "<p>Use the username and password the school office gave you.</p>"
-                "<form method=\"post\" action=\"/login/\">"
-                "<p><label>Username <input name=\"username\" autocomplete=\"username\"></label></p>"
-                "<p><label>Password <input type=\"password\" name=\"password\" "
-                "autocomplete=\"current-password\"></label></p>"
-                "<button type=\"submit\">Sign in</button></form>"
-                "</body></html>"
-            )
-            return HttpResponse(html, content_type="text/html; charset=utf-8")
+        # Prepare DB for real login / app use; never block the / health redirect above.
+        if path.rstrip("/") == "/login" or request.method == "POST":
+            _ensure_hosted_db()
         return self.get_response(request)
 
 

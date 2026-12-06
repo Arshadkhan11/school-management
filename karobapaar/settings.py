@@ -404,7 +404,11 @@ USE_TZ = True
 
 STATIC_URL = "static/"
 STATICFILES_DIRS = [BASE_DIR / "static"]
-STATIC_ROOT = BASE_DIR / "staticfiles"
+# Hosted functions often have a read-only app tree; collectstatic may use /tmp.
+if _HOSTED and not RUNNING_TESTS:
+    STATIC_ROOT = Path(os.environ.get("KAROBAPAAR_STATIC_ROOT", "/tmp/karobapaar-staticfiles"))
+else:
+    STATIC_ROOT = BASE_DIR / "staticfiles"
 # Announcement attachments live outside the web root; views stream them after ACL checks.
 MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media")))
 MEDIA_URL = ""  # never serve /media/ directly
@@ -423,8 +427,11 @@ STORAGES = {
 # Vercel collects static during build; finders cover local/dev-server gaps on hosted.
 if _HOSTED:
     WHITENOISE_USE_FINDERS = True
-    # WhiteNoise warns/errors if STATIC_ROOT is missing on cold start.
-    Path(STATIC_ROOT).mkdir(parents=True, exist_ok=True)
+    try:
+        Path(STATIC_ROOT).mkdir(parents=True, exist_ok=True)
+    except OSError:
+        # Read-only deploy FS must not abort settings import (that served a stub login).
+        pass
 
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
