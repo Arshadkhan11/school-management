@@ -1,9 +1,14 @@
-# PARKED until deploy phase.
-# To re-enable, restore the push/pull_request triggers.
+# Runs on every pull request and on main. It never deploys; deploy.yml is separate and manual.
 name: CI
 
 on:
+  push:
+    branches: [main]
+  pull_request:
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
@@ -50,6 +55,9 @@ jobs:
 
       - name: Migration safety
         run: python scripts/check-migration-safety.py
+
+      - name: Models match migrations
+        run: python manage.py makemigrations --check --dry-run
 
       - name: Run tests
         run: python manage.py test --verbosity=1
