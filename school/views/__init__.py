@@ -19,12 +19,14 @@ from .privacy_views import (
     consent_office_csv,
     privacy_notice_public,
 )
+from .insight_views import absences, student_attendance, substitutions
 from .calendar_views import calendar_edit, calendar_home
 from .report_views import attendance_report, attendance_report_csv, attendance_report_picker
 from .dashboards import home, later_page, settings_page, styleguide, styleguide_form
 from .timetable_views import (
     timetable_child,
     timetable_home,
+    timetable_lesson,
     timetable_mine,
     timetable_office,
     timetable_periods,
@@ -32,6 +34,7 @@ from .timetable_views import (
     timetable_print_teacher,
     timetable_review,
     timetable_section,
+    timetable_subject_edit,
     timetable_subjects,
 )
 from .marks_views import (
@@ -95,6 +98,7 @@ from .notify_views import (
     notification_preferences,
     notify_unsubscribe,
 )
+from .password_reset import ResetPasswordView, forgot_password, forgot_password_sent
 
 __all__ = [
     "SignInView",
@@ -117,6 +121,9 @@ __all__ = [
     "parent_archive",
     "parent_create",
     "password_change",
+    "forgot_password",
+    "forgot_password_sent",
+    "ResetPasswordView",
     "school_otp_enroll",
     "school_otp_verify",
     "privacy_notice_public",

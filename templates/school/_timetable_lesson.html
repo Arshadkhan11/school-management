@@ -1,0 +1,61 @@
+{# One lesson. Shown as a panel over the grid. #}
+{% url 'timetable_lesson' section.pk weekday period.pk as lesson_url %}
+<form method="post" action="{{ lesson_url }}" class="tt-panel form-stack" hx-post="{{ lesson_url }}" hx-target="#tt-board" hx-swap="outerHTML" aria-labelledby="tt-panel-title">
+  {% csrf_token %}
+  <div class="tt-panel-head">
+    <div>
+      <h2 id="tt-panel-title" class="section-title">{{ weekday_name }}, {{ period.name }}</h2>
+      <p class="stat-subtitle">{{ section.label }} · {{ period.start_time|time:"H:i" }}–{{ period.end_time|time:"H:i" }}</p>
+    </div>
+    <a class="btn btn-secondary" href="{% url 'timetable_section' section.pk %}" data-close-editor>Close</a>
+  </div>
+  {% if error %}{% include "components/banner.html" with tone="error" heading="Not saved" text=error only %}{% endif %}
+  <label class="field"><span class="field-label">Subject</span>
+    <select class="field-input" name="subject" autofocus hx-get="{{ lesson_url }}" hx-trigger="change" hx-target="#tt-editor" hx-swap="innerHTML" hx-include=".tt-panel [data-keep]" hx-params="subject,teacher,also" data-keep>
+      <option value="">Choose a subject</option>
+      {% for s in subjects %}<option value="{{ s.pk }}"{% if s.pk == subject_id %} selected{% endif %}>{{ s.name }}</option>{% endfor %}
+    </select></label>
+  <label class="field"><span class="field-label">Teacher</span>
+    <select class="field-input" name="teacher" data-keep>
+      <option value="">Choose a teacher</option>
+      {% if teaches %}<optgroup label="Free, teaches {{ subject.name }}">
+        {% for row in teaches %}<option value="{{ row.teacher.pk }}"{% if row.selected %} selected{% endif %}>{{ row.teacher.user.full_name }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if others %}<optgroup label="{% if subject %}Free, not listed for {{ subject.name }}{% else %}Free at this time{% endif %}">
+        {% for row in others %}<option value="{{ row.teacher.pk }}"{% if row.selected %} selected{% endif %}>{{ row.teacher.user.full_name }}</option>{% endfor %}
+      </optgroup>{% endif %}
+      {% if taken %}<optgroup label="Busy at this time">
+        {% for row in taken %}<option value="{{ row.teacher.pk }}" disabled>{{ row.teacher.user.full_name }} (in {{ row.where }})</option>{% endfor %}
+      </optgroup>{% endif %}
+    </select></label>
+  {% if other_days %}
+    <fieldset class="field">
+      <legend class="field-label">Same lesson on other days</legend>
+      <div class="day-ticks">
+        {% for row in other_days %}
+          <label><input type="checkbox" name="also" value="{{ row.day }}" data-keep{% if row.ticked %} checked{% endif %}> {{ row.label }}{% if row.now %} <span class="stat-subtitle">replaces {{ row.now.subject.name }}</span>{% endif %}</label>
+        {% endfor %}
+      </div>
+    </fieldset>
+  {% endif %}
+  <div class="tt-panel-actions">
+    <button type="submit" class="btn btn-primary" name="action" value="save_next">Save and next</button>
+    <button type="submit" class="btn btn-secondary" name="action" value="save">Save</button>
+    {% if slot %}<button type="submit" class="btn btn-secondary" name="action" value="clear">Make free</button>{% endif %}
+  </div>
+  {% if swaps %}
+    <details class="tt-swap"{% if error %} open{% endif %}>
+      <summary>Swap with another class</summary>
+      <p class="field-help">{{ section.label }} now has {{ slot.subject.name }} with {{ slot.teacher.user.full_name }}. The two classes exchange lessons, teacher and subject together.</p>
+      <input type="hidden" name="slot" value="{{ slot.pk }}">
+      <label class="field"><span class="field-label">Swap with</span>
+        <select class="field-input" name="swap_with">
+          <option value="">Choose a lesson</option>
+          {% for s in swaps %}<option value="{{ s.pk }}">{{ s.section.label }}: {{ s.subject.name }}, {{ s.teacher.user.full_name }}</option>{% endfor %}
+        </select></label>
+      <label class="tt-swap-all"><input type="checkbox" name="swap_every_day" value="1"> Also on other days when these two lessons meet in {{ period.name }}</label>
+      {% if swap_is_live %}<p class="field-help">This goes live for both classes straight away.</p>{% endif %}
+      <button type="submit" class="btn btn-secondary" name="action" value="swap">Swap lessons</button>
+    </details>
+  {% endif %}
+</form>

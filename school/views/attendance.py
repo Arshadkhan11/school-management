@@ -314,6 +314,9 @@ def _teacher_attendance(request):
         sections_for_day(request.user.school).filter(class_teacher__user=request.user)
     )
     if len(sections) == 1:
+        # The register's forms post back to this same address, so they must be handled here too.
+        if request.method == "POST":
+            return _handle_section_post(request, sections[0], day)
         return _show_register(request, sections[0], day)
     rows = []
     for section in sections:

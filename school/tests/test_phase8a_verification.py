@@ -1067,9 +1067,13 @@ class VerifyHookIsolation(PhaseCase):
             section=self.section,
             day=day,
         )
-        AttendanceMark.objects.filter(work_item=item, student=self.student).update(
-            status=AttendanceMark.Status.ABSENT
-        )
+        for student in self.section.students.all():
+            AttendanceMark.objects.create(
+                school=self.school,
+                work_item=item,
+                student=student,
+                status=AttendanceMark.Status.ABSENT,
+            )
         with patch(
             "school.notify.on_attendance_published",
             side_effect=DatabaseError("boom"),

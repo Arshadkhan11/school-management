@@ -10,7 +10,7 @@ from io import StringIO
 from unittest.mock import patch
 
 from django.db import DatabaseError, connections, transaction
-from django.test import TransactionTestCase
+from django.test import TransactionTestCase, skipUnlessDBFeature
 from django.utils import timezone
 
 from school.leave import approve_leave, submit_student_leave
@@ -64,9 +64,13 @@ class SavepointIsolationTests(PhaseCase):
             section=self.section,
             day=day,
         )
-        AttendanceMark.objects.filter(work_item=item, student=self.student).update(
-            status=AttendanceMark.Status.ABSENT
-        )
+        for student in self.section.students.all():
+            AttendanceMark.objects.create(
+                school=self.school,
+                work_item=item,
+                student=student,
+                status=AttendanceMark.Status.ABSENT,
+            )
         before = notify_hook_failure_count()
 
         def boom(_item):
@@ -252,6 +256,7 @@ class DbEmailCapTests(TransactionTestCase):
     def tearDown(self):
         self._ctx.__exit__(None, None, None)
 
+    @skipUnlessDBFeature("has_select_for_update")  # SQLite allows one writer; CI runs this on Postgres
     def test_two_processes_share_database_cap_counts(self):
         """Two real DB connections bump the same counter (not LocMem)."""
         barriers = threading.Barrier(2)

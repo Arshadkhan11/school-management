@@ -4,15 +4,18 @@
   <div class="page-header report-toolbar no-print">
     <div>
       <h1 class="page-title">{{ report.section.label }}</h1>
-      <p class="lede">{{ month_label }}. Live registers only. Drafts and superseded revisions are not counted.</p>
+      <p class="lede">{{ month_label }}. Submitted registers only.</p>
     </div>
     <div class="mark-actions">
       <a class="btn btn-secondary" href="{% url 'attendance_report_csv' report.section.pk %}?year={{ report.year }}&month={{ report.month }}">Download CSV</a>
-      <button type="button" class="btn btn-primary" onclick="window.print()">Print</button>
+      <button type="button" class="btn btn-primary" data-print>Print</button>
     </div>
   </div>
 
-  <p class="result-count">{{ report.working_days|length }} working day{{ report.working_days|length|pluralize }} in this month.</p>
+  <p class="result-count">{{ report.working_days|length }} working day{{ report.working_days|length|pluralize }} so far in this month.</p>
+  {% if report.days_without_register %}
+    <div class="banner banner-warning no-print" role="status"><p><strong>{{ report.days_without_register|length }} day{{ report.days_without_register|length|pluralize }} with no register.</strong> These lower everyone's percentage until attendance is taken: {% for day in report.days_without_register %}{{ day|date:"j M" }}{% if not forloop.last %}, {% endif %}{% endfor %}.</p></div>
+  {% endif %}
   {% if report.percent_note %}
     <p class="lede">{{ report.percent_note }}</p>
   {% endif %}
@@ -20,7 +23,7 @@
   <div class="stat-grid report-summary">
     {% for row in report.rows %}
       <article class="summary-card">
-        <h2>{{ row.student.full_name }}</h2>
+        <h2><a class="text-link" href="{% url 'student_attendance' row.student.pk %}">{{ row.student.full_name }}</a></h2>
         <p class="stat-subtitle">Roll {{ row.student.roll_number }} · {{ row.student.admission_number }}</p>
         <dl>
           <div><dt>Working days</dt><dd>{{ row.working_days }}</dd></div>
@@ -28,7 +31,7 @@
           <div><dt>Absent</dt><dd>{{ row.absent }}</dd></div>
           <div><dt>Late</dt><dd>{{ row.late }}</dd></div>
           <div><dt>On leave</dt><dd>{{ row.on_leave }}</dd></div>
-          <div><dt>Attendance</dt><dd>{{ row.percent }}%</dd></div>
+          <div><dt>Attendance</dt><dd>{% if row.effective_days %}{{ row.percent }}%{% else %}No days yet{% endif %}</dd></div>
         </dl>
       </article>
     {% empty %}
@@ -64,7 +67,7 @@
                   {% else %}·{% endif %}
                 </td>
               {% endfor %}
-              <td data-label="%">{{ row.percent }}%</td>
+              <td data-label="%">{% if row.effective_days %}{{ row.percent }}%{% else %}—{% endif %}</td>
             </tr>
           {% endfor %}
         </tbody>

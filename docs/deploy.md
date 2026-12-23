@@ -4,11 +4,10 @@ You run every cloud step. The repo only ships files and scripts.
 
 ## Parked until deploy
 
-GitHub Actions are **manual-only** for now (`workflow_dispatch`). Nothing runs on push or pull request.
+The **deploy** workflow is manual-only for now (`workflow_dispatch`). The **CI** checks run on every pull request and on `main`; they never deploy.
 
-**To re-enable automatic pipelines**, restore the triggers in:
+**To deploy automatically**, restore the trigger in:
 
-- `.github/workflows/ci.yml` — put back `push:` and `pull_request:`
 - `.github/workflows/deploy.yml` — put back `push:` to `main` (keep `workflow_dispatch` for force/manual)
 
 Dockerfile, Compose, Caddy, backup scripts, and this doc stay as they are.
@@ -158,7 +157,7 @@ BASE_DOMAIN=example.com SMOKE_BASE_URL=http://127.0.0.1 SMOKE_SCHEME=http ./scri
 
 1. Open `https://admin.<BASE_DOMAIN>/`.
 2. Sign in as a platform user (create one with `createsuperuser` / platform bootstrap on the app container if needed).
-3. Complete authenticator enrollment.
+3. Only if `KAROBAPAAR_REQUIRE_OTP=1`: complete authenticator enrollment.
 4. Use **Schools** to create the school (slug → `https://<slug>.<BASE_DOMAIN>/`).
 5. Create the school admin user from the panel; give them the one-time password out of band.
 

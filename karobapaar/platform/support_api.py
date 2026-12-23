@@ -330,11 +330,15 @@ class TimetableLookup(SupportAPIView):
                     "end_time": p.end_time.isoformat() if p.end_time else None,
                     "is_break": p.is_break,
                 }
-                for p in Period.objects.filter(school=school).order_by("number")
+                for p in Period.objects.filter(
+                    school=school, archived_at__isnull=True
+                ).order_by("number")
             ]
             subjects = [
                 {"id": s.pk, "code": s.code, "name": s.name}
-                for s in Subject.objects.filter(school=school).order_by("code")
+                for s in Subject.objects.filter(
+                    school=school, archived_at__isnull=True
+                ).order_by("code")
             ]
             teacher_subjects = [
                 {

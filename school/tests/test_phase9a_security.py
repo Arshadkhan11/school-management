@@ -28,6 +28,9 @@ from workflow.services import create_item
 # Everything else must redirect to login or refuse (401/403/404/405).
 ANONYMOUS_ALLOWLIST = {
     "login",
+    "password_reset",
+    "password_reset_sent",
+    "password_reset_confirm",
     "health",
     "notify_unsubscribe",  # signed token; bad token → 404, not data leak
     "privacy_notice",  # published school privacy text

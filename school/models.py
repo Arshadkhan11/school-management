@@ -484,6 +484,24 @@ class Period(TenantModel):
     end_time = models.TimeField()
     is_break = models.BooleanField(default=False)
 
+    class BreakType(models.TextChoices):
+        TEA = "tea", "Tea break"
+        LUNCH = "lunch", "Lunch break"
+        OTHER = "other", "Other break"
+
+    # Blank for a class. db_default keeps the previous app image able to insert rows.
+    break_type = models.CharField(
+        max_length=10, choices=BreakType.choices, blank=True, default="", db_default=""
+    )
+    # Set when the period is taken off the school day but old timetables still point at it.
+    archived_at = models.DateTimeField(null=True, blank=True)
+
+    @property
+    def kind_label(self):
+        if not self.is_break:
+            return "Class"
+        return self.get_break_type_display() or "Break"
+
     class Meta:
         ordering = ["number", "pk"]
         constraints = [
@@ -500,6 +518,8 @@ class Period(TenantModel):
 class Subject(TenantModel):
     name = models.CharField(max_length=120)
     code = models.CharField(max_length=32)
+    # Set when the school stops teaching it but old timetables or marks still point at it.
+    archived_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering = ["name", "pk"]
@@ -578,6 +598,49 @@ class TimetableSlot(TenantModel):
 
     def __str__(self):
         return f"{self.section} wd{self.weekday} p{self.period_id}"
+
+
+class Substitution(TenantModel):
+    """One teacher taking one lesson on one day, because its own teacher is on leave."""
+
+    day = models.DateField()
+    section = models.ForeignKey(Section, on_delete=models.PROTECT, related_name="substitutions")
+    period = models.ForeignKey(Period, on_delete=models.PROTECT, related_name="substitutions")
+    subject = models.ForeignKey(Subject, on_delete=models.PROTECT, related_name="substitutions")
+    absent_teacher = models.ForeignKey(
+        Teacher, on_delete=models.PROTECT, related_name="lessons_covered_by_others"
+    )
+    substitute = models.ForeignKey(Teacher, on_delete=models.PROTECT, related_name="cover_lessons")
+    assigned_by = models.ForeignKey(User, on_delete=models.PROTECT, related_name="cover_assigned")
+    assigned_at = models.DateTimeField(auto_now_add=True)
+    # Kept, not deleted, so the school can see who was asked and when that changed.
+    cancelled_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["day", "period__number", "pk"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "day", "section", "period"],
+                condition=models.Q(cancelled_at__isnull=True),
+                name="one_substitute_per_lesson",
+            ),
+            models.UniqueConstraint(
+                fields=["school", "day", "period", "substitute"],
+                condition=models.Q(cancelled_at__isnull=True),
+                name="substitute_one_class_at_a_time",
+            ),
+        ]
+
+    def check_same_school(self):
+        _same(self.school_id, self.section, "The section")
+        _same(self.school_id, self.period, "The period")
+        _same(self.school_id, self.subject, "The subject")
+        _same(self.school_id, self.absent_teacher, "The absent teacher")
+        _same(self.school_id, self.substitute, "The substitute")
+        _same(self.school_id, self.assigned_by, "The person assigning")
+
+    def __str__(self):
+        return f"{self.day} {self.section} p{self.period_id}"
 
 
 class ParentLink(TenantModel):
@@ -936,6 +999,8 @@ class SchoolAuditEvent(AppendOnlyMixin, TenantModel):
         CHILD_DELETE_PURGE = "child_delete_purge", "Child data purged"
         SCHOOL_DELETE_HOLD = "school_delete_hold", "School deletion hold"
         SCHOOL_DELETE_PURGE = "school_delete_purge", "School data purged"
+        COVER_ASSIGN = "cover_assign", "Substitute assigned"
+        COVER_CANCEL = "cover_cancel", "Substitute cancelled"
 
     actor = models.ForeignKey(
         User,
@@ -1308,6 +1373,8 @@ class Notification(TenantModel):
         REPORT_CARD_RELEASED = "report_card_released", "Report card released"
         ATTENDANCE_REMINDER = "attendance_reminder", "Attendance reminder"
         PASSWORD_RESET_ADMIN = "password_reset_admin", "Password reset (admin notice)"
+        COVER_LESSON = "cover_lesson", "Cover lesson"
+        PASSWORD_RESET_LINK = "password_reset_link", "Password reset link"
 
     recipient = models.ForeignKey(
         User,

@@ -17,7 +17,7 @@ from .models import School
 from .tenancy import tenant_context
 
 # These posts stay available when the school is read-only.
-_READ_ONLY_ALLOWED = ("/login/", "/logout/", "/account/password/")
+_READ_ONLY_ALLOWED = ("/login/", "/logout/", "/account/password/", "/account/reset/")
 _PLATFORM_PREFIXES = (
     "/platform/",
     "/api/",
@@ -184,6 +184,11 @@ class RequestLogMiddleware:
                 "admin" if getattr(request, "is_platform_host", False) else "-"
             )
 
+            # A reset link is a key to the account, so it must not reach the logs.
+            path = request.path
+            if path.startswith("/account/reset/") and path.count("/") > 4:
+                path = "/account/reset/[link]/"
+
             # Access line only — path/method/status/ids. No body, cookies, or Authorization.
             request_logger.info(
                 "request",
@@ -191,7 +196,7 @@ class RequestLogMiddleware:
                     "request_id": request_id,
                     "school_slug": school_slug,
                     "user_id": user_id,
-                    "path": request.path,
+                    "path": path,
                     "method": request.method,
                     "status_code": response.status_code,
                     "duration_ms": duration_ms,

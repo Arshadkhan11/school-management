@@ -6,6 +6,7 @@ Nothing secret is written to files or stored in plain text.
 
 from datetime import timedelta
 
+from django.apps import apps
 from django.conf import settings
 from django.core.exceptions import ImproperlyConfigured
 from django.db import connection, transaction
@@ -56,15 +57,9 @@ STUDENTS = (
     ("Rehan Kapoor", "2424", "8", "B", "4", "Naveen Kapoor", "9000000224"),
 )
 
-# Demo reset is the only place these append-only tables are cleared.
-_APPEND_ONLY_TABLES = (
-    "workflow_auditevent",
-    "school_securityevent",
-    "school_schoolauditevent",
-    "school_subscriptionpayment",
-    "school_consentrecord",
-    "platform_platformauditevent",
-)
+# A reset clears every table in these apps, except the shared settings below.
+_SCHOOL_APPS = ("school", "workflow", "platform")
+_KEPT_MODELS = {"PlatformPrivacyNoticeDraft", "NotifyOpsCounter"}
 
 
 def demo_exists():
@@ -86,27 +81,25 @@ def assert_seed_allowed(*, allow_production=False):
     )
 
 
-def _sql_delete(names):
-    tables = set(connection.introspection.table_names())
-    with connection.cursor() as cursor:
-        for name in names:
-            if name in tables:
-                cursor.execute(f"DELETE FROM {name}")  # nosec B608 — name from fixed whitelist only
+def _tables_to_clear():
+    """Found from the models, so a new feature's table can never be forgotten here."""
+    return [
+        model._meta.db_table
+        for label in _SCHOOL_APPS
+        for model in apps.get_app_config(label).get_models()
+        if model not in (User, School) and model.__name__ not in _KEPT_MODELS
+    ]
 
 
 def reset_demo():
-    with transaction.atomic():
-        _sql_delete(_APPEND_ONLY_TABLES + ("workflow_workitem",))
-        ParentLink.unscoped.all().delete()
-        from .models import AttendanceMark
+    """Demo reset is the only place append-only tables are cleared, so it uses SQL.
 
-        AttendanceMark.unscoped.all().delete()
-        CalendarEntry.unscoped.all().delete()
-        Student.unscoped.all().delete()
-        Section.unscoped.update(class_teacher=None)
-        Section.unscoped.all().delete()
-        Teacher.unscoped.all().delete()
-        SchoolSettings.unscoped.all().delete()
+    Links between rows are checked when the transaction ends, so the order does not matter.
+    """
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            for table in _tables_to_clear():
+                cursor.execute(f"DELETE FROM {connection.ops.quote_name(table)}")  # nosec B608 — model table names only
         User.objects.all().delete()
         School.objects.all().delete()
 
@@ -140,6 +133,8 @@ def _seed_admin_totp(user, lines):
     from school.otp import install_demo_totp
 
     _device, codes, token = install_demo_totp(user)
+    if not settings.REQUIRE_OTP:
+        return
     lines.append(
         f"2FA for {user.username} @{user.school.slug}: current code {token}; "
         f"recovery (once each): {', '.join(codes[:3])}…"
@@ -308,6 +303,12 @@ def seed_demo(*, allow_production=False):
     lines.extend(
         [
             "Platform panel: http://admin.localhost:8741/platform/schools/",
+        ]
+    )
+    if not settings.REQUIRE_OTP:
+        return lines
+    lines.extend(
+        [
             f"Platform superuser 2FA: secret {super_device.key}  code now {super_code}  backup {', '.join(super_codes)}",
             f"Platform support 2FA: secret {support_device.key}  code now {support_code}  backup {', '.join(support_codes)}",
             f"Authenticator link for super: {super_device.config_url}",

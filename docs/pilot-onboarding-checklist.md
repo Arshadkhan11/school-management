@@ -11,7 +11,7 @@ Steps to bring one school onto the app, then open classes one by one. Use plain 
 2. Create the school on the platform panel. Set the subdomain and paid-until date.
 3. Copy the platform DRAFT privacy notice to the school and publish it (still marked DRAFT for the lawyer).
 4. Create the school admin login. Hand over credentials in person or by a sealed sheet — never in a shared chat.
-5. Enrol school-admin two-factor (TOTP) before any parent sees the app.
+5. Give every school admin a long, unique password. Two-factor is off by default, so the password is the only protection.
 6. Agree who is on call for the first two weeks (at least two people).
 
 ## Data collection template

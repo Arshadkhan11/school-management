@@ -53,9 +53,9 @@ On the droplet: `docker compose --env-file /etc/karobapaar/staging.env ps`
 
 - Correct host? Same username exists on two schools; the host picks the person.
 - django-axes lockout: too many failed tries for username+IP.
-- Platform users need an authenticator code after password.
+- Only if `KAROBAPAAR_REQUIRE_OTP=1`: platform users and school admins need an authenticator code after password.
 
-**Fix:** Wait for cool-off (about 15 minutes) or clear the axes lock as a platform admin with a ticket. Reset password from school Users (school admin) or platform panel. Never paste passwords into chat or tickets.
+**Fix:** Wait for cool-off (about 15 minutes) or clear the axes lock as a platform admin with a ticket. The person can use **Forgot password?**, which also clears the lock, or reset it from school Users (school admin) or platform panel. If reset emails do not arrive, check that the notify worker is running and `NOTIFY_EMAIL_BACKEND=ses`. Never paste passwords into chat or tickets.
 
 **Escalate:** Suspected account takeover or mass failed-login spike (possible attack).
 

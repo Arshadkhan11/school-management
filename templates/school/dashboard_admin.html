@@ -6,10 +6,12 @@
 {% endblock %}
 {% block content %}
   <div class="page-header">
-    <p class="lede">The counts below come from the school roll.</p>
+    <p class="lede">What the office needs to do today.</p>
     {% url 'student_create' as add_url %}
     {% include "components/button.html" with href=add_url label="Add student" only %}
   </div>
+
+  {% include "school/_attention.html" with attention=attention only %}
 
   <section class="dash-section" aria-labelledby="today-heading">
     <h2 id="today-heading" class="section-title">Today</h2>
@@ -31,13 +33,5 @@
     </div>
   </section>
 
-  <section class="dash-section" aria-labelledby="later-heading">
-    <h2 id="later-heading" class="section-title">Coming later</h2>
-    <div class="stat-grid">
-      {% url 'results' as results_url %}
-      {% url 'timetable' as timetable_url %}
-      {% include "components/stat_card.html" with title="Results awaiting approval" empty=True empty_title="Available in a later phase" link=results_url only %}
-      {% include "components/stat_card.html" with title="Timetable issues" empty=True empty_title="Available in a later phase" link=timetable_url only %}
-    </div>
-  </section>
+  
 {% endblock %}

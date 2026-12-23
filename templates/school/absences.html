@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block title %}Often absent · {{ brand_name }}{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Often absent" lede="Students absent on 3 or more days in the last 30 days. Approved leave is not counted." only %}
+  {% if rows %}
+    <ul class="row-list">
+      {% for row in rows %}
+        <li>
+          <a class="row-link" href="{% url 'student_attendance' row.student.pk %}">
+            <span class="row-main">
+              <strong>{{ row.student.full_name }}</strong>
+              <span class="stat-subtitle">{{ row.student.section.label }} · absent {{ row.absent }} of {{ row.marked }} days</span>
+            </span>
+            {% if row.streak %}<span class="chip chip-problem">Last {{ row.streak }} days in a row</span>{% endif %}
+          </a>
+        </li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% include "components/empty_state.html" with title="Nobody is often absent" text="Students will show here after 3 absences in 30 days." only %}
+  {% endif %}
+{% endblock %}

@@ -9,7 +9,7 @@ from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from karobapaar.platform.models import PlatformAuditEvent
-from karobapaar.platform.services import reset_otp
+from karobapaar.platform.services import create_api_token, reset_otp
 from school.models import SchoolSettings, SecurityEvent, User
 from school.otp import install_demo_totp
 from school.tenancy import tenant_context
@@ -17,7 +17,7 @@ from school.tests.test_phase1 import PASSWORD, make_user, open_school
 from school.tests.test_phase2b import confirm_otp, platform_user
 
 
-@override_settings(SCHOOL_ADMIN_OTP_REQUIRED=True, SKIP_SCHOOL_ADMIN_OTP=False)
+@override_settings(REQUIRE_OTP=True, SCHOOL_ADMIN_OTP_REQUIRED=True, SKIP_SCHOOL_ADMIN_OTP=False)
 class SchoolAdminOtpRequiredTests(TestCase):
     def setUp(self):
         self.school = open_school("Sunrise Public School", "sunrise")
@@ -104,7 +104,7 @@ class SchoolAdminOtpRequiredTests(TestCase):
         self.assertContains(enroll, "optional")
 
 
-@override_settings(SCHOOL_ADMIN_OTP_REQUIRED=True, SKIP_SCHOOL_ADMIN_OTP=False)
+@override_settings(REQUIRE_OTP=True, SCHOOL_ADMIN_OTP_REQUIRED=True, SKIP_SCHOOL_ADMIN_OTP=False)
 class SchoolAdminOtpResetTests(TestCase):
     def setUp(self):
         self.school = open_school("Sunrise Public School", "sunrise")
@@ -178,3 +178,23 @@ class DemoSkipSettingTests(TestCase):
         client = Client(HTTP_HOST="sunrise.localhost")
         client.force_login(admin)
         self.assertEqual(client.get(reverse("home")).status_code, 200)
+
+
+@override_settings(REQUIRE_OTP=False, SCHOOL_ADMIN_OTP_REQUIRED=False)
+class PasswordOnlySignInTests(TestCase):
+    """The default: nobody is asked for a code, even if they enrolled a device earlier."""
+
+    def test_platform_staff_sign_in_and_create_a_token_with_a_password(self):
+        for number, role in enumerate((User.Role.PLATFORM_SUPERUSER, User.Role.PLATFORM_SUPPORT)):
+            user, _device = platform_user(f"plain{number}", role)
+            client = Client(HTTP_HOST="admin.localhost")
+            client.post(reverse("login"), {"username": user.username, "password": PASSWORD})
+            self.assertEqual(client.get(reverse("platform_schools")).status_code, 200)
+            _token, raw = create_api_token(actor=user, name="Laptop")
+            self.assertTrue(raw)
+
+    def test_wrong_password_is_still_refused(self):
+        platform_user("plain9", User.Role.PLATFORM_SUPERUSER)
+        client = Client(HTTP_HOST="admin.localhost")
+        client.post(reverse("login"), {"username": "plain9", "password": "wrong"})
+        self.assertEqual(client.get(reverse("platform_schools")).status_code, 302)

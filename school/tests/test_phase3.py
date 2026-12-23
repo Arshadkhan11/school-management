@@ -330,11 +330,24 @@ class AttendanceWorkflowTests(TestCase):
         self.assertIn("marks", submit_event.new_value)
         self.assertEqual(len(submit_event.new_value["marks"]), 2)
 
-    def test_submit_without_edits_audits_every_student_status(self):
+    def test_new_register_marks_nobody_and_cannot_be_submitted_unchecked(self):
+        self.client.force_login(self.teacher.user)
+        page = self.client.get(reverse("attendance_section", args=[self.section.pk]))
+        self.assertNotContains(page, " checked")
+        item = WorkItem.objects.get(section=self.section, day=self.day)
+        self.assertEqual(item.attendance_marks.count(), 0)
+        with self.assertRaises(WorkflowError):
+            submit(item, self.teacher.user)
+        self.assertIsNone(live_version(self.section, self.day))
+
+    def test_submit_audits_every_student_status(self):
         self.client.force_login(self.teacher.user)
         self.client.get(reverse("attendance_section", args=[self.section.pk]))
         item = WorkItem.objects.get(section=self.section, day=self.day)
-        self.assertFalse(item.events.filter(action=AuditEvent.Action.EDIT).exists())
+        present = AttendanceMark.Status.PRESENT
+        edit_attendance_marks(
+            item, self.teacher.user, {self.aisha.pk: present, self.vihaan.pk: present}
+        )
         submitted = submit(item, self.teacher.user)
         event = submitted.events.filter(action=AuditEvent.Action.SUBMIT).latest("pk")
         old_rows = event.old_value["marks"]
@@ -389,6 +402,11 @@ class AttendanceWorkflowTests(TestCase):
         # Before-cutoff submit must not show the label on that register's detail.
         with patch("django.utils.timezone.now", return_value=at_on(self.day, 10, 0)):
             early = ensure_register(self.other_teacher.user, self.other_section, self.day)
+            edit_attendance_marks(
+                early,
+                self.other_teacher.user,
+                {s.pk: AttendanceMark.Status.PRESENT for s in self.other_section.students.all()},
+            )
             early = submit(early, self.other_teacher.user)
         self.assertFalse(submitted_after_cutoff(early))
         early_detail = self.client.get(reverse("attendance_register", args=[early.pk]))

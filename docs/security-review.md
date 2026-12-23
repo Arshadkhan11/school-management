@@ -11,7 +11,7 @@
 | H1 | **High** | Health / disclosure | Public `/health` exposed notify queue depth headers | **Fixed** — bare 200/503; metrics at `/internal/metrics/` |
 | H2 | **High** | Authz | No automated URL allowlist walk | **Fixed** — `AuthorizationSweepTests` |
 | H3 | **High** | Tenant / IDOR | Foreign school/user IDs | **Fixed / confirmed** — Phase 9a + Phase 2b isolation |
-| H4 | **High** | Auth | School admin TOTP not required | **Fixed** — enrol + 10 recovery codes; axes lockout; platform reset audited; `DJANGO_SKIP_SCHOOL_ADMIN_OTP` DEBUG-only |
+| H4 | **High** | Auth | School admin TOTP not required | **Reopened, accepted by owner (Dec 2026)**: two-factor is off by default for school admins and platform staff; `KAROBAPAAR_REQUIRE_OTP=1` restores it. When on — enrol + 10 recovery codes; axes lockout; platform reset audited; `DJANGO_SKIP_SCHOOL_ADMIN_OTP` DEBUG-only |
 | M1 | **Medium** | Headers | No CSP | **Fixed** — `SecurityHeadersMiddleware` |
 | M2 | **Medium** | Sessions | 14-day sessions | **Fixed** — 12h + save-every-request |
 | M3 | **Medium** | Deploy check | Local DEBUG noise / spectacular | **Fixed** — prod `security.W*` clean; spectacular silenced; HSTS preload |
@@ -24,7 +24,7 @@
 | M10 | **Medium** | Uploads | No proxy body cap | **Fixed** — Caddy `request_body max_size 6MB` |
 | M11 | **Medium** | Ops | `/internal/*` public via edge | **Fixed** — Caddy 404 + Cloudflare WAF note in `docs/deploy.md` |
 | L1 | **Low** | Rate limits | Login beyond axes | **Remains** — axes + Cloudflare enough for staging |
-| L2 | **Low** | Password reset | No public self-serve | **OK** |
+| L2 | **Low** | Password reset | Self-serve by emailed link: single use, one hour, same reply for unknown logins, rate-limited, never stored or logged; not for platform staff | **OK** |
 | L3 | **Low** | Secrets history | gitleaks not in CI | **Remains** |
 | L4 | **Low** | Design | `User` without TenantManager | **Accepted** — platform nullable school |
 | L5 | **Low** | IDOR coverage | Thin paths | **Fixed** — leave/calendar/notification/print covered |
@@ -34,7 +34,7 @@
 1. Bare `/health`; authenticated `/internal/metrics/` (school-scoped for school staff).
 2. CSP / security headers; session 12h; HSTS preload in prod path.
 3. Authz sweep + IDOR + session host + logout/password-session tests.
-4. **School-admin TOTP** (required): first login forces `/account/otp/enroll/` (QR URL + manual key), then **10** single-use recovery codes shown once; verify via `/account/otp/`; wrong codes feed **django-axes** (429 lockout); coordinators may enrol optionally; teachers/parents unchanged; platform staff reset is audited (`otp_reset` + `SecurityEvent`); school admins cannot reset peers; seed installs demo admin authenticators; `DJANGO_SKIP_SCHOOL_ADMIN_OTP=1` only when `DEBUG=1`.
+4. **School-admin TOTP** (off by default; when `KAROBAPAAR_REQUIRE_OTP=1`): first login forces `/account/otp/enroll/` (QR URL + manual key), then **10** single-use recovery codes shown once; verify via `/account/otp/`; wrong codes feed **django-axes** (429 lockout); coordinators may enrol optionally; teachers/parents unchanged; platform staff reset is audited (`otp_reset` + `SecurityEvent`); school admins cannot reset peers; seed installs demo admin authenticators; `DJANGO_SKIP_SCHOOL_ADMIN_OTP=1` only when `DEBUG=1`.
 5. Caddy blocks `/internal/*` (404) and caps bodies at 6 MB; Cloudflare WAF note in deploy.md.
 6. Per-school email uniqueness; pinned requirements; restore drill + RPO/RTO; load script.
 

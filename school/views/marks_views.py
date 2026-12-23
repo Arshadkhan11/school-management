@@ -392,7 +392,7 @@ def marks_admin(request):
             "exams": Exam.objects.filter(school=school, archived_at__isnull=True).prefetch_related(
                 "exam_subjects__subject"
             ),
-            "subjects": Subject.objects.filter(school=school),
+            "subjects": Subject.objects.filter(school=school, archived_at__isnull=True),
             "scale": active_grade_scale(school),
             "bands": GradeBand.objects.filter(school=school, scale=active_grade_scale(school)),
             "schedules": ReleaseSchedule.objects.filter(school=school),

@@ -1,8 +1,9 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Sign in · {{ brand_name }}{% endblock %}
 {% block content %}
   <div class="auth-card">
-    <p class="brand-mark">{{ brand_name }}</p>
+    <p class="brand-mark"><img src="{% static 'brand/header-logo-colour.svg' %}" alt="{{ brand_name }}" width="180" height="55"></p>
     <h1>Sign in</h1>
     <p class="lede">Use the username and password the school office gave you.</p>
     <form method="post" class="form-stack" novalidate>
@@ -16,6 +17,9 @@
       {% endfor %}
       {% include "components/button.html" with label="Sign in" only %}
     </form>
+    {% if show_reset %}
+      <p class="auth-link"><a class="text-link" href="{% url 'password_reset' %}">Forgot password?</a></p>
+    {% endif %}
     {% if show_demo_logins %}
       <div class="demo-box">
         <p class="demo-title">Sample school logins (DEBUG)</p>

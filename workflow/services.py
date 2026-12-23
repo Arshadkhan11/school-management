@@ -175,6 +175,11 @@ def create_item(
 
 def submit(item, actor):
     with transaction.atomic():
+        if item.kind == rules.TIMETABLE:
+            # Always the school first, then the item, so two edits cannot deadlock.
+            from school.timetable import lock_school_timetables
+
+            lock_school_timetables(item.school)
         item = _lock(item)
         _require_full(item.school)
         if not access.can_submit_work_item(actor, item):
@@ -190,6 +195,7 @@ def submit(item, actor):
         before = item.state
         mark_old = mark_new = None
         if item.kind == rules.ATTENDANCE:
+            _assert_every_student_marked(item)
             mark_old, mark_new = _attendance_submit_mark_payloads(item)
             old = {**old, "marks": mark_old}
         if item.kind == rules.TIMETABLE:
@@ -345,6 +351,76 @@ def approve(item, actor, note=""):
             from school.notify import on_attendance_published, run_notify_hook
 
             run_notify_hook("on_attendance_published", lambda: on_attendance_published(item))
+        if item.kind == rules.TIMETABLE:
+            _release_cover(item, actor)
+        return item
+
+
+def _release_cover(item, actor):
+    from school.cover import release_stale_cover
+
+    release_stale_cover(item.school, actor)
+
+
+def publish_timetable_directly(item, actor):
+    """Admin puts a class timetable live without a second approver.
+
+    approve() still refuses the person who submitted the item. This is a separate,
+    admin-only step, so a school with one admin can run its own timetable. The audit
+    trail says that nobody else approved it, and approved_by stays empty.
+    """
+    return publish_timetables_together([item], actor)[0]
+
+
+def publish_timetables_together(items, actor):
+    """Publish several class timetables in one step, so a swap never leaves a teacher in two places."""
+    from school.timetable import lock_school_timetables
+
+    with transaction.atomic():
+        lock_school_timetables(items[0].school)
+        replaced = [item.supersedes_id for item in items if item.supersedes_id]
+        done = [_publish_timetable(item, actor, replaced) for item in items]
+        _release_cover(done[0], actor)
+        return done
+
+
+def _publish_timetable(item, actor, replaced):
+    with transaction.atomic():
+        item = _lock(item)
+        _require_full(item.school)
+        if item.kind != rules.TIMETABLE:
+            raise WorkflowError("Only a timetable can be published this way.")
+        if not access.can_publish_timetable_directly(actor, item):
+            raise PermissionDenied
+        own_waiting = item.state == WorkItem.State.SUBMITTED and item.submitted_by_id == actor.pk
+        if item.superseded_at is not None or not (
+            item.state in rules.OPEN_FOR_AUTHOR or own_waiting
+        ):
+            raise WorkflowError(
+                f"You cannot publish this timetable while it is {item.get_state_display().lower()}."
+            )
+        _assert_timetable_ready_to_submit(item, replaced)
+        now = timezone.now()
+        old = _values(item)
+        before = item.state
+        if not own_waiting:
+            item.submitted_by = actor
+            item.submitted_at = now
+        item.state = WorkItem.State.PUBLISHED
+        item.published_by = actor
+        item.published_at = now
+        if item.supersedes_id:
+            _release_predecessor(item, actor, now)
+        item.save()
+        _record(
+            item,
+            actor,
+            AuditEvent.Action.PUBLISH,
+            before,
+            old,
+            _values(item),
+            "Published directly by the school admin. No second approver.",
+        )
         return item
 
 
@@ -473,7 +549,7 @@ def request_correction(item, actor, reason):
 def publish_due_items(now=None):
     """Publish approved marks and report cards whose release time has passed.
 
-    Not scheduled. Phase 7 decides when this command runs. Schools that are
+    Called about once a minute by the notify_worker command. Schools that are
     not in full access are skipped. Each school is queried on its own.
     """
     from school.tenancy import tenant_context
@@ -1045,6 +1121,28 @@ def _marks_payload(status_by_student, students):
     ]
 
 
+def _assert_every_student_marked(item):
+    """A register cannot go live while a student has no mark."""
+    from school.models import AttendanceMark, Student, is_leave_only_register
+
+    if is_leave_only_register(item):
+        # Opened by approving leave, before anyone took the register. Partial on purpose.
+        return
+    marked = AttendanceMark.objects.filter(work_item=item).values("student_id")
+    left = (
+        Student.objects.filter(
+            school=item.school, section_id=item.section_id, archived_at__isnull=True
+        )
+        .exclude(pk__in=marked)
+        .count()
+    )
+    if left:
+        raise WorkflowError(
+            f"{left} student{' has' if left == 1 else 's have'} no mark yet. "
+            "Choose Present, Absent, Late, or On leave for every student."
+        )
+
+
 def _attendance_submit_mark_payloads(item):
     """Old = previous live marks, or Present defaults. New = marks on this item."""
     from school.models import AttendanceMark, Student
@@ -1172,7 +1270,7 @@ def _clean_title(title):
     return title
 
 
-def _assert_timetable_ready_to_submit(item):
+def _assert_timetable_ready_to_submit(item, replaced=()):
     """Clash-check the draft grid against live and other pending versions before submit."""
     from school.timetable import validate_slot_batch
 
@@ -1189,7 +1287,9 @@ def _assert_timetable_ready_to_submit(item):
     ]
     if not entries:
         raise WorkflowError("Add at least one class period before submitting this timetable.")
-    clashes = validate_slot_batch(item.school, item.section, entries, exclude_item=item)
+    clashes = validate_slot_batch(
+        item.school, item.section, entries, exclude_item=item, replaced=replaced
+    )
     if clashes:
         raise WorkflowError(" ".join(clashes))
 

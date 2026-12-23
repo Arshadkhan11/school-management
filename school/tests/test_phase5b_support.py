@@ -11,7 +11,7 @@ from rest_framework.test import APIClient
 from karobapaar.platform.models import ApiToken, PlatformAuditEvent
 from karobapaar.platform.services import create_api_token
 from school.logging_utils import JsonFormatter, RequestContextFilter, current_request_id, scrub_value
-from school.models import Period, SchoolSettings, Section, Subject, TeacherSubject, User
+from school.models import AttendanceMark, Period, SchoolSettings, Section, Subject, TeacherSubject, User
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import PASSWORD, make_section, make_student, make_teacher, make_user, open_school
 from school.tests.test_phase2b import PhaseCase, confirm_otp, platform_user
@@ -141,6 +141,13 @@ class SupportApiTests(PhaseCase):
             section=self.section,
             day=date(2026, 11, 26),
         )
+        for student in self.section.students.all():
+            AttendanceMark.objects.create(
+                school=self.school,
+                work_item=item,
+                student=student,
+                status=AttendanceMark.Status.PRESENT,
+            )
         submit(item, self.admin)
         before = PlatformAuditEvent.objects.filter(action__startswith="support.").count()
 

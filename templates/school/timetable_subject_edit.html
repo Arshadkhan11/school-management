@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}{{ subject.name }} · Subjects · {{ brand_name }}{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title=subject.name lede="Rename it, or choose who teaches it." only %}
+  <p class="back-link"><a class="text-link" href="{% url 'timetable_subjects' %}">Back to subjects</a></p>
+  {% if error %}{% include "components/banner.html" with tone="error" heading="Not saved" text=error only %}{% endif %}
+  <form method="post" class="form-card form-stack">
+    {% csrf_token %}
+    <label class="field"><span class="field-label">Name</span>
+      <input class="field-input" type="text" name="name" value="{{ name }}" maxlength="120" required></label>
+    <label class="field"><span class="field-label">Short code</span>
+      <input class="field-input" type="text" name="code" value="{{ code }}" maxlength="32">
+      <span class="field-help">Used where space is tight, and in bulk uploads.</span></label>
+    <fieldset class="field">
+      <legend class="field-label">Teachers for this subject</legend>
+      <p class="field-help">They are listed first when you fill the timetable, and they can enter marks for this subject in the classes they teach.</p>
+      <div class="choice-list">
+        {% for row in teachers %}
+          <label><input type="checkbox" name="teachers" value="{{ row.teacher.pk }}"{% if row.ticked %} checked{% endif %}> {{ row.teacher.user.full_name }}</label>
+        {% empty %}
+          <p class="empty-text">No teachers on the staff list yet.</p>
+        {% endfor %}
+      </div>
+    </fieldset>
+    {% include "components/button.html" with label="Save subject" only %}
+  </form>
+  <form method="post" class="remove-link">
+    {% csrf_token %}
+    <button type="submit" class="btn btn-secondary" name="action" value="remove" data-confirm="Remove this subject from the list?">Remove this subject</button>
+  </form>
+{% endblock %}

@@ -1,0 +1,99 @@
+{# One class timetable. HTMX replaces this whole block after a lesson is saved. #}
+<div id="tt-board" class="tt-board">
+  <div class="tt-status" role="status">
+    {% include "components/chip.html" with tone=status.tone label=status.label only %}
+    <span class="stat-subtitle">{{ filled }} of {{ total }} lessons filled</span>
+  </div>
+  {% if notice %}{% include "components/banner.html" with tone=notice_tone text=notice only %}{% endif %}
+  {% if returned_note %}{% include "components/banner.html" with tone="warning" heading="Sent back" text=returned_note only %}{% endif %}
+  {% if not can_edit %}
+    {% if own_waiting %}
+      {% include "components/banner.html" with tone="info" heading="Waiting for approval" text="You can change it again once it is approved or sent back." only %}
+    {% else %}
+      {% include "components/banner.html" with tone="info" heading="Waiting for approval" text="Approve it or send it back before making changes." only %}
+      <p class="back-link"><a class="text-link" href="{% url 'timetable_review' %}">Go to waiting for approval</a></p>
+    {% endif %}
+  {% endif %}
+
+  {% for col in weekday_cols %}
+    <input class="tt-day-radio" type="radio" name="tt-day" id="tt-day-{{ col.day }}"{% if col.day == first_day %} checked{% endif %}>
+  {% endfor %}
+  <div class="tt-day-tabs">
+    {% for col in weekday_cols %}<label for="tt-day-{{ col.day }}" data-day="{{ col.day }}">{{ col.label|slice:":3" }}<span class="sr-only"> {{ col.label }}</span></label>{% endfor %}
+  </div>
+  <div class="tt-scroll">
+    <table class="tt-grid">
+      <caption class="sr-only">Weekly grid for {{ section.label }}</caption>
+      <thead>
+        <tr>
+          <th scope="col">Time</th>
+          {% for col in weekday_cols %}<th scope="col" data-day="{{ col.day }}">{{ col.label }}</th>{% endfor %}
+        </tr>
+      </thead>
+      <tbody>
+        {% for row in rows %}
+          <tr{% if row.period.is_break %} class="tt-break"{% endif %}>
+            <th scope="row">{{ row.period.name }}<span class="stat-subtitle">{{ row.period.start_time|time:"H:i" }}–{{ row.period.end_time|time:"H:i" }}</span></th>
+            {% if row.period.is_break %}
+              <td class="tt-break-cell" colspan="{{ weekday_cols|length }}">{% if row.period.name != row.period.kind_label %}{{ row.period.kind_label }}{% endif %}</td>
+            {% else %}
+              {% for cell in row.cells %}
+                <td data-day="{{ cell.day }}">
+                  {% if can_edit %}
+                    {% url 'timetable_lesson' section.pk cell.day row.period.pk as lesson_url %}
+                    <a class="tt-cell{% if not cell.slot %} is-free{% endif %}" href="{{ lesson_url }}#tt-editor" hx-get="{{ lesson_url }}" hx-target="#tt-editor"
+                       aria-label="{{ cell.label }}, {{ row.period.name }}: {% if cell.slot %}{{ cell.slot.subject.name }} with {{ cell.slot.teacher.user.full_name }}. Change{% else %}free. Add a lesson{% endif %}">
+                      {% if cell.slot %}<strong>{{ cell.slot.subject.name }}</strong><span>{{ cell.slot.teacher.user.full_name }}</span>{% else %}<span>+ Add</span>{% endif %}
+                    </a>
+                  {% elif cell.slot %}
+                    <span class="tt-cell"><strong>{{ cell.slot.subject.name }}</strong><span>{{ cell.slot.teacher.user.full_name }}</span></span>
+                  {% else %}
+                    <span class="tt-cell is-free">Free</span>
+                  {% endif %}
+                </td>
+              {% endfor %}
+            {% endif %}
+          </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div id="tt-editor" class="tt-editor">{% if editor_open %}{% include "school/_timetable_lesson.html" %}{% endif %}</div>
+
+  {% if can_publish %}
+    <form method="post" action="{% url 'timetable_section' section.pk %}" class="tt-publish">
+      {% csrf_token %}
+      {% if is_admin %}
+        <button type="submit" class="btn btn-primary" name="action" value="publish">Publish timetable</button>
+        <span class="stat-subtitle">Teachers and parents see changes only after you publish.</span>
+      {% else %}
+        <button type="submit" class="btn btn-primary" name="action" value="submit">Send for approval</button>
+        <span class="stat-subtitle">Teachers and parents see changes only after an admin or another coordinator approves.</span>
+      {% endif %}
+      {% if can_edit %}<button type="submit" class="btn btn-secondary" name="action" value="undo" data-confirm="Undo every change you have not published for this class?">Undo unpublished changes</button>{% endif %}
+    </form>
+  {% endif %}
+
+  {% if can_edit and filled %}
+    <details class="form-card tt-copy">
+      <summary>Copy a whole day</summary>
+      <form method="post" action="{% url 'timetable_section' section.pk %}" class="form-stack">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="copy_day">
+        <label class="field"><span class="field-label">Copy from</span>
+          <select class="field-input" name="from_day">
+            {% for col in weekday_cols %}<option value="{{ col.day }}">{{ col.label }}</option>{% endfor %}
+          </select></label>
+        <fieldset class="field">
+          <legend class="field-label">Copy to</legend>
+          <div class="day-ticks">
+            {% for col in weekday_cols %}<label><input type="checkbox" name="to_day" value="{{ col.day }}"> {{ col.label }}</label>{% endfor %}
+          </div>
+          <p class="field-help">This replaces the lessons on the days you tick. A lesson is left free if its teacher is busy in another class.</p>
+        </fieldset>
+        {% include "components/button.html" with label="Copy day" variant="secondary" only %}
+      </form>
+    </details>
+  {% endif %}
+</div>

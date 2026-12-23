@@ -365,7 +365,7 @@ AXES_USERNAME_CALLABLE = "school.authentication.axes_username"
 AXES_RESET_ON_SUCCESS = True
 
 # Public brand and support copy (never hardcode the product name in templates).
-BRAND_NAME = os.environ.get("BRAND_NAME", "School Office").strip() or "School Office"
+BRAND_NAME = os.environ.get("BRAND_NAME", "Ednext365").strip() or "Ednext365"
 SUPPORT_EMAIL = os.environ.get("SUPPORT_EMAIL", "support@example.com").strip() or "support@example.com"
 SUPPORT_HOURS = os.environ.get("SUPPORT_HOURS", "Mon–Fri 08:00–18:00 IST").strip() or "Mon–Fri 08:00–18:00 IST"
 LEGAL_ENTITY = os.environ.get(
@@ -381,19 +381,16 @@ KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "").strip()
 
 OTP_TOTP_ISSUER = BRAND_NAME
 
-# Two-factor (TOTP). Off on Cursor-hosted for simple school testing; turn back on
-# later with KAROBAPAAR_REQUIRE_OTP=1. Droplet/production defaults on.
+# Two-factor (TOTP). Off everywhere by the owner's choice: sign-in is username + password.
+# KAROBAPAAR_REQUIRE_OTP=1 turns it back on for school admins and platform staff.
 # Local DEBUG may also set DJANGO_SKIP_SCHOOL_ADMIN_OTP=1.
 _skip_school_otp = os.environ.get("DJANGO_SKIP_SCHOOL_ADMIN_OTP", "0") == "1"
 SKIP_SCHOOL_ADMIN_OTP = bool(DEBUG and _skip_school_otp)
 if RUNNING_TESTS:
     REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "0") == "1"
     SCHOOL_ADMIN_OTP_REQUIRED = os.environ.get("SCHOOL_ADMIN_OTP_REQUIRED", "0") == "1"
-elif _HOSTED:
-    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "0") == "1"
-    SCHOOL_ADMIN_OTP_REQUIRED = REQUIRE_OTP and not SKIP_SCHOOL_ADMIN_OTP
 else:
-    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "1") == "1"
+    REQUIRE_OTP = os.environ.get("KAROBAPAAR_REQUIRE_OTP", "0") == "1"
     SCHOOL_ADMIN_OTP_REQUIRED = REQUIRE_OTP and not SKIP_SCHOOL_ADMIN_OTP
 
 REST_FRAMEWORK = {
@@ -531,6 +528,16 @@ NOTIFY_EMAIL_BACKEND = os.environ.get("NOTIFY_EMAIL_BACKEND", "console").strip()
 NOTIFY_EMAIL_FROM = os.environ.get("NOTIFY_EMAIL_FROM", "").strip()
 NOTIFY_EMAIL_FILE = os.environ.get("NOTIFY_EMAIL_FILE", "").strip()
 NOTIFY_PUBLIC_BASE_URL = os.environ.get("NOTIFY_PUBLIC_BASE_URL", "").strip().rstrip("/")
+
+# Address of a school's site, used in emailed links. {slug} is the school's short name.
+if DEBUG or RUNNING_TESTS:
+    _school_url = f"http://{{slug}}.{BASE_DOMAIN}:8741"
+elif _HOSTED:
+    _school_url = NOTIFY_PUBLIC_BASE_URL or f"https://{BASE_DOMAIN}"
+else:
+    _school_url = f"https://{{slug}}.{BASE_DOMAIN}"
+SCHOOL_URL = os.environ.get("SCHOOL_URL", "").strip().rstrip("/") or _school_url
+PASSWORD_RESET_TIMEOUT = 60 * 60  # an emailed reset link works for one hour
 
 # Structured JSON logs to stdout (request id, school slug, user id — never names).
 LOGGING = {

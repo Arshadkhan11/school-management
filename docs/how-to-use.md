@@ -1,10 +1,10 @@
-# How to use KaroBapaar
+# How to use Ednext365
 
 **App URL:** https://karo-bapaar.apps.grok.bot
 
 **Source code:** https://github.com/Arshadkhan11/school-management
 
-Sign-in is **username + password** (no authenticator app required for this test build).
+Sign-in is **username + password** (no authenticator app required).
 
 ## 1. Open the app
 
@@ -50,11 +50,33 @@ Platform users type only: `super` (or `support`).
 | Role | Typical checks |
 | --- | --- |
 | Platform superuser | Add school, record payment, open school detail, reset a user if needed |
-| School admin | Sections, students, teachers, parents, settings, announcements, approvals |
-| Coordinator | Approvals, leave overrides, attendance corrections |
-| Teacher | Mark attendance, save/submit, marks, timetable, own leave |
-| Parent | See child, attendance, apply leave |
+| School admin | Sections, students, teachers, parents, settings, announcements, approvals, school day and breaks, subjects, timetable (publishes directly), often-absent list, substitutions |
+| Coordinator | Approvals, leave overrides, attendance corrections, timetable (needs approval), substitutions |
+| Teacher | Today's lessons, mark attendance (nobody is preselected), save/submit, marks, timetable, own leave |
+| Parent | See child, today's lessons, attendance, apply leave |
 | Management | Read-only attendance board |
+
+### Forgot password
+
+Anyone with a school login can choose **Forgot password?** on the sign-in page and type their username or email. The app emails a link that works once, for one hour. People with no email on file still ask the school office. The `super` and `support` logins cannot use this.
+
+### Setting up a timetable
+
+1. Timetable > **School day and breaks**: enter the first class time, number of classes, tea break and lunch break. Change any row afterwards.
+2. Timetable > **Subjects**: type every subject, one per line. There is no limit.
+3. Open a class and choose any lesson to set its subject and teacher. A teacher who is already in another class at that time is refused.
+4. **Publish timetable**. Teachers and parents see nothing until then.
+
+### Swapping two teachers
+
+Open a lesson, choose **Swap with another class**, and pick the other class's lesson. Both classes change in one step. In a published timetable only the admin can swap, and it goes live straight away.
+
+### When a teacher is on leave
+
+1. Approve the teacher's leave.
+2. Open **Substitutions**, pick the day, choose a free teacher for each lesson and press **Assign**.
+3. The substitute gets an alert and sees the lesson on their home screen. The child's parents see the substitute's name for that day.
+4. If the leave is cancelled or the timetable changes, a booking that no longer fits is cancelled and the substitute is told.
 
 Also try a school near end of subscription (read-only) if you create one.
 
@@ -71,6 +93,6 @@ cd school-management
 ```
 
 `seed` prints one-time passwords in the terminal. Open `sunrise.localhost:8741`, `lakeview.localhost:8741`, or `admin.localhost:8741` — not bare localhost.
-## 6. Turn two-factor back on later
+## 6. Turn two-factor on (optional)
 
-Set `KAROBAPAAR_REQUIRE_OTP=1` in the deployment environment and redeploy. Until then, this test build stays username + password only.
+Set `KAROBAPAAR_REQUIRE_OTP=1` in the deployment environment and redeploy. It then applies to school admins and platform staff. It is off by default.

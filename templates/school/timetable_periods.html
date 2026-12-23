@@ -1,50 +1,80 @@
 {% extends "base.html" %}
-{% block title %}Periods · Timetable · {{ brand_name }}{% endblock %}
+{% block title %}School day · Timetable · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Periods" lede="Shared bell times for every class. Breaks are not assignable." only %}
-  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+  {% include "components/page_header.html" with title="School day and breaks" lede="Class timings, tea break and lunch break. Every class shares this day." only %}
+  <p class="back-link"><a class="text-link" href="{% url 'timetable' %}">Back to timetable</a></p>
 
-  <form method="post" class="form-card form-stack" style="max-width:36rem;margin-bottom:2rem">
-    {% csrf_token %}
-    <input type="hidden" name="action" value="add">
-    <h2 class="section-title">Add period</h2>
-    <label>Number <input type="number" name="number" min="1" required></label>
-    <label>Name <input type="text" name="name" required placeholder="Period 1"></label>
-    <label>Start <input type="time" name="start_time" required></label>
-    <label>End <input type="time" name="end_time" required></label>
-    <label><input type="checkbox" name="is_break" value="1"> This is a break (no subject)</label>
-    {% include "components/button.html" with label="Add period" only %}
-  </form>
+  {% if error %}{% include "components/banner.html" with tone="error" heading="Not saved" text=error only %}{% endif %}
 
-  {% if not periods %}
-    {% include "components/empty_state.html" with title="No periods yet" text="Add the school day bell times once; every class shares them." only %}
+  {% if not rows %}
+    <form method="post" class="form-card form-stack">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="plan">
+      <h2 class="section-title">Build your day</h2>
+      <p class="stat-subtitle">Answer these and the timings are worked out for you. You can change any of them afterwards.</p>
+      <div class="field-pair">
+        <label class="field"><span class="field-label">First class starts at</span>
+          <input class="field-input" type="time" name="first_start" value="{{ plan.first_start }}" required></label>
+        <label class="field"><span class="field-label">Classes in a day</span>
+          <input class="field-input" type="number" name="classes" min="1" max="20" value="{{ plan.classes }}" required></label>
+        <label class="field"><span class="field-label">Minutes in each class</span>
+          <input class="field-input" type="number" name="minutes" min="5" max="240" value="{{ plan.minutes }}" required></label>
+      </div>
+      <div class="field-pair">
+        <label class="field"><span class="field-label">Tea break after class number</span>
+          <input class="field-input" type="number" name="tea_after" min="0" max="19" value="{{ plan.tea_after }}">
+          <span class="field-help">Use 0 for no tea break.</span></label>
+        <label class="field"><span class="field-label">Tea break minutes</span>
+          <input class="field-input" type="number" name="tea_minutes" min="0" max="240" value="{{ plan.tea_minutes }}"></label>
+      </div>
+      <div class="field-pair">
+        <label class="field"><span class="field-label">Lunch break after class number</span>
+          <input class="field-input" type="number" name="lunch_after" min="0" max="19" value="{{ plan.lunch_after }}">
+          <span class="field-help">Use 0 for no lunch break.</span></label>
+        <label class="field"><span class="field-label">Lunch break minutes</span>
+          <input class="field-input" type="number" name="lunch_minutes" min="0" max="240" value="{{ plan.lunch_minutes }}"></label>
+      </div>
+      {% include "components/button.html" with label="Create school day" only %}
+    </form>
   {% else %}
-    <div class="data-table-wrap">
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th>#</th><th>Name</th><th>Time</th><th>Type</th><th></th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for p in periods %}
-            <tr>
-              <td data-label="#">{{ p.number }}</td>
-              <td data-label="Name">{{ p.name }}</td>
-              <td data-label="Time">{{ p.start_time|time:"H:i" }}–{{ p.end_time|time:"H:i" }}</td>
-              <td data-label="Type">{% if p.is_break %}<span class="chip chip-later">Break</span>{% else %}Lesson{% endif %}</td>
-              <td data-label="" class="table-action">
-                <form method="post">
-                  {% csrf_token %}
-                  <input type="hidden" name="action" value="delete">
-                  <input type="hidden" name="period" value="{{ p.pk }}">
-                  <button type="submit" class="btn btn-secondary">Remove</button>
-                </form>
-              </td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
-    </div>
+    <form method="post" class="day-form">
+      {% csrf_token %}
+      <input type="hidden" name="action" value="save">
+      <p class="stat-subtitle">Saving changes the timings for every class straight away. Rows are put in order of start time.</p>
+      <button type="submit" class="sr-only" tabindex="-1" aria-hidden="true">Save school day</button>
+      {% for row in rows %}
+        {% with pk=row.period.pk %}
+          <fieldset class="day-row{% if row.kind != 'class' %} is-break{% endif %}">
+            <legend class="sr-only">{{ row.period.name }}</legend>
+            <label class="field"><span class="field-label">Name</span>
+              <input class="field-input" type="text" name="name_{{ pk }}" value="{{ row.name }}" maxlength="64"></label>
+            <label class="field"><span class="field-label">Type</span>
+              <select class="field-input" name="kind_{{ pk }}">
+                {% for value, label in kinds %}<option value="{{ value }}"{% if value == row.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+              </select></label>
+            <label class="field"><span class="field-label">Starts</span>
+              <input class="field-input" type="time" name="start_{{ pk }}" value="{{ row.start|time:'H:i' }}"></label>
+            <label class="field"><span class="field-label">Ends</span>
+              <input class="field-input" type="time" name="end_{{ pk }}" value="{{ row.end|time:'H:i' }}"></label>
+            <button type="submit" class="btn btn-secondary" name="remove" value="{{ pk }}" aria-label="Remove {{ row.period.name }}">Remove</button>
+          </fieldset>
+        {% endwith %}
+      {% endfor %}
+      <h2 class="section-title">Add another class or break</h2>
+      <fieldset class="day-row">
+        <legend class="sr-only">New row</legend>
+        <label class="field"><span class="field-label">Name</span>
+          <input class="field-input" type="text" name="name_new" value="{{ new_row.name|default:'' }}" maxlength="64" placeholder="Period 9"></label>
+        <label class="field"><span class="field-label">Type</span>
+          <select class="field-input" name="kind_new">
+            {% for value, label in kinds %}<option value="{{ value }}"{% if new_row and value == new_row.kind %} selected{% endif %}>{{ label }}</option>{% endfor %}
+          </select></label>
+        <label class="field"><span class="field-label">Starts</span>
+          <input class="field-input" type="time" name="start_new" value="{{ new_row.start|time:'H:i' }}"></label>
+        <label class="field"><span class="field-label">Ends</span>
+          <input class="field-input" type="time" name="end_new" value="{{ new_row.end|time:'H:i' }}"></label>
+      </fieldset>
+      <div class="mark-actions"><button type="submit" class="btn btn-primary">Save school day</button></div>
+    </form>
   {% endif %}
 {% endblock %}

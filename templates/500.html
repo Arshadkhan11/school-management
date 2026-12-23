@@ -6,7 +6,7 @@
     <h1 class="page-title">{{ title|default:"Something went wrong" }}</h1>
     <p class="lede">{{ message|default:"Please try again in a moment." }}</p>
     <div class="button-stack">
-      <a class="btn btn-secondary" href="javascript:history.back()">Back</a>
+      <a class="btn btn-secondary" href="{% url 'home' %}" data-back>Back</a>
       <a class="btn btn-primary" href="/">Go to your start page</a>
     </div>
     <p class="empty-text" style="margin-top:1rem">{{ contact_office|default:"Contact your school office" }}</p>

@@ -1,32 +1,39 @@
-{# Expects: rows (from grid_rows), optional show_section #}
-<div class="data-table-wrap">
-  <table class="data-table">
+{# Read-only week. Expects: rows (from grid_rows), optional show_section. Pass first_day to get day tabs on phones #}
+{% if first_day is not None and rows %}
+<div class="tt-board">
+  {% for cell in rows.0.cells %}<input class="tt-day-radio" type="radio" name="tt-day" id="tt-day-{{ cell.day }}"{% if cell.day == first_day %} checked{% endif %}>{% endfor %}
+  <div class="tt-day-tabs">
+    {% for cell in rows.0.cells %}<label for="tt-day-{{ cell.day }}" data-day="{{ cell.day }}">{{ cell.label|slice:":3" }}<span class="sr-only"> {{ cell.label }}</span></label>{% endfor %}
+  </div>
+{% endif %}
+<div class="tt-scroll">
+  <table class="tt-grid is-readonly">
     <thead>
       <tr>
-        <th scope="col">Period</th>
-        {% if rows %}{% for cell in rows.0.cells %}<th scope="col">{{ cell.label }}</th>{% endfor %}{% endif %}
+        <th scope="col">Time</th>
+        {% if rows %}{% for cell in rows.0.cells %}<th scope="col" data-day="{{ cell.day }}">{{ cell.label }}</th>{% endfor %}{% endif %}
       </tr>
     </thead>
     <tbody>
       {% for row in rows %}
-        <tr>
-          <th scope="row">
-            {{ row.period.name }}{% if row.period.is_break %} <span class="chip chip-later">Break</span>{% endif %}
-          </th>
-          {% for cell in row.cells %}
-            <td data-label="{{ cell.label }}">
-              {% if cell.slot %}
-                <strong>{{ cell.slot.subject.code }}</strong><br>
-                <span class="stat-subtitle">{{ cell.slot.teacher.user.full_name }}{% if show_section %} · {{ cell.slot.section.label }}{% endif %}</span>
-              {% elif row.period.is_break %}
-                Break
-              {% else %}
-                —
-              {% endif %}
-            </td>
-          {% endfor %}
+        <tr{% if row.period.is_break %} class="tt-break"{% endif %}>
+          <th scope="row">{{ row.period.name }}<span class="stat-subtitle">{{ row.period.start_time|time:"H:i" }}–{{ row.period.end_time|time:"H:i" }}</span></th>
+          {% if row.period.is_break %}
+            <td class="tt-break-cell" colspan="{{ row.cells|length }}">{% if row.period.name != row.period.kind_label %}{{ row.period.kind_label }}{% endif %}</td>
+          {% else %}
+            {% for cell in row.cells %}
+              <td data-day="{{ cell.day }}">
+                {% if cell.slot %}
+                  <span class="tt-cell"><strong title="{{ cell.slot.subject.code }}">{{ cell.slot.subject.name }}</strong><span>{% if show_section %}{{ cell.slot.section.label }}{% else %}{{ cell.slot.teacher.user.full_name }}{% endif %}</span></span>
+                {% else %}
+                  <span class="tt-cell is-free">Free</span>
+                {% endif %}
+              </td>
+            {% endfor %}
+          {% endif %}
         </tr>
       {% endfor %}
     </tbody>
   </table>
 </div>
+{% if first_day is not None and rows %}</div>{% endif %}

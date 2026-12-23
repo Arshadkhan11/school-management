@@ -1,4 +1,4 @@
-# Multi-stage image for KaroBapaar staging/production.
+# Multi-stage image for Ednext365 staging/production.
 # No secrets are baked in. Runtime config comes from the env file on the server.
 
 FROM python:3.12-slim-bookworm AS builder

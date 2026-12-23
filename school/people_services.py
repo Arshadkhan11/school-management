@@ -216,7 +216,9 @@ def _parse_subject_codes(school, raw):
         code = code.strip()
         if not code:
             continue
-        subject = Subject.objects.filter(school=school, code__iexact=code).first()
+        subject = Subject.objects.filter(
+            school=school, code__iexact=code, archived_at__isnull=True
+        ).first()
         if subject is None:
             raise PeopleError(f"No subject with code {code} was found.")
         subjects.append(subject)

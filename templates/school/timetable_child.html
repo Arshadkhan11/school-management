@@ -19,25 +19,14 @@
 
     <section style="margin-bottom:2rem">
       <h2 class="section-title">Today · {{ today_label }} {{ today|date:"j M Y" }}</h2>
-      {% if today_view.no_school %}
-        {% include "components/banner.html" with tone="info" heading="No school" text=today_view.label only %}
-      {% elif not today_view.slots %}
-        <p class="empty-text">No periods scheduled for this class today.</p>
-      {% else %}
-        <ul>
-          {% for slot in today_view.slots %}
-            <li><strong>{{ slot.period.name }}</strong> ({{ slot.period.start_time|time:"H:i" }}–{{ slot.period.end_time|time:"H:i" }}) · {{ slot.subject.name }} · {{ slot.teacher.user.full_name }}</li>
-          {% endfor %}
-        </ul>
-      {% endif %}
+      {% include "school/_today_lessons.html" with today_view=today_view only %}
     </section>
 
     <h2 class="section-title">This week</h2>
     {% if not item %}
       {% include "components/empty_state.html" with title="No published timetable" text="Office has not published a timetable for this class yet." only %}
     {% else %}
-      <p class="lede">Live revision {{ item.revision }}.</p>
-      {% include "school/_timetable_grid_rows.html" with rows=rows only %}
+      {% include "school/_timetable_grid_rows.html" with rows=rows first_day=first_day only %}
     {% endif %}
   {% endif %}
 {% endblock %}

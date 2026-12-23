@@ -37,8 +37,6 @@ DJANGO_SECURE_COOKIES=0
 BASE_DOMAIN=localhost
 ALLOWED_HOSTS=localhost,127.0.0.1,.localhost
 CSRF_TRUSTED_ORIGINS=http://127.0.0.1:8741,http://localhost:8741
-# Optional for simpler local admin login (DEBUG only):
-DJANGO_SKIP_SCHOOL_ADMIN_OTP=1
 ```
 
 Database (pick one):

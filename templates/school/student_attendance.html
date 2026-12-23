@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block title %}{{ student.full_name }} attendance · {{ brand_name }}{% endblock %}
+{% block content %}
+  <div class="page-header">
+    <div>
+      <h1 class="page-title">{{ student.full_name }}</h1>
+      <p class="lede">{{ student.section.label }} · Roll {{ student.roll_number }}</p>
+    </div>
+    {% if can_edit %}
+      {% url 'student_edit' student.pk as edit_url %}
+      {% include "components/button.html" with href=edit_url label="Edit details" variant="secondary" only %}
+    {% endif %}
+  </div>
+
+  <div class="month-nav">
+    <a class="text-link" href="?month={{ previous|date:'Y-m' }}">Previous</a>
+    <h2 class="section-title">{{ month.start|date:"F Y" }}</h2>
+    {% if next %}<a class="text-link" href="?month={{ next|date:'Y-m' }}">Next</a>{% else %}<span></span>{% endif %}
+  </div>
+
+  {% with s=month.summary %}
+    <p class="att-headline">
+      {% if s.percent is None %}No attendance recorded this month{% else %}<strong>{{ s.percent }}%</strong> attendance: in school {{ s.attended }} of {{ s.counted }} day{{ s.counted|pluralize }}{% endif %}
+    </p>
+  {% endwith %}
+
+  <table class="att-calendar">
+    <caption class="sr-only">{{ month.start|date:"F Y" }} day by day</caption>
+    <thead><tr><th scope="col">Mon</th><th scope="col">Tue</th><th scope="col">Wed</th><th scope="col">Thu</th><th scope="col">Fri</th><th scope="col">Sat</th><th scope="col">Sun</th></tr></thead>
+    <tbody>
+      {% for week in month.weeks %}
+        <tr>
+          {% for cell in week %}
+            {% if cell %}
+              <td class="att-day att-{{ cell.code }}{% if cell.is_today %} is-today{% endif %}"><span class="att-date">{{ cell.day|date:"j" }}</span><span class="att-word">{{ cell.label }}</span></td>
+            {% else %}<td class="att-day att-blank"></td>{% endif %}
+          {% endfor %}
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+
+  <h2 class="section-title">Month by month</h2>
+  {% if recent %}
+    <div class="data-table-wrap">
+      <table class="data-table">
+        <caption class="sr-only">Attendance for recent months</caption>
+        <thead><tr><th scope="col">Month</th><th scope="col">Attendance</th><th scope="col">Absent</th><th scope="col">Late</th><th scope="col">On leave</th></tr></thead>
+        <tbody>
+          {% for row in recent %}
+            <tr>
+              <td data-label="Month"><a class="text-link" href="?month={{ row.start|date:'Y-m' }}">{{ row.start|date:"F Y" }}</a></td>
+              <td data-label="Attendance">{% if row.percent is None %}—{% else %}{{ row.percent }}%{% endif %}</td>
+              <td data-label="Absent">{{ row.absent }}</td>
+              <td data-label="Late">{{ row.late }}</td>
+              <td data-label="On leave">{{ row.on_leave }}</td>
+            </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  {% else %}
+    <p class="empty-text">Nothing recorded yet.</p>
+  {% endif %}
+{% endblock %}

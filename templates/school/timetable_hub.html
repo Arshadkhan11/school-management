@@ -1,32 +1,41 @@
 {% extends "base.html" %}
 {% block title %}Timetable · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Timetable" lede="Shared bell times, class grids, and live published weeks." only %}
+  {% include "components/page_header.html" with title="Timetable" lede="Choose a class to see or change its week." only %}
 
   {% if can_setup %}
-    <div class="mark-actions" style="margin-bottom:1.5rem">
-      <a class="btn btn-secondary" href="{% url 'timetable_periods' %}">Periods ({{ period_count }})</a>
+    {% if not period_count or not subject_count %}
+      <section class="form-card setup-steps" aria-labelledby="setup-heading">
+        <h2 id="setup-heading" class="section-title">Set up in 3 steps</h2>
+        <ol>
+          <li><a class="text-link" href="{% url 'timetable_periods' %}">Set the school day</a>: class timings, tea break and lunch break.{% if period_count %} <strong>Done</strong>{% endif %}</li>
+          <li><a class="text-link" href="{% url 'timetable_subjects' %}">Add your subjects</a>: as many as you teach.{% if subject_count %} <strong>Done</strong>{% endif %}</li>
+          <li>Open a class below and fill in its week.</li>
+        </ol>
+      </section>
+    {% endif %}
+    <div class="link-row">
+      <a class="btn btn-secondary" href="{% url 'timetable_periods' %}">School day and breaks</a>
       <a class="btn btn-secondary" href="{% url 'timetable_subjects' %}">Subjects ({{ subject_count }})</a>
-      <a class="btn btn-secondary" href="{% url 'timetable_review' %}">Review queue{% if pending_count %} ({{ pending_count }}){% endif %}</a>
-      <a class="btn btn-secondary" href="{% url 'timetable_office' %}">Office / print</a>
+      <a class="btn btn-secondary" href="{% url 'timetable_review' %}">Waiting for approval{% if pending_count %} ({{ pending_count }}){% endif %}</a>
+      <a class="btn btn-secondary" href="{% url 'timetable_office' %}">Print</a>
     </div>
   {% endif %}
 
   <h2 class="section-title">Classes</h2>
   {% if not rows %}
-    {% include "components/empty_state.html" with title="No sections yet" text="Add academic years and sections first." only %}
+    {% include "components/empty_state.html" with title="No classes yet" text="Add sections first, then come back to build their timetables." only %}
   {% else %}
-    <ul>
+    <ul class="row-list">
       {% for row in rows %}
         <li>
-          <a href="{% url 'timetable_section' row.section.pk %}">{{ row.section.label }}</a>
-          {% if row.live %}
-            <span class="chip chip-ready">Live r{{ row.live.revision }}</span>
-          {% elif row.open %}
-            <span class="chip">{{ row.open.get_state_display }}</span>
-          {% else %}
-            <span class="chip chip-later">No timetable</span>
-          {% endif %}
+          <a class="row-link" href="{% url 'timetable_section' row.section.pk %}">
+            <span class="row-main">
+              <strong>{{ row.section.label }}</strong>
+              {% if lessons_a_week %}<span class="stat-subtitle">{{ row.filled }} of {{ lessons_a_week }} lessons filled</span>{% endif %}
+            </span>
+            {% include "components/chip.html" with tone=row.status.tone label=row.status.label only %}
+          </a>
         </li>
       {% endfor %}
     </ul>

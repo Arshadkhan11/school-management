@@ -1,7 +1,8 @@
 {% extends "base.html" %}
 {% block title %}My classes · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="My classes" lede="Sections where you are the class teacher." only %}
+  {% include "components/page_header.html" with title="My classes" lede="The class you lead, and every class you teach." only %}
+  <h2 class="section-title">Class teacher of</h2>
   {% if sections %}
     <div class="stat-grid">
       {% for section in sections %}
@@ -14,5 +15,17 @@
     </div>
   {% else %}
     {% include "components/empty_state.html" with title="You are not the class teacher for any section yet" text="Ask the office to assign a section to you." only %}
+  {% endif %}
+
+  <h2 class="section-title class-gap">Classes you teach</h2>
+  {% if taught %}
+    <ul class="row-list">
+      {% for row in taught %}
+        <li class="row-block"><span class="row-main"><strong>{{ row.section.label }}</strong><span class="stat-subtitle">{{ row.subjects|join:", " }} · {{ row.lessons }} lesson{{ row.lessons|pluralize }} a week</span></span></li>
+      {% endfor %}
+    </ul>
+    <p class="link-row"><a class="text-link" href="{% url 'timetable_mine' %}">See when each lesson is</a></p>
+  {% else %}
+    <p class="empty-text">No lessons yet. They show here once the office publishes a timetable with you in it.</p>
   {% endif %}
 {% endblock %}
