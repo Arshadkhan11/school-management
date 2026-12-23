@@ -21,7 +21,7 @@ Where each secret lives, and who should hold it. **No real secrets belong in thi
 | Cloudflare Origin cert + private key | Droplet `/etc/karobapaar/certs/` | Infra only |
 | Deploy SSH key | GitHub Environment secret `DEPLOY_SSH_KEY` | CI deploy role; rotate if leaked |
 | `DEPLOY_HOST` / `DEPLOY_USER` | GitHub Environment secrets | CI deploy role |
-| GHCR image pull credentials | Droplet / GitHub Packages auth | CI + server that pulls images |
+| Image download token | Made by GitHub for each deploy, ends with it | Nobody needs to keep it |
 | Spaces / S3 access keys | Server env for backup job | Infra; backup operators |
 | Backup encryption passphrase | Server secret store / env | Infra; keep old value until new backups decrypt |
 | Backup heartbeat URL | Server env (optional) | Infra |

@@ -2,15 +2,15 @@
 
 You run every cloud step. The repo only ships files and scripts.
 
-## Parked until deploy
+## How deploying works
 
-The **deploy** workflow is manual-only for now (`workflow_dispatch`). The **CI** checks run on every pull request and on `main`; they never deploy.
+| | What happens |
+| --- | --- |
+| Pull request | **CI** runs every check. Nothing goes live. |
+| Merge to `main` | CI runs again. With `AUTO_DEPLOY` on, the new version then goes to staging. |
+| Actions → **Deploy** → Run workflow | Deploys by hand, to staging or production. |
 
-**To deploy automatically**, restore the trigger in:
-
-- `.github/workflows/deploy.yml` — put back `push:` to `main` (keep `workflow_dispatch` for force/manual)
-
-Dockerfile, Compose, Caddy, backup scripts, and this doc stay as they are.
+Each deploy: checks → build → backup → database changes → start → smoke test. If the backup fails, nothing changes. If the new version does not work, the old one comes back and the run is marked failed.
 
 **Manual steps still left before a real staging cutover:**
 
@@ -18,7 +18,7 @@ Dockerfile, Compose, Caddy, backup scripts, and this doc stay as they are.
 2. Cloudflare DNS (`*` and `admin`) and SSL mode Full (strict)
 3. Cloudflare Origin Certificate on the server (`/etc/karobapaar/certs/`)
 4. Server env file `/etc/karobapaar/staging.env` from `.env.staging.example`
-5. GitHub Environment secrets (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`) and GHCR pull login on the droplet
+5. GitHub Environment secrets (`DEPLOY_HOST`, `DEPLOY_USER`, `DEPLOY_SSH_KEY`, `DEPLOY_KNOWN_HOSTS`)
 6. Spaces bucket + backup encryption passphrase (and optional heartbeat URL)
 7. First deploy (Actions → Run workflow, or compose by hand) and first school via the tech panel
 
@@ -136,38 +136,66 @@ If Brevo asks for allowed IP addresses, add the droplet's address.
 - Create Environment **`staging`** (no required reviewers needed for now).
 - Create Environment **`production`** with **required reviewers** (manual approval) for later.
 
-### Secrets (repository or environment)
+### A key only for GitHub
 
-| Secret | Purpose |
+On your own computer, make a separate key, so you can remove it without losing your own access:
+
+```bash
+ssh-keygen -t ed25519 -N "" -C github-deploy -f github-deploy-key
+```
+
+```bash
+ssh deploy@DROPLET_IP "cat >> ~/.ssh/authorized_keys" < github-deploy-key.pub
+```
+
+Then get the server's identity, so GitHub cannot be sent to a fake server:
+
+```bash
+ssh-keyscan -t ed25519 DROPLET_IP
+```
+
+### Secrets (put them in the `staging` environment)
+
+| Secret | Value |
 | --- | --- |
-| `DEPLOY_HOST` | Droplet IP or hostname |
+| `DEPLOY_HOST` | Droplet IP |
 | `DEPLOY_USER` | `deploy` |
-| `DEPLOY_SSH_KEY` | Private ed25519 key for `deploy` (restricted to this host) |
+| `DEPLOY_SSH_KEY` | Everything in `github-deploy-key`. Delete the file afterwards. |
+| `DEPLOY_KNOWN_HOSTS` | The line `ssh-keyscan` printed |
 
-### Variables (optional)
+### Variables
 
-| Variable | Default |
+| Variable | Value |
 | --- | --- |
-| `DEPLOY_PATH` | `/opt/karobapaar` |
-| `ENV_FILE` | `/etc/karobapaar/staging.env` |
+| `AUTO_DEPLOY` | Repository variable. `true` = every merge to `main` goes to staging. Leave it out until the first deploy by hand has worked. |
+| `DEPLOY_PATH` | Optional, default `/opt/karobapaar` |
+| `ENV_FILE` | Optional, default `/etc/karobapaar/staging.env`. For production set it in that environment. |
 
-Package registry: Actions pushes to `ghcr.io/<owner>/<repo>:<sha>`. Make the package visible to the droplet (pat or attach the image as private and `docker login ghcr.io` once on the server as `deploy`).
+The server signs in to GitHub's image store with a token that ends with each deploy, so there is no password to set up.
+
+### Checks to require before merging
+
+Settings → Branches → add a rule for `main` → **Require status checks to pass**, then pick:
+
+- `Tests + migration safety + image build`
+- `Full server setup`
+- `Known security holes in libraries`
 
 ## 6. First deploy
 
-1. Push to `main` (or run **Deploy** workflow manually for `staging`).
-2. Deploy window: refused **07:00–12:00 Asia/Kolkata** on working days (Sunday allowed) unless `force=true`.
-3. Watch the workflow: tests → build/push image → SSH deploy (pre-deploy backup → migrate → up → smoke). Smoke failure rolls back to the previous `APP_IMAGE`.
+1. Actions → **Deploy** → Run workflow → `staging`.
+2. It refuses 07:00–12:00 India time, Monday to Saturday, unless you tick **force**. The same applies to automatic deploys: open the failed run after 12:00 and choose **Re-run all jobs**.
+3. When it is green, open `https://admin.<BASE_DOMAIN>/`.
+4. Check that backups work: `docker compose --env-file /etc/karobapaar/staging.env run --rm backup once`. Every later deploy needs a working backup.
+5. Set `AUTO_DEPLOY` to `true` if you want automatic deploys.
 
 Manual first bring-up if Actions are not ready:
 
 ```bash
 cd /opt/karobapaar
 export ENV_FILE=/etc/karobapaar/staging.env
-# Set APP_IMAGE in the env file to a built tag, or: docker compose build
-docker compose --env-file "$ENV_FILE" up -d
-docker compose --env-file "$ENV_FILE" run --rm app python manage.py migrate
-BASE_DOMAIN=example.com SMOKE_LOCAL=1 ./scripts/smoke-test.sh
+docker build -t ednext365:first .
+./scripts/deploy.sh ednext365:first
 ```
 
 ## 7. Create the first school (tech panel)
@@ -188,5 +216,7 @@ BASE_DOMAIN=example.com SMOKE_LOCAL=1 ./scripts/smoke-test.sh
 - [ ] Brevo domain verified + API key + test email received
 - [ ] Spaces bucket + keys + encryption passphrase
 - [ ] GitHub secrets + staging environment
-- [ ] GHCR pull access on the droplet
+- [ ] Required checks on `main`
 - [ ] First deploy + first school via tech panel
+- [ ] `AUTO_DEPLOY` = `true` (only if you want automatic deploys)
+- [ ] Outside uptime check on `https://admin.<BASE_DOMAIN>/health`

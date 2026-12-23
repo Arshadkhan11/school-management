@@ -1,8 +1,12 @@
-# PARKED until deploy phase.
-# To re-enable, restore the push/pull_request triggers.
+# Puts a version live on the server.
+#   By hand: Actions -> Deploy -> Run workflow.
+#   Automatic: set the repository variable AUTO_DEPLOY to "true". Every merge to main then
+#   goes to staging, after all CI checks pass. Production is always by hand.
 name: Deploy
 
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
     inputs:
       environment:
@@ -12,22 +16,27 @@ on:
         type: choice
         options: [staging, production]
       force:
-        description: Bypass 07:00–12:00 IST working-day window
+        description: Deploy even during school hours (07:00-12:00 IST)
+        required: false
+        default: false
+        type: boolean
+      skip_backup:
+        description: Deploy without a backup first (only if there is no data to lose)
         required: false
         default: false
         type: boolean
 
 permissions:
   contents: read
-  packages: write
 
 concurrency:
-  group: deploy-${{ github.event.inputs.environment || 'staging' }}
+  group: deploy-${{ inputs.environment || 'staging' }}
   cancel-in-progress: false
 
 jobs:
   guard:
-    name: Deploy window guard
+    name: School hours check
+    if: github.event_name == 'workflow_dispatch' || vars.AUTO_DEPLOY == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -35,52 +44,27 @@ jobs:
         with:
           python-version: "3.12"
       - name: Check window
-        run: |
-          FORCE_FLAG=""
-          if [[ "${{ github.event.inputs.force || 'false' }}" == "true" ]]; then
-            FORCE_FLAG="--force"
-          fi
-          python scripts/deploy-window-guard.py $FORCE_FLAG
-
-  test:
-    name: Tests
-    needs: guard
-    runs-on: ubuntu-latest
-    services:
-      postgres:
-        image: postgres:16-alpine
         env:
-          POSTGRES_DB: karobapaar_test
-          POSTGRES_USER: karobapaar
-          # Throwaway database on GitHub's own runner, so no password is needed.
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U karobapaar -d karobapaar_test"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    env:
-      DJANGO_SETTINGS_MODULE: karobapaar.test_settings
-      ALLOWED_HOSTS: testserver,localhost,127.0.0.1,.localhost
-      BASE_DOMAIN: localhost
-      DATABASE_URL: postgres://karobapaar@localhost:5432/karobapaar_test
-      KAROBAPAAR_TESTING: "1"
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          cache: pip
-      - run: pip install -r requirements.txt
-      - run: python scripts/check-migration-safety.py
-      - run: python manage.py test --verbosity=1
+          FORCE: ${{ inputs.force }}
+        run: |
+          if [[ "$FORCE" == "true" ]]; then
+            python scripts/deploy-window-guard.py --force
+          else
+            python scripts/deploy-window-guard.py
+          fi
+
+  checks:
+    name: Checks
+    needs: guard
+    uses: ./.github/workflows/ci.yml
 
   build:
     name: Build and push image
-    needs: test
+    needs: checks
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
     outputs:
       image: ${{ steps.meta.outputs.image }}
     steps:
@@ -108,79 +92,51 @@ jobs:
     name: Deploy to environment
     needs: build
     runs-on: ubuntu-latest
-    environment: ${{ github.event.inputs.environment || 'staging' }}
+    permissions:
+      contents: read
+      packages: read
+    environment: ${{ inputs.environment || 'staging' }}
     env:
       APP_IMAGE: ${{ needs.build.outputs.image }}
       DEPLOY_PATH: ${{ vars.DEPLOY_PATH || '/opt/karobapaar' }}
       ENV_FILE: ${{ vars.ENV_FILE || '/etc/karobapaar/staging.env' }}
+      TARGET: ${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}
     steps:
       - uses: actions/checkout@v4
 
       - name: Configure SSH
-        run: |
-          install -m 700 -d ~/.ssh
-          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
-
-      # The server needs this version's Compose, Caddy, backup and smoke files.
-      - name: Copy server files
         env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
+          KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
         run: |
-          set -euo pipefail
-          tar -czf - docker-compose.yml deploy scripts \
-            | ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" "mkdir -p '${DEPLOY_PATH}' && tar -xzf - -C '${DEPLOY_PATH}'"
-
-      - name: Deploy over SSH
-        env:
-          HOST: ${{ secrets.DEPLOY_HOST }}
-          USER: ${{ secrets.DEPLOY_USER }}
-        run: |
-          set -euo pipefail
-          IMAGE="${APP_IMAGE}"
-          ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" bash -s <<EOF
-          set -euo pipefail
-          cd "${DEPLOY_PATH}"
-          PREV="\$(grep -E '^APP_IMAGE=' "${ENV_FILE}" | tail -n1 | cut -d= -f2- || true)"
-          echo "Previous image: \${PREV:-none}"
-          echo "New image: ${IMAGE}"
-
-          # Pre-deploy backup (best-effort if backup service exists).
-          docker compose --env-file "${ENV_FILE}" build backup || true
-          docker compose --env-file "${ENV_FILE}" run --rm backup once || \
-            echo "WARN: pre-deploy backup skipped or failed"
-
-          # Point env file at the new image tag.
-          if grep -q '^APP_IMAGE=' "${ENV_FILE}"; then
-            sed -i "s|^APP_IMAGE=.*|APP_IMAGE=${IMAGE}|" "${ENV_FILE}"
-          else
-            echo "APP_IMAGE=${IMAGE}" >> "${ENV_FILE}"
-          fi
-
-          docker compose --env-file "${ENV_FILE}" pull app
-          docker compose --env-file "${ENV_FILE}" run --rm app python manage.py migrate --noinput
-          docker compose --env-file "${ENV_FILE}" up -d --wait --wait-timeout 180 || true
-          docker compose --env-file "${ENV_FILE}" restart caddy  # pick up Caddyfile changes
-          sleep 8
-
-          set +e
-          BASE_DOMAIN="\$(grep -E '^BASE_DOMAIN=' "${ENV_FILE}" | cut -d= -f2-)"
-          export BASE_DOMAIN
-          export SMOKE_LOCAL=1
-          bash "${DEPLOY_PATH}/scripts/smoke-test.sh"
-          SMOKE=\$?
-          set -e
-
-          if [[ "\$SMOKE" -ne 0 ]]; then
-            echo "Smoke failed — rolling back to \${PREV}"
-            if [[ -n "\${PREV}" ]]; then
-              sed -i "s|^APP_IMAGE=.*|APP_IMAGE=\${PREV}|" "${ENV_FILE}"
-              docker compose --env-file "${ENV_FILE}" pull app
-              docker compose --env-file "${ENV_FILE}" up -d
-            fi
+          if [[ -z "$KEY" || -z "$KNOWN_HOSTS" || "$TARGET" == "@" ]]; then
+            echo "::error::Add the DEPLOY_ secrets first: see docs/deploy.md, step 5."
             exit 1
           fi
-          echo "Deploy OK: ${IMAGE}"
-          EOF
+          install -m 700 -d ~/.ssh
+          (umask 077 && printf '%s\n' "$KEY" > ~/.ssh/id_ed25519)
+          printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+
+      # The server needs this version's Compose, Caddy, backup and deploy files.
+      - name: Copy server files
+        run: |
+          tar -czf - docker-compose.yml deploy scripts \
+            | ssh "$TARGET" "mkdir -p '$DEPLOY_PATH' && tar -xzf - -C '$DEPLOY_PATH'"
+
+      # This token stops working when the job ends, so no password stays on the server.
+      - name: Let the server download the image
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ACTOR: ${{ github.actor }}
+        run: printf '%s' "$TOKEN" | ssh "$TARGET" "docker login ghcr.io -u '$ACTOR' --password-stdin"
+
+      - name: Deploy, check, and go back if it fails
+        env:
+          SKIP_BACKUP: ${{ inputs.skip_backup && '1' || '0' }}
+        run: |
+          ssh -o ServerAliveInterval=30 "$TARGET" \
+            "ENV_FILE='$ENV_FILE' SKIP_BACKUP='$SKIP_BACKUP' bash '$DEPLOY_PATH/scripts/deploy.sh' '$APP_IMAGE'"
+
+      - name: Sign the server out of the image store
+        if: always()
+        run: ssh "$TARGET" "docker logout ghcr.io" || true

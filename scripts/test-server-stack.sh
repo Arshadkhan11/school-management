@@ -31,19 +31,41 @@ sed -e "s/example\.com/stack.test/g" \
   -e "s/^DJANGO_SECRET_KEY=.*/DJANGO_SECRET_KEY=$(openssl rand -hex 40)/" \
   -e "s/change-me-db-password/$DB_PASS/g" \
   -e "s/^BACKUP_ENCRYPTION_PASSPHRASE=.*/BACKUP_ENCRYPTION_PASSPHRASE=$(openssl rand -hex 16)/" \
+  -e "s#^BACKUP_S3_ENDPOINT=.*#BACKUP_S3_ENDPOINT=http://127.0.0.1:9#" \
   -e "s/^NOTIFY_EMAIL_BACKEND=.*/NOTIFY_EMAIL_BACKEND=console/" \
   -e "s#^APP_IMAGE=.*#APP_IMAGE=ednext-stack-test:local#" \
   -e "s#^ENV_FILE=.*#ENV_FILE=$ENV_FILE#" \
   -e "s#^ORIGIN_CERT_DIR=.*#ORIGIN_CERT_DIR=$ORIGIN_CERT_DIR#" \
   .env.staging.example >"$ENV_FILE"
 
-step "Build and start"
-dc build -q
-dc run --rm app python manage.py migrate --noinput -v0
-dc up -d --wait --wait-timeout 180
+image_now() { grep '^APP_IMAGE=' "$ENV_FILE" | cut -d= -f2-; }
+site_up() { BASE_DOMAIN=stack.test SMOKE_LOCAL=1 bash scripts/smoke-test.sh; }
 
-step "Smoke test through Caddy"
-BASE_DOMAIN=stack.test SMOKE_LOCAL=1 bash scripts/smoke-test.sh
+step "First deploy on an empty server"
+docker build -q -t ednext-stack-test:local .
+bash scripts/deploy.sh ednext-stack-test:local
+[[ "$(image_now)" == ednext-stack-test:local ]]
+
+step "A failed backup stops the deploy"
+docker tag ednext-stack-test:local ednext-stack-test:next
+if bash scripts/deploy.sh ednext-stack-test:next >"$WORK/out.txt" 2>&1; then
+  echo "deployed without a backup" >&2; exit 1
+fi
+grep -q "backup failed, so nothing was changed" "$WORK/out.txt" || { cat "$WORK/out.txt" >&2; exit 1; }
+[[ "$(image_now)" == ednext-stack-test:local ]]
+
+step "A broken version is taken back"
+printf 'FROM ednext-stack-test:local\nCMD ["sleep", "600"]\n' | docker build -q -t ednext-stack-test:broken -
+if SKIP_BACKUP=1 DEPLOY_WAIT_SECONDS=60 bash scripts/deploy.sh ednext-stack-test:broken >"$WORK/out.txt" 2>&1; then
+  echo "a broken version counted as a good deploy" >&2; exit 1
+fi
+grep -q "old version is live again" "$WORK/out.txt" || { cat "$WORK/out.txt" >&2; exit 1; }
+[[ "$(image_now)" == ednext-stack-test:local ]]
+site_up
+
+step "A good update goes live"
+SKIP_BACKUP=1 bash scripts/deploy.sh ednext-stack-test:next
+[[ "$(image_now)" == ednext-stack-test:next ]]
 
 step "A visitor cannot fake their address"
 curl -sk -o /dev/null --connect-to ::127.0.0.1:443 -H 'CF-Connecting-IP: 6.6.6.6' -H 'X-Real-IP: 6.6.6.6' \

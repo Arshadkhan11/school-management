@@ -423,6 +423,8 @@ else:
     STATIC_ROOT = BASE_DIR / "staticfiles"
 # Announcement attachments live outside the web root; views stream them after ACL checks.
 MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media")))
+# Data exports are temporary. Docker keeps them outside the media volume, so they are never backed up.
+KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "")
 MEDIA_URL = ""  # never serve /media/ directly
 if DEBUG or RUNNING_TESTS:
     _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"

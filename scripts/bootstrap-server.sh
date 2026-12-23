@@ -67,7 +67,20 @@ sed -i 's/^#\?PasswordAuthentication.*/PasswordAuthentication no/' "$SSHD"
 sed -i 's/^#\?PermitRootLogin.*/PermitRootLogin no/' "$SSHD"
 sed -i 's/^#\?PubkeyAuthentication.*/PubkeyAuthentication yes/' "$SSHD"
 sed -i 's/^#\?ChallengeResponseAuthentication.*/ChallengeResponseAuthentication no/' "$SSHD"
+# Cloud images can add their own file that turns password login back on. The first file wins.
+install -d -m 755 /etc/ssh/sshd_config.d
+cat >/etc/ssh/sshd_config.d/00-karobapaar.conf <<'CONF'
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitRootLogin no
+PubkeyAuthentication yes
+CONF
 systemctl reload ssh || systemctl reload sshd || true
+install -d -m 755 /run/sshd
+if ! sshd -T | grep -qx 'passwordauthentication no'; then
+  echo "SSH still accepts passwords. Stopping before the firewall is opened." >&2
+  exit 1
+fi
 
 log "Firewall: 80/443 open; SSH from ${SSH_ALLOW_IP} (GitHub deploy: ${ALLOW_GITHUB_DEPLOY})"
 ufw --force reset

@@ -130,6 +130,9 @@ services:
         "--batch-size",
         "20",
       ]
+    # The image's health check asks a web page, and this service has none.
+    healthcheck:
+      disable: true
     logging: *default-logging
     deploy:
       resources:

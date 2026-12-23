@@ -136,14 +136,11 @@ On the droplet: `docker compose --env-file /etc/karobapaar/staging.env ps`
 
 ```bash
 cd /opt/karobapaar
-ENV_FILE=/etc/karobapaar/staging.env
-# Point APP_IMAGE at the previous known-good sha tag, then:
-docker compose --env-file "$ENV_FILE" pull app
-docker compose --env-file "$ENV_FILE" up -d
-BASE_DOMAIN=… SMOKE_BASE_URL=http://127.0.0.1 SMOKE_SCHEME=http ./scripts/smoke-test.sh
+docker image ls   # the server keeps the last working version
+./scripts/deploy.sh ghcr.io/OWNER/REPO:PREVIOUS_COMMIT
 ```
 
-Actions may already attempt this after a failed smoke.
+The Deploy workflow already goes back by itself when its checks fail. This is for a problem you notice later. The database is not rolled back; migrations are written so the previous version still works with it.
 
 **Escalate:** Rollback also fails, or migrations need a forward fix.
 
