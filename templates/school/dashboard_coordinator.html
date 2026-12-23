@@ -5,6 +5,6 @@
   <p class="today">{{ today|date:"l, j F Y" }}</p>
 {% endblock %}
 {% block content %}
-  {% url 'attendance_corrections' as corrections_url %}
-  {% include "components/page_header.html" with title="Review queue" lede="Attendance corrections wait here after the cutoff. Open the corrections inbox to approve or return them." action_label="Open corrections inbox" action_url=corrections_url only %}
+  {% include "school/_attention.html" with attention=attention only %}
+  <p class="link-row"><a class="btn btn-secondary" href="{% url 'attendance_corrections' %}">Open corrections inbox</a> <a class="btn btn-secondary" href="{% url 'timetable' %}">Open timetable</a></p>
 {% endblock %}

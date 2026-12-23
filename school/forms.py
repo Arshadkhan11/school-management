@@ -821,7 +821,9 @@ class SchoolUserCreateForm(StyledForm):
     def __init__(self, *args, school, **kwargs):
         self.school = school
         super().__init__(*args, **kwargs)
-        self.fields["subjects"].queryset = Subject.objects.filter(school=school).order_by("name")
+        self.fields["subjects"].queryset = Subject.objects.filter(
+            school=school, archived_at__isnull=True
+        ).order_by("name")
         self.fields["sections"].queryset = Section.objects.filter(
             school=school, archived_at__isnull=True
         )

@@ -827,9 +827,9 @@ class BrandAndRetentionTests(PhaseCase):
         from django.conf import settings
 
         self.assertEqual(settings.BACKUP_RETENTION_DAYS, 14)
-        script = Path("/workspace/deploy/backup/backup.sh").read_text()
+        script = (settings.BASE_DIR / "deploy/backup/backup.sh").read_text()
         self.assertIn('RETENTION_DAYS="${BACKUP_RETENTION_DAYS:-14}"', script)
         self.assertIn("retiring", script)
-        docs = Path("/workspace/docs/privacy-and-legal-todo.md").read_text()
+        docs = (settings.BASE_DIR / "docs/privacy-and-legal-todo.md").read_text()
         self.assertIn("BACKUP_RETENTION_DAYS", docs)
         self.assertIn("14", docs)

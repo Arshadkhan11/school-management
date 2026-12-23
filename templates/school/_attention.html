@@ -1,0 +1,12 @@
+<section class="dash-section" aria-labelledby="attention-heading">
+  <h2 id="attention-heading" class="section-title">Needs attention</h2>
+  {% if attention %}
+    <ul class="row-list">
+      {% for row in attention %}
+        <li><a class="row-link" href="{{ row.url }}"><span class="row-main"><strong>{{ row.text }}</strong></span><span class="row-action">{{ row.link }}</span></a></li>
+      {% endfor %}
+    </ul>
+  {% else %}
+    {% include "components/banner.html" with tone="success" heading="All clear" text="Nothing is waiting for you today." only %}
+  {% endif %}
+</section>

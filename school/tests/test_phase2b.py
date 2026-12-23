@@ -253,6 +253,21 @@ class IsolationTests(PhaseCase):
                 teacher=teacher,
             )
 
+        def substitution_row(school, mark):
+            from school.models import Substitution
+
+            slot = timetable_slot_row(school, mark)
+            return Substitution.objects.create(
+                school=school,
+                day=timezone.localdate(),
+                section=slot.section,
+                period=slot.period,
+                subject=slot.subject,
+                absent_teacher=slot.teacher,
+                substitute=teacher_row(school, f"sub-{mark}"),
+                assigned_by=self.admin if school == self.school else admin_b,
+            )
+
         def exam_row(school, mark):
             from school.models import Exam
 
@@ -625,6 +640,7 @@ class IsolationTests(PhaseCase):
             subject_row,
             teacher_subject_row,
             timetable_slot_row,
+            substitution_row,
             exam_row,
             exam_subject_row,
             marks_sheet_row,
@@ -894,6 +910,7 @@ class PlatformTests(PhaseCase):
         self.support, self.support_device = platform_user("support", User.Role.PLATFORM_SUPPORT)
         self.panel = Client(HTTP_HOST="admin.localhost")
 
+    @override_settings(REQUIRE_OTP=True)
     def test_two_factor_is_required_and_support_cannot_record_a_payment(self):
         self.panel.force_login(self.superuser)
         self.assertRedirects(self.panel.get(reverse("platform_schools")), reverse("platform_otp"))

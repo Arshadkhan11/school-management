@@ -74,7 +74,7 @@ Or run any Postgres 16 instance and point `DATABASE_URL` at it. Leaving `DATABAS
 .venv/bin/python manage.py seed
 ```
 
-`seed` prints usernames and one-time passwords. **Copy them now.** They are not stored in the repo and are not shown on the login page. Platform users also get an authenticator secret and a one-time code — copy those if you will open the tech panel.
+`seed` prints usernames and one-time passwords. **Copy them now.** They are not stored in the repo and are not shown on the login page. With `KAROBAPAAR_REQUIRE_OTP=1`, platform users also get an authenticator secret and a one-time code.
 
 ## 5. Run the tests (Postgres by default)
 
@@ -100,7 +100,7 @@ Open a **school** host, not bare `http://127.0.0.1:8741/` (that returns 404 on p
 | --- | --- |
 | http://sunrise.localhost:8741/ | Sample school (full access) |
 | http://lakeview.localhost:8741/ | Second sample school (read-only grace) |
-| http://admin.localhost:8741/platform/schools/ | Tech panel (password + authenticator) |
+| http://admin.localhost:8741/platform/schools/ | Tech panel (password) |
 
 If you are not signed in, the school home may redirect to `/login/` (HTTP 302). That is expected. Sign in with the **username** from seed (for example `A184220`), not the email.
 ## 7. Make and submit a change

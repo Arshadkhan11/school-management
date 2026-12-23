@@ -116,10 +116,11 @@ def notification_preferences(request):
         (Notification.EventType.ANNOUNCEMENT_NEW, "New announcement", True),
         (Notification.EventType.REPORT_CARD_RELEASED, "Report card released", True),
         (Notification.EventType.ATTENDANCE_REMINDER, "Attendance reminder", True),
+        (Notification.EventType.COVER_LESSON, "Lessons to cover", True),
     ]
     # Teachers care about reminders; parents less so — still show toggleable ones.
     if request.user.role == User.Role.PARENT:
-        events = [e for e in events if e[0] != Notification.EventType.ATTENDANCE_REMINDER]
+        events = [e for e in events if e[0] not in (Notification.EventType.ATTENDANCE_REMINDER, Notification.EventType.COVER_LESSON)]
     if request.user.role == User.Role.TEACHER:
         events = [
             e
@@ -129,6 +130,7 @@ def notification_preferences(request):
                 Notification.EventType.ANNOUNCEMENT_NEW,
                 Notification.EventType.ATTENDANCE_REMINDER,
                 Notification.EventType.LEAVE_DECIDED,
+                Notification.EventType.COVER_LESSON,
             )
         ]
 

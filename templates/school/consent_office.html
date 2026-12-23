@@ -7,7 +7,7 @@
     <form method="get" class="form-stack">
       <label class="field">
         <span class="field-label">Class</span>
-        <select class="field-input" name="section" onchange="this.form.submit()">
+        <select class="field-input" name="section" data-autosubmit>
           <option value="">Choose a class</option>
           {% for s in sections %}
             <option value="{{ s.pk }}" {% if section and section.pk == s.pk %}selected{% endif %}>{{ s.label }}</option>

@@ -1,75 +1,15 @@
 {% extends "base.html" %}
 {% block title %}{{ section.label }} · Timetable · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title=section.label lede="Weekly grid. Leave a cell empty for a free period. Breaks cannot hold a subject." only %}
-  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
-  {% if item %}
-    <p class="lede">Revision {{ item.revision }} · {{ item.get_state_display }}{% if item.reason %} · {{ item.reason }}{% endif %}</p>
-  {% elif live %}
-    <p class="lede">Live revision {{ live.revision }}.</p>
+  {% include "components/page_header.html" with title=section.label lede="Weekly grid. Choose any lesson to change it." only %}
+  <p class="back-link"><a class="text-link" href="{% url 'timetable' %}">All classes</a></p>
+  {% if not has_lessons %}
+    {% url 'timetable_periods' as periods_url %}
+    {% include "components/empty_state.html" with title="Set the school day first" text="Add class timings and breaks, then fill in this timetable." action_label="Set the school day" action_url=periods_url only %}
+  {% elif not has_subjects %}
+    {% url 'timetable_subjects' as subjects_url %}
+    {% include "components/empty_state.html" with title="Add your subjects first" text="Lessons need a subject to choose from." action_label="Add subjects" action_url=subjects_url only %}
   {% else %}
-    <p class="lede">No timetable yet. Saving will create a draft.</p>
-  {% endif %}
-
-  {% if not periods %}
-    {% include "components/empty_state.html" with title="Add periods first" text="Set up shared bell times before building a class grid." only %}
-  {% elif can_edit %}
-    <form method="post" class="form-stack">
-      {% csrf_token %}
-      <div class="data-table-wrap">
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th scope="col">Period</th>
-              {% for col in weekday_cols %}<th scope="col">{{ col.label }}</th>{% endfor %}
-            </tr>
-          </thead>
-          <tbody>
-            {% for row in rows %}
-              <tr>
-                <th scope="row">
-                  {{ row.period.name }}{% if row.period.is_break %} <span class="chip chip-later">Break</span>{% endif %}
-                  <br><span class="stat-subtitle">{{ row.period.start_time|time:"H:i" }}–{{ row.period.end_time|time:"H:i" }}</span>
-                </th>
-                {% for cell in row.cells %}
-                  <td data-label="{{ cell.label }}">
-                    {% if row.period.is_break %}
-                      <span class="empty-text">—</span>
-                    {% else %}
-                      <label class="sr-only">Subject {{ row.period.name }} {{ cell.label }}</label>
-                      <select name="subject_{{ cell.day }}_{{ row.period.pk }}">
-                        <option value="">—</option>
-                        {% for s in subjects %}
-                          <option value="{{ s.pk }}"{% if cell.slot and cell.slot.subject_id == s.pk %} selected{% endif %}>{{ s.code }}</option>
-                        {% endfor %}
-                      </select>
-                      <label class="sr-only">Teacher {{ row.period.name }} {{ cell.label }}</label>
-                      <select name="teacher_{{ cell.day }}_{{ row.period.pk }}">
-                        <option value="">—</option>
-                        {% for t in teachers %}
-                          <option value="{{ t.pk }}"{% if cell.slot and cell.slot.teacher_id == t.pk %} selected{% endif %}>{{ t.user.full_name }}</option>
-                        {% endfor %}
-                      </select>
-                    {% endif %}
-                  </td>
-                {% endfor %}
-              </tr>
-            {% endfor %}
-          </tbody>
-        </table>
-      </div>
-      <div class="mark-actions">
-        <button type="submit" name="action" value="save" class="btn btn-secondary">Save draft</button>
-        <button type="submit" name="action" value="submit" class="btn btn-primary">Save and submit</button>
-      </div>
-    </form>
-  {% else %}
-    {% include "school/_timetable_grid_rows.html" with rows=rows only %}
-    {% if item and item.state == 'published' %}
-      <form method="post" class="mark-actions" style="margin-top:1rem">
-        {% csrf_token %}
-        <button type="submit" name="action" value="open" class="btn btn-primary">Open a new draft revision</button>
-      </form>
-    {% endif %}
+    {% include "school/_timetable_board.html" %}
   {% endif %}
 {% endblock %}

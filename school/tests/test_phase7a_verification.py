@@ -690,6 +690,7 @@ class Phase7aVerificationNReupload(OfficeCase):
     """(n) Re-upload does not duplicate; update only when mode=update."""
 
     def test_n_reupload_skip_and_update_modes(self):
+        cache.clear()  # the hourly upload limit is shared with other tests
         create_login_user(
             actor=self.admin,
             school=self.school,

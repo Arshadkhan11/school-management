@@ -182,7 +182,10 @@ def section_has_open_register(section):
 
 
 def ensure_register(actor, section, day, *, cover_reason=""):
-    """Open today's draft (or a late-entry / cover draft) with every active student Present."""
+    """Open today's draft (or a late-entry / cover draft) with nobody marked yet.
+
+    Marks appear only when someone chooses them, so an unchecked class is never sent as Present.
+    """
     if day > school_today():
         raise WorkflowError("You cannot take attendance for a future day.")
     if getattr(section, "archived_at", None) is not None:
@@ -243,7 +246,7 @@ def ensure_register(actor, section, day, *, cover_reason=""):
         if owner is None:
             raise WorkflowError("This school needs an admin before a late register can be opened.")
     title = f"{section.label} · {day.isoformat()}"
-    item = create_item(
+    return create_item(
         actor=actor,
         owner=owner,
         school=section.school,
@@ -255,20 +258,6 @@ def ensure_register(actor, section, day, *, cover_reason=""):
         cover_for=cover_for,
         cover_reason=reason,
     )
-    students = list(active_students(section))
-    if students:
-        AttendanceMark.objects.bulk_create(
-            [
-                AttendanceMark(
-                    school=section.school,
-                    work_item=item,
-                    student=student,
-                    status=AttendanceMark.Status.PRESENT,
-                )
-                for student in students
-            ]
-        )
-    return item
 
 
 def mark_rows(section, item, missing_ids=(), chosen=None):
@@ -282,7 +271,8 @@ def mark_rows(section, item, missing_ids=(), chosen=None):
         rows.append(
             {
                 "student": student,
-                "status": saved.get(student.pk, AttendanceMark.Status.PRESENT),
+                # Blank until someone chooses. Never assumed Present.
+                "status": saved.get(student.pk, ""),
                 "missing": student.pk in missing_ids,
             }
         )

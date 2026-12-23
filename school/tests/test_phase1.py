@@ -160,7 +160,9 @@ class DashboardTests(OfficeCase):
         self.assertEqual(response.context["section_count"], 1)
         self.assertEqual(response.context["pending_count"], 1)
         self.assertEqual(response.content.decode().count("stat-value"), 4)
-        self.assertEqual(response.content.decode().count("Available in a later phase"), 2)
+        self.assertNotContains(response, "Available in a later phase")
+        self.assertContains(response, "1 class has not sent attendance today")
+        self.assertContains(response, "1 class has no timetable")
         self.assertNotContains(response, "1,248")
         self.assertNotContains(response, "classes pending")
         self.assertNotContains(response, "teacher clash")
@@ -202,7 +204,8 @@ class DashboardTests(OfficeCase):
         self.assertContains(response, "Aisha Rahman")
         self.assertNotContains(response, "Kabir")
         self.assertEqual(response.content.decode().count("stat-value"), 0)
-        self.assertContains(response, "Available in a later phase")
+        self.assertNotContains(response, "Available in a later phase")
+        self.assertContains(response, "Today's lessons")
         self.assertEqual(self.client.get(reverse("home") + f"?child={kabir.pk}").status_code, 403)
         self.client.force_login(rahul)
         switched = self.client.get(reverse("home") + f"?child={kabir.pk}")
@@ -216,9 +219,8 @@ class DashboardTests(OfficeCase):
         self.assertContains(response, "No child is linked to this login yet")
 
     def test_later_page_has_no_made_up_count(self):
-        response = self.client.get(reverse("substitutions"))
+        response = self.client.get(reverse("reports"))
         self.assertContains(response, "Available in a later phase")
-        self.assertPageContains(response, "Substitute teachers for absent staff will be arranged here.")
         self.assertNotContains(response, "stat-value")
 
     def test_seeded_school_matches_the_roll(self):

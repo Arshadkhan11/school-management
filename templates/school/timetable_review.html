@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Timetable review · {{ brand_name }}{% endblock %}
 {% block content %}
-  {% include "components/page_header.html" with title="Timetable review" lede="Approve or return submitted class timetables. Approving publishes them." only %}
+  {% include "components/page_header.html" with title="Waiting for approval" lede="Approving a timetable publishes it. Sending it back lets the author fix it." only %}
   <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
   {% if not rows %}
     {% include "components/empty_state.html" with title="Nothing waiting" text="When a timetable is submitted, it will show up here." only %}
@@ -11,13 +11,18 @@
         <article class="form-card">
           <h2 class="section-title">{{ row.item.section.label }}</h2>
           <p class="stat-subtitle">
-            Revision {{ row.item.revision }}
-            {% if row.item.submitted_by %} · {{ row.item.submitted_by.full_name }}{% endif %}
-            · {{ row.slot_count }} period{{ row.slot_count|pluralize }}
+            {% if row.item.submitted_by %}Sent by {{ row.item.submitted_by.full_name }}{% endif %}
+            · {{ row.slot_count }} lesson{{ row.slot_count|pluralize }}
           </p>
           {% if row.item.reason %}<p><strong>Reason:</strong> {{ row.item.reason }}</p>{% endif %}
-          <p><a href="{% url 'timetable_section' row.item.section_id %}">Open grid</a></p>
-          {% if row.no_eligible_approver %}
+          <p><a href="{% url 'timetable_section' row.item.section_id %}">See the timetable</a></p>
+          {% if row.can_publish_own %}
+            <form method="post" class="mark-actions">
+              {% csrf_token %}
+              <input type="hidden" name="item" value="{{ row.item.pk }}">
+              <button type="submit" class="btn btn-primary" name="action" value="publish">Publish now</button>
+            </form>
+          {% elif row.no_eligible_approver %}
             {% include "components/banner.html" with tone="error" heading="No eligible approver" text="The requester cannot approve their own timetable, and no other admin or coordinator is available." only %}
           {% elif row.is_own_request %}
             {% include "components/banner.html" with tone="attention" heading="Waiting for another approver" text="You submitted this, so you cannot approve it." only %}
@@ -34,10 +39,10 @@
                 {% csrf_token %}
                 <input type="hidden" name="item" value="{{ row.item.pk }}">
                 <input type="hidden" name="action" value="return">
-                <label>Return reason
+                <label>What needs fixing
                   <textarea name="note" required rows="2"></textarea>
                 </label>
-                {% include "components/button.html" with label="Return" variant="secondary" only %}
+                {% include "components/button.html" with label="Send back" variant="secondary" only %}
               </form>
             </div>
           {% endif %}

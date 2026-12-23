@@ -641,7 +641,8 @@ class WorkerCommandTests(PhaseCase):
             self.school, "Cmd Parent", "cmd@sunrise.test", User.Role.PARENT, "PC00001"
         )
 
-    def test_management_command_once(self):
+    @patch("school.notify.in_quiet_hours", return_value=False)  # must pass at night too
+    def test_management_command_once(self, _quiet):
         enqueue_notification(
             school=self.school,
             recipient=self.parent,

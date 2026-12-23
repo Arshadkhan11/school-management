@@ -13,6 +13,7 @@ from django.utils import timezone
 from .models import Notification, NotificationDelivery
 from .notify import MAX_DELIVERY_ATTEMPTS, unsubscribe_token
 from .notify_providers import get_email_provider
+from .password_reset import email_text
 
 logger = logging.getLogger("karobapaar.notify")
 
@@ -111,6 +112,13 @@ def process_one(delivery: NotificationDelivery) -> str:
         delivery.save(update_fields=["status", "last_error", "attempts"])
         return delivery.status
 
+    is_reset = notification.event_type == Notification.EventType.PASSWORD_RESET_LINK
+    if is_reset and (not recipient.is_active or recipient.is_archived):
+        delivery.status = NotificationDelivery.Status.SKIPPED
+        delivery.last_error = "login_closed"
+        delivery.save(update_fields=["status", "last_error", "attempts"])
+        return delivery.status
+
     handoff = ""
     if not absence_alo:
         # Durable handoff marker before provider call (at-most-once).
@@ -130,7 +138,7 @@ def process_one(delivery: NotificationDelivery) -> str:
             delivery.provider_message_id = locked.provider_message_id
 
     unsub = ""
-    if notification.event_type != Notification.EventType.ABSENCE_MARKED:
+    if notification.event_type != Notification.EventType.ABSENCE_MARKED and not is_reset:
         try:
             from django.urls import reverse
 
@@ -141,7 +149,8 @@ def process_one(delivery: NotificationDelivery) -> str:
         except Exception:  # noqa: BLE001
             unsub = ""
 
-    body = f"{notification.body}{unsub}\n"
+    # The reset link is made here, at the last moment, so it is never stored.
+    body = email_text(recipient) if is_reset else f"{notification.body}{unsub}\n"
     brand = (getattr(settings, "BRAND_NAME", "") or "").strip()
     subject = f"[{brand}] {notification.title}" if brand else notification.title
     provider = get_email_provider()

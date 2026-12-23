@@ -11,6 +11,7 @@ from ..access import role_required
 from ..attendance import section_has_open_register
 from ..forms import ParentForm, SectionForm, StudentForm, TeacherForm
 from ..models import Section, Student, Teacher, User
+from ..timetable import teacher_week_slots
 
 
 def _archive_now():
@@ -49,7 +50,11 @@ def _student_rows(students):
                     {"label": "Admission number", "value": student.admission_number},
                     {
                         "label": "Name",
-                        "value": format_html("<span class='cell-strong'>{}</span>", student.full_name),
+                        "value": format_html(
+                            "<a class='text-link cell-strong' href='{}'>{}</a>",
+                            reverse("student_attendance", args=[student.pk]),
+                            student.full_name,
+                        ),
                     },
                     {"label": "Section", "value": student.section.label},
                     {"label": "Roll number", "value": student.roll_number},
@@ -198,6 +203,8 @@ def _student_form(request, student=None):
             "lede": "Change the details, then save." if editing else "They will show on the roll straight away.",
             "form": form,
             "submit_label": "Save student",
+            "extra_url": reverse("student_attendance", args=[student.pk]) if editing else "",
+            "extra_label": "See attendance",
             "delete_url": archive_url,
             "delete_label": archive_label,
             "restore_url": restore_url,
@@ -393,6 +400,8 @@ def _teacher_form(request, teacher=None):
             ),
             "form": form,
             "submit_label": "Save teacher",
+            "extra_url": reverse("timetable_print_teacher", args=[teacher.pk]) if editing else "",
+            "extra_label": "See this teacher's timetable",
             "delete_url": archive_url,
             "delete_label": archive_label,
             "restore_url": restore_url,
@@ -854,7 +863,15 @@ def my_classes(request):
         .annotate(student_count=Count("students", filter=Q(students__archived_at__isnull=True)))
         .order_by("grade_sort", "name")
     )
-    return render(request, "school/my_classes.html", {"sections": sections})
+    teacher = Teacher.objects.filter(user=request.user, archived_at__isnull=True).first()
+    taught = {}
+    for slot in teacher_week_slots(teacher) if teacher else []:
+        row = taught.setdefault(slot.section_id, {"section": slot.section, "subjects": [], "lessons": 0})
+        row["lessons"] += 1
+        if slot.subject.name not in row["subjects"]:
+            row["subjects"].append(slot.subject.name)
+    rows = sorted(taught.values(), key=lambda row: (row["section"].grade_sort, row["section"].name))
+    return render(request, "school/my_classes.html", {"sections": sections, "taught": rows})
 
 
 @role_required(User.Role.TEACHER)
@@ -872,7 +889,11 @@ def my_class(request, pk):
                 {"label": "Roll number", "value": student.roll_number},
                 {
                     "label": "Name",
-                    "value": format_html("<span class='cell-strong'>{}</span>", student.full_name),
+                    "value": format_html(
+                        "<a class='text-link cell-strong' href='{}'>{}</a>",
+                        reverse("student_attendance", args=[student.pk]),
+                        student.full_name,
+                    ),
                 },
                 {"label": "Admission number", "value": student.admission_number},
             ]

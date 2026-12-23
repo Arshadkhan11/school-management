@@ -366,6 +366,14 @@ def _lock_leave(leave):
     ).get(pk=locked.pk)
 
 
+def _release_cover(leave, actor):
+    """A teacher's leave changed, so some substitutes may no longer be needed or available."""
+    if leave.kind == LeaveRequest.Kind.TEACHER:
+        from .cover import release_stale_cover
+
+        release_stale_cover(leave.school, actor)
+
+
 @transaction.atomic
 def approve_leave(actor, leave, *, decision_reason="", override=False):
     from .notify import notify_leave_decided, run_notify_hook
@@ -415,6 +423,7 @@ def approve_leave(actor, leave, *, decision_reason="", override=False):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "override": bool(override)},
     )
+    _release_cover(leave, actor)
     run_notify_hook("notify_leave_decided", lambda: notify_leave_decided(leave=leave))
     return leave
 
@@ -452,6 +461,7 @@ def reject_leave(actor, leave, *, decision_reason):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "was_approved": was_approved},
     )
+    _release_cover(leave, actor)
     run_notify_hook("notify_leave_decided", lambda: notify_leave_decided(leave=leave))
     return leave
 
@@ -517,6 +527,7 @@ def cancel_approved_leave(actor, leave, *, decision_reason=""):
         note=f"Leave {leave.pk}",
         new_value={"leave_id": leave.pk, "after_approval": True},
     )
+    _release_cover(leave, actor)
     return leave
 
 

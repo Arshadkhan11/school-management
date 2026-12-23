@@ -118,7 +118,7 @@ def school_detail(request, pk):
             "payments": payments,
             "can_pay": can_record_payment(request.user),
             "is_superuser": request.user.role == User.Role.PLATFORM_SUPERUSER,
-            "can_reset_otp": request.user.is_platform_user,
+            "can_reset_otp": settings.REQUIRE_OTP and request.user.is_platform_user,
             "privacy_notice": notice,
             "privacy_drafts": drafts,
         },

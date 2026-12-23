@@ -1,0 +1,17 @@
+{# Expects today_view, now (optional), show_section (optional) #}
+{% if today_view.no_school %}
+  {% include "components/banner.html" with tone="info" heading="No school" text=today_view.label only %}
+{% elif not today_view.slots %}
+  <p class="empty-text">No lessons today.</p>
+{% else %}
+  <ul class="row-list">
+    {% for slot in today_view.slots %}
+      <li class="row-block lesson-row{% if now and slot.period.end_time <= now %} is-over{% endif %}">
+        <span class="lesson-time">{{ slot.period.start_time|time:"H:i" }}–{{ slot.period.end_time|time:"H:i" }}</span>
+        <span class="row-main"><strong>{% if show_section %}{{ slot.section.label }}{% else %}{{ slot.subject.name }}{% endif %}</strong><span class="stat-subtitle">{% if show_section %}{{ slot.subject.name }}{% elif slot.substitute %}{{ slot.substitute.user.full_name }} (substitute){% else %}{{ slot.teacher.user.full_name }}{% endif %} · {{ slot.period.name }}</span>{% if show_section and slot.substitute %}<span class="stat-subtitle">{{ slot.substitute.user.full_name }} is taking this for you</span>{% elif slot.covering %}<span class="stat-subtitle">In place of {{ slot.covering.user.full_name }}</span>{% endif %}</span>
+        {% if slot.covering %}<span class="chip chip-info">Cover</span>{% endif %}
+        {% if now and slot.period.start_time <= now and now < slot.period.end_time %}<span class="chip chip-ready">Now</span>{% endif %}
+      </li>
+    {% endfor %}
+  </ul>
+{% endif %}

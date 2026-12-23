@@ -62,6 +62,10 @@ DEFAULT_CHANNELS = {
         NotificationDelivery.Channel.EMAIL,
     },
     Notification.EventType.PASSWORD_RESET_ADMIN: {NotificationDelivery.Channel.IN_APP},
+    Notification.EventType.COVER_LESSON: {
+        NotificationDelivery.Channel.IN_APP,
+        NotificationDelivery.Channel.EMAIL,
+    },
 }
 
 # Email during quiet hours is deferred unless the event is urgent.
@@ -79,6 +83,7 @@ TOGGLEABLE_EVENTS = frozenset(
         Notification.EventType.ANNOUNCEMENT_NEW,
         Notification.EventType.REPORT_CARD_RELEASED,
         Notification.EventType.ATTENDANCE_REMINDER,
+        Notification.EventType.COVER_LESSON,
     }
 )
 
@@ -421,6 +426,50 @@ def notify_leave_decided(*, leave):
         idempotency_key=f"leave:{leave.pk}:{leave.status}:{recipient.pk}",
         source_type="school.LeaveRequest",
         source_id=leave.pk,
+    )
+
+
+def _notify_cover(booking, *, key, title, body):
+    enqueue_notification(
+        school=booking.school,
+        recipient=booking.substitute.user,
+        event_type=Notification.EventType.COVER_LESSON,
+        title=title,
+        body=body,
+        link=reverse("timetable_mine"),
+        idempotency_key=f"cover:{booking.pk}:{key}",
+        source_type="school.Substitution",
+        source_id=booking.pk,
+    )
+
+
+def _cover_when(booking):
+    period = booking.period
+    return (
+        f"{booking.day:%A} {booking.day.day} {booking.day:%B}, {period.name} "
+        f"({period.start_time:%H:%M}–{period.end_time:%H:%M})"
+    )
+
+
+def notify_cover_assigned(*, booking):
+    """Tell the substitute. The reason for the other teacher's leave is never included."""
+    _notify_cover(
+        booking,
+        key="assigned",
+        title=f"Please cover {booking.section.label}",
+        body=(
+            f"{_cover_when(booking)}: {booking.subject.name} for {booking.section.label}, "
+            f"in place of {booking.absent_teacher.user.full_name}."
+        ),
+    )
+
+
+def notify_cover_cancelled(*, booking):
+    _notify_cover(
+        booking,
+        key="cancelled",
+        title=f"{booking.section.label} no longer needs you",
+        body=f"You do not need to cover {booking.section.label} on {_cover_when(booking)}.",
     )
 
 

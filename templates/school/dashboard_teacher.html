@@ -6,12 +6,17 @@
 {% endblock %}
 {% block content %}
   <div class="page-header">
-    <p class="lede">Your classes and the pupils in them.</p>
+    <p class="lede">Your day at a glance.</p>
     {% url 'my_classes' as classes_url %}
     {% include "components/button.html" with href=classes_url label="View my classes" only %}
   </div>
+  <section class="dash-section" aria-labelledby="lessons-heading">
+    <h2 id="lessons-heading" class="section-title">Your lessons today</h2>
+    {% if today_view %}{% include "school/_today_lessons.html" with today_view=today_view now=now show_section=True only %}{% endif %}
+    <p class="link-row"><a class="text-link" href="{% url 'timetable_mine' %}">Full week</a></p>
+  </section>
   <section class="dash-section" aria-labelledby="today-heading">
-    <h2 id="today-heading" class="section-title">Today</h2>
+    <h2 id="today-heading" class="section-title">Attendance</h2>
     <div class="stat-grid">
       {% url 'attendance' as attendance_url %}
       {% include "components/stat_card.html" with title="Attendance submission" value=pending_count subtitle="not sent yet" link=attendance_url only %}
@@ -24,11 +29,15 @@
       {% include "components/stat_card.html" with title="My students" value=student_count subtitle="in those sections" link=classes_url only %}
     </div>
   </section>
-  <section class="dash-section" aria-labelledby="later-heading">
-    <h2 id="later-heading" class="section-title">Coming later</h2>
-    <div class="stat-grid">
-      {% url 'timetable' as timetable_url %}
-      {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
-    </div>
-  </section>
+  {% if absent_rows %}
+    <section class="dash-section" aria-labelledby="absent-heading">
+      <h2 id="absent-heading" class="section-title">Often absent in your class</h2>
+      <ul class="row-list">
+        {% for row in absent_rows|slice:":5" %}
+          <li><a class="row-link" href="{% url 'student_attendance' row.student.pk %}"><span class="row-main"><strong>{{ row.student.full_name }}</strong><span class="stat-subtitle">Absent {{ row.absent }} of {{ row.marked }} days in the last 30</span></span></a></li>
+        {% endfor %}
+      </ul>
+      {% if absent_rows|length > 5 %}<p class="link-row"><a class="text-link" href="{% url 'absences' %}">See all {{ absent_rows|length }}</a></p>{% endif %}
+    </section>
+  {% endif %}
 {% endblock %}

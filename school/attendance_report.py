@@ -3,20 +3,21 @@
 import csv
 import io
 from calendar import monthrange
-from datetime import date
+from datetime import date, timedelta
 
 from django.db.models import Prefetch
 
 from workflow.models import WorkItem
 
-from .attendance import STATUS_LABEL, active_students
+from .attendance import STATUS_LABEL, active_students, school_today
 from .calendar import day_status, is_working_day, record_school_audit, working_days_in_range
 from .models import AttendanceMark, SchoolAuditEvent, is_leave_only_register
 
 
 PERCENT_NOTE = (
-    "Attendance % = (present + late) ÷ (working days − approved leave days − "
+    "Attendance % = (present + late) ÷ (working days so far − approved leave days − "
     "days opened for leave only with no mark for this student). "
+    "Days still to come are not counted, and today counts once its register is submitted. "
     "Approved leave is On leave. Leave-only registers leave classmates Not marked "
     "and do not count those classmates in the denominator for that day."
 )
@@ -25,6 +26,11 @@ PERCENT_NOTE = (
 def month_bounds(year, month):
     last = monthrange(year, month)[1]
     return date(year, month, 1), date(year, month, last)
+
+
+def days_so_far(working, today, days_with_register):
+    """Working days that can fairly count: past days, and today once its register is live."""
+    return [day for day in working if day < today or (day == today and day in days_with_register)]
 
 
 def live_registers_for_month(section, year, month):
@@ -52,16 +58,22 @@ def live_registers_for_month(section, year, month):
 def build_monthly_report(section, year, month):
     """Summary + day grid for one section. Live registers only."""
     start, end = month_bounds(year, month)
-    working = working_days_in_range(section.school, start, end)
     live_by_day = live_registers_for_month(section, year, month)
+    working = days_so_far(
+        working_days_in_range(section.school, start, end), school_today(), live_by_day
+    )
+    without_register = [day for day in working if day not in live_by_day]
     students = list(active_students(section))
     days = []
     cursor = start
     while cursor <= end:
         days.append(cursor)
-        from datetime import timedelta
-
         cursor += timedelta(days=1)
+    off_label = {
+        day: day_status(section.school, day)["label"]
+        for day in days
+        if not is_working_day(section.school, day)
+    }
 
     rows = []
     for student in students:
@@ -69,9 +81,8 @@ def build_monthly_report(section, year, month):
         leave_only_unmarked = 0
         grid = []
         for day in days:
-            if not is_working_day(section.school, day):
-                status = day_status(section.school, day)
-                cell = {"code": "off", "label": status["label"], "tone": "later"}
+            if day in off_label:
+                cell = {"code": "off", "label": off_label[day], "tone": "later"}
             else:
                 item = live_by_day.get(day)
                 if item is None:
@@ -134,6 +145,7 @@ def build_monthly_report(section, year, month):
         "end": end,
         "days": days,
         "working_days": working,
+        "days_without_register": without_register,
         "percent_note": PERCENT_NOTE,
         "rows": rows,
     }

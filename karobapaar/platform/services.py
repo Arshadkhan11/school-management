@@ -3,6 +3,7 @@
 from datetime import timedelta
 from decimal import Decimal
 
+from django.conf import settings
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
@@ -328,7 +329,7 @@ def reset_otp(*, actor, user, source, token_id=None):
 
 def create_api_token(*, actor, name):
     _platform(actor)
-    if not actor.is_verified():
+    if settings.REQUIRE_OTP and not actor.is_verified():
         raise PermissionDenied("Confirm the authenticator code before creating a token.")
     name = " ".join((name or "").split()) or "Token"
     import secrets

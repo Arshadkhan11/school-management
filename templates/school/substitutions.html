@@ -1,0 +1,52 @@
+{% extends "base.html" %}
+{% block title %}Substitutions · {{ brand_name }}{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Substitutions" lede="Lessons whose teacher is on approved leave." only %}
+  <div class="month-nav">
+    <a class="text-link" href="?day={{ previous|date:'Y-m-d' }}">Previous day</a>
+    <h2 class="section-title">{% if is_today %}Today, {% endif %}{{ day|date:"l j F" }}</h2>
+    <a class="text-link" href="?day={{ next|date:'Y-m-d' }}">Next day</a>
+  </div>
+  {% if cover.no_school %}
+    {% include "components/banner.html" with tone="info" heading="No school" text=cover.label only %}
+  {% elif not cover.rows %}
+    {% include "components/empty_state.html" with title="Every lesson has its teacher" text="When a teacher's leave is approved, their lessons show here." only %}
+  {% else %}
+    <ul class="row-list">
+      {% for row in cover.rows %}
+        <li class="row-block">
+          <span class="row-main">
+            <strong>{{ row.slot.period.name }}, {{ row.slot.period.start_time|time:"H:i" }}–{{ row.slot.period.end_time|time:"H:i" }}: {{ row.slot.section.label }}</strong>
+            <span class="stat-subtitle">{{ row.slot.subject.name }}. {{ row.slot.teacher.user.full_name }} is away.</span>
+          </span>
+          {% if can_assign %}
+            <form method="post" class="cover-form">
+              {% csrf_token %}
+              <input type="hidden" name="day" value="{{ day|date:'Y-m-d' }}">
+              <input type="hidden" name="section" value="{{ row.slot.section_id }}">
+              <input type="hidden" name="period" value="{{ row.slot.period_id }}">
+              {% if row.booking %}{% include "components/chip.html" with tone="ready" label="Covered" only %}{% endif %}
+              {% if row.same_subject or row.others %}
+                <label class="sr-only" for="cover-{{ forloop.counter }}">Substitute for {{ row.slot.section.label }}, {{ row.slot.period.name }}</label>
+                <select class="field-input" name="teacher" id="cover-{{ forloop.counter }}">
+                  <option value="">Choose a teacher</option>
+                  {% if row.same_subject %}<optgroup label="Free, teaches {{ row.slot.subject.name }}">{% for t in row.same_subject %}<option value="{{ t.teacher.pk }}"{% if t.selected %} selected{% endif %}>{{ t.teacher.user.full_name }} ({{ t.lessons }} lesson{{ t.lessons|pluralize }} that day)</option>{% endfor %}</optgroup>{% endif %}
+                  {% if row.others %}<optgroup label="{% if row.same_subject %}Also free{% else %}Free at this time{% endif %}">{% for t in row.others %}<option value="{{ t.teacher.pk }}"{% if t.selected %} selected{% endif %}>{{ t.teacher.user.full_name }} ({{ t.lessons }} lesson{{ t.lessons|pluralize }} that day)</option>{% endfor %}</optgroup>{% endif %}
+                </select>
+                <button type="submit" class="btn {% if row.booking %}btn-secondary{% else %}btn-primary{% endif %}" name="action" value="assign">{% if row.booking %}Change{% else %}Assign{% endif %}</button>
+                {% if row.booking %}<button type="submit" class="btn btn-secondary" name="action" value="remove">Remove</button>{% endif %}
+              {% else %}
+                <span class="stat-subtitle">No teacher is free at this time.</span>
+              {% endif %}
+            </form>
+          {% elif row.booking %}
+            {% include "components/chip.html" with tone="ready" label=row.booking.substitute.user.full_name only %}
+          {% else %}
+            {% include "components/chip.html" with tone="attention" label="No substitute" only %}
+          {% endif %}
+        </li>
+      {% endfor %}
+    </ul>
+    {% if can_assign %}<p class="field-help">The teacher you choose gets an alert in the app and by email.</p>{% endif %}
+  {% endif %}
+{% endblock %}

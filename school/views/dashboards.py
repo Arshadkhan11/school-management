@@ -3,14 +3,27 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect, render
+from django.urls import reverse
+from django.utils import timezone
 
 from django.db import transaction
 
 from ..access import can_open_styleguide, role_required
 from ..calendar import record_school_audit, school_settings
 from ..forms import SchoolAttendanceSettingsForm, SettingsForm, StyleSampleForm
-from ..attendance import child_mark, school_today, section_status, sections_for_day, submitted_after_cutoff, tally, waiting_count
-from ..models import SchoolAuditEvent, SchoolSettings, Section, Student, Teacher, User
+from ..cover import lessons_needing_cover
+from ..insights import often_absent
+from ..leave import can_decide_leave
+from ..timetable import (
+    live_timetable,
+    open_timetable_for,
+    pending_timetable_reviews,
+    timetable_status,
+    today_slots_for_section,
+    today_slots_for_teacher,
+)
+from ..attendance import child_mark, pending_corrections, school_today, section_status, sections_for_day, submitted_after_cutoff, tally, waiting_count
+from ..models import LeaveRequest, SchoolAuditEvent, SchoolSettings, Section, Student, Teacher, User
 from workflow.models import WorkItem
 from workflow import rules as workflow_rules
 
@@ -29,11 +42,6 @@ LATER = {
         "title": "Timetable",
         "text": "The weekly class timetable will be shown here.",
         "roles": {User.Role.ADMIN, User.Role.TEACHER, User.Role.PARENT},
-    },
-    "substitutions": {
-        "title": "Substitutions",
-        "text": "Substitute teachers for absent staff will be arranged here.",
-        "roles": {User.Role.ADMIN, User.Role.TEACHER},
     },
     "reports": {
         "title": "Reports",
@@ -63,8 +71,6 @@ def home(request):
 
 def _management_dashboard(request):
     """Read-only board of today's attendance status across sections."""
-    from django.urls import reverse
-
     day = school_today()
     sections = list(sections_for_day(request.user.school))
     live_map = {
@@ -131,7 +137,89 @@ def _management_dashboard(request):
 
 
 def _coordinator_dashboard(request):
-    return render(request, "school/dashboard_coordinator.html")
+    return render(
+        request, "school/dashboard_coordinator.html", {"attention": _needs_attention(request.user)}
+    )
+
+
+def _plural(count, one, many):
+    return f"{count} {one if count == 1 else many}"
+
+
+def _needs_attention(user):
+    """What the office should look at today. Only things that need someone to act."""
+    school = user.school
+    day = school_today()
+    rows = []
+
+    def add(count, one, many, url_name, link):
+        if count:
+            rows.append({"text": _plural(count, one, many), "url": reverse(url_name), "link": link})
+
+    add(
+        waiting_count(school, day),
+        "class has not sent attendance today",
+        "classes have not sent attendance today",
+        "attendance",
+        "See attendance",
+    )
+    add(
+        lessons_needing_cover(school, day)["open"],
+        "lesson today needs another teacher",
+        "lessons today need another teacher",
+        "substitutions",
+        "Choose a substitute",
+    )
+    add(
+        sum(
+            1
+            for leave in LeaveRequest.objects.filter(
+                school=school, status=LeaveRequest.Status.SUBMITTED
+            ).select_related("student__section__class_teacher", "teacher")
+            if leave.submitted_by_id != user.pk and can_decide_leave(user, leave)
+        ),
+        "leave request is waiting for a decision",
+        "leave requests are waiting for a decision",
+        "leave",
+        "Open leave",
+    )
+    add(
+        pending_corrections(school).count(),
+        "attendance correction is waiting for approval",
+        "attendance corrections are waiting for approval",
+        "attendance_corrections",
+        "Open corrections",
+    )
+    add(
+        pending_timetable_reviews(school).count(),
+        "timetable is waiting for approval",
+        "timetables are waiting for approval",
+        "timetable_review",
+        "Open approvals",
+    )
+    unpublished = missing = 0
+    for section in Section.objects.filter(school=school, archived_at__isnull=True):
+        code = timetable_status(section, live_timetable(section), open_timetable_for(section))["code"]
+        unpublished += code in ("draft", "changes")
+        missing += code == "none"
+    add(
+        unpublished,
+        "class timetable has changes that are not published",
+        "class timetables have changes that are not published",
+        "timetable",
+        "Open timetable",
+    )
+    add(
+        missing, "class has no timetable", "classes have no timetable", "timetable", "Open timetable"
+    )
+    add(
+        len(often_absent(school)),
+        "student is often absent",
+        "students are often absent",
+        "absences",
+        "See students",
+    )
+    return rows
 
 
 def _admin_dashboard(request):
@@ -145,6 +233,7 @@ def _admin_dashboard(request):
             "teacher_count": Teacher.objects.filter(school=school, archived_at__isnull=True).count(),
             "section_count": Section.objects.filter(school=school, archived_at__isnull=True).count(),
             "pending_count": waiting_count(school, day),
+            "attention": _needs_attention(request.user),
         },
     )
 
@@ -152,6 +241,7 @@ def _admin_dashboard(request):
 def _teacher_dashboard(request):
     sections = Section.objects.filter(class_teacher__user=request.user, archived_at__isnull=True)
     day = school_today()
+    teacher = Teacher.objects.filter(user=request.user, archived_at__isnull=True).first()
     return render(
         request,
         "school/dashboard_teacher.html",
@@ -163,8 +253,11 @@ def _teacher_dashboard(request):
             "pending_count": waiting_count(
                 request.user.school,
                 day,
-                teacher=Teacher.objects.filter(user=request.user, archived_at__isnull=True).first(),
+                teacher=teacher,
             ),
+            "today_view": today_slots_for_teacher(teacher, day) if teacher else None,
+            "now": timezone.localtime().time(),
+            "absent_rows": often_absent(request.user.school, class_teacher=teacher) if teacher else [],
         },
     )
 
@@ -193,6 +286,7 @@ def _parent_dashboard(request):
             "child": child,
             "attendance_word": today["word"],
             "attendance_tone": today["tone"],
+            "today_view": today_slots_for_section(child.section, school_today()),
         },
     )
 

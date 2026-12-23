@@ -77,13 +77,20 @@ def is_working_day(school, day):
 
 
 def working_days_in_range(school, start, end):
-    """Inclusive list of working dates from start through end."""
+    """Inclusive list of working dates from start through end. Same rules as day_status."""
     if end < start:
         return []
+    entries = list(
+        CalendarEntry.objects.filter(school=school, start_date__lte=end, end_date__gte=start)
+    )
+    offs = set(school_settings(school).weekly_off_weekdays())
     days = []
     cursor = start
     while cursor <= end:
-        if is_working_day(school, cursor):
+        kinds = {e.entry_type for e in entries if e.start_date <= cursor <= e.end_date}
+        if CalendarEntry.EntryType.SPECIAL_WORKING in kinds or (
+            CalendarEntry.EntryType.HOLIDAY not in kinds and cursor.weekday() not in offs
+        ):
             days.append(cursor)
         cursor += timedelta(days=1)
     return days

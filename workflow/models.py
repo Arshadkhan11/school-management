@@ -343,6 +343,9 @@ def _marks_summary(old_rows, new_rows):
         after = new_map.get(student_id) or {}
         if before.get("status") == after.get("status") and before.get("marks") == after.get("marks"):
             continue
+        if not before.get("status") and after.get("status") == "present":
+            # First time a class is marked: name only the students who are not simply present.
+            continue
         name = after.get("name") or before.get("name") or f"Student {student_id}"
         if "marks" in before or "marks" in after:
             left = before.get("marks") if before.get("status", "scored") == "scored" else before.get("status")

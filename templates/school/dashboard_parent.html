@@ -43,14 +43,10 @@
         </a>
       </div>
     </section>
-    <section class="dash-section" aria-labelledby="later-heading">
-      <h2 id="later-heading" class="section-title">Coming later</h2>
-      <div class="stat-grid">
-        {% url 'results' as results_url %}
-        {% url 'timetable' as timetable_url %}
-        {% include "components/stat_card.html" with title="Results" empty=True empty_title="Available in a later phase" link=results_url only %}
-        {% include "components/stat_card.html" with title="Timetable" empty=True empty_title="Available in a later phase" link=timetable_url only %}
-      </div>
+    <section class="dash-section" aria-labelledby="lessons-heading">
+      <h2 id="lessons-heading" class="section-title">Today's lessons</h2>
+      {% include "school/_today_lessons.html" with today_view=today_view only %}
+      <p class="link-row"><a class="text-link" href="{% url 'timetable_child' %}?child={{ child.pk }}">Full week</a> <a class="text-link" href="{% url 'results' %}">Results</a></p>
     </section>
   {% endif %}
 {% endblock %}

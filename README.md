@@ -1,4 +1,4 @@
-# KaroBapaar
+# Ednext365
 
 School office app. Many schools share one database. Each school is a subdomain and sees only its own students, teachers, parents, sections, attendance, and workflow items. A school can write data only while its subscription is in the full state. Payments are recorded by hand. The tech team manages schools from a panel or from the platform API.
 
@@ -16,15 +16,15 @@ Short version:
 2. Owner signs in as `super` with the configured bootstrap password.
 3. Create school users in the app; send each tester their username and password privately.
 4. On the hosted URL, school users type `schoolslug:username` (example: `sunrise:T184220`).
-5. This test build uses username + password only; set `KAROBAPAAR_REQUIRE_OTP=1` later if you want two-factor.
+5. Sign-in is username + password only; set `KAROBAPAAR_REQUIRE_OTP=1` later if you want two-factor.
 
-The Django app package is `school`. That name is provisional until the product name is settled. The platform app lives at `karobapaar/platform` (app label `platform`) so it does not shadow Python's standard-library `platform` module.
+The Django app package is `school`. The product is Ednext365; the internal package, env variable prefix, and server paths still use the earlier name `karobapaar` so existing deployments keep working. The platform app lives at `karobapaar/platform` (app label `platform`) so it does not shadow Python's standard-library `platform` module.
 
 Daily attendance is a WorkItem (`kind=attendance`) per section per day. Teachers save a draft and submit; the first submit publishes and goes live. Edits are allowed until the school's cutoff (default 11:00 Asia/Kolkata). After that, a correction needs coordinator or admin approval (the requester cannot approve their own). Parents see only the live published version. Admins and coordinators can **Mark as cover** when a class teacher is absent. Students, parents, teachers, and sections are **archived** (not hard-deleted) from the office UI. Management has a read-only attendance board. The workflow sandbox and styleguide show only when `DEBUG` is on (or to platform staff); teachers and coordinators never see them.
 
 **Announcements** (admin/coordinator): school-wide or selected sections; parents and teachers see only what is addressed to them. Attachments (images/PDF, 5 MB) are stored under `MEDIA_ROOT` (outside the web root) and streamed after ACL checks — there is no public `/media/` URL.
 
-**Leave:** parents apply for their own children (class teacher approves; coordinator can override); teachers apply for themselves (coordinator approves). Approved student leave marks attendance **On leave** via a superseding revision and is excluded from the monthly attendance % denominator: `(present + late) / (working days − approved leave days)`.
+**Leave:** parents apply for their own children (class teacher approves; coordinator can override); teachers apply for themselves (coordinator approves). Approved student leave marks attendance **On leave** via a superseding revision and is excluded from the monthly attendance % denominator: `(present + late) / (working days so far − approved leave days)`; future days never count.
 
 **Notifications (Phase 8a):** domain actions write in-app notification + delivery outbox rows in the same transaction. A `notify-worker` Compose service sends email (console/file in dev, Amazon SES in production). Parents can tune preferences except absence alerts. WhatsApp and push are not built yet — channel enums and provider interface leave room for them.
 
@@ -45,7 +45,7 @@ Every secret and host-specific value comes from the environment (or a local `.en
 | `ALLOW_DEMO_SEED` | No | With `seed --allow-production`, allows seeding when DEBUG is off. On managed hosting, seed runs only when this is explicitly set to `1` (never auto-enabled). |
 | `PLATFORM_BOOTSTRAP_PASSWORD` | Hosted first boot | Creates the first platform user `super` when no platform users exist. Prefer rotating after first sign-in. |
 | `PLATFORM_BOOTSTRAP_FORCE` | No | Set to `1` once to reset `super` password from `PLATFORM_BOOTSTRAP_PASSWORD` and clear its authenticator (then remove this flag). |
-| `KAROBAPAAR_REQUIRE_OTP` | No | `1` turns two-factor back on. Hosted defaults to off (simple school testing); droplet/production defaults to on. |
+| `KAROBAPAAR_REQUIRE_OTP` | No | `1` turns two-factor back on. Off by default everywhere. |
 | `HOSTED_DEMO_PASSWORD` | No | Removed — do not use. Shared demo passwords are not supported. |
 | `TEST_BANNER_TEXT` | No | When set, shows a banner on every page (staging: `TEST VERSION. Do not enter real data.`). |
 | `SENTRY_DSN` | No | Error tracking. Empty disables. `send_default_pii` is off. |
@@ -104,7 +104,7 @@ python3 scripts/generate_secret_key.py
 
 `*.localhost` resolves to this machine in current browsers. No hosts-file edit is required.
 
-`seed` loads both schools and the platform logins. Run it again and it leaves them alone. `seed --reset` deletes every school, person, and login in this database, then loads the sample again. The command prints the current authenticator secrets and backup codes to the terminal only. Those values are not stored in this repository.
+`seed` loads both schools and the platform logins. Run it again and it leaves them alone. `seed --reset` deletes every school, person, and login in this database, then loads the sample again. When two-factor is on, the command also prints the current authenticator secrets and backup codes, to the terminal only. Those values are not stored in this repository.
 
 `publish_due_items` publishes approved marks and report cards whose release time has passed, one school at a time, and skips a school that is not in the full state. It is not on a schedule.
 
@@ -127,15 +127,17 @@ Sign in with the username, not the email. The same username can exist in two sch
 
 Other Lakeview teachers and parents use the same usernames as Sunrise (`T184220`, `P184220`, `P902114`, `M441908`) and sign in on `lakeview.localhost`.
 
-Platform sign-in asks for an authenticator code. `seed` prints a current code, the secret, three backup codes, and the authenticator link. A superuser can record a payment. Support can manage schools and users, and can record a payment only when `can_record_payment` is turned on.
+Two-factor sign-in is off by default, so everyone signs in with a username and password. The rest of this section's authenticator steps apply only with `KAROBAPAAR_REQUIRE_OTP=1`.
 
-**School admins** must enrol an authenticator on first sign-in (ten recovery codes shown once). Coordinators may enrol optionally. `seed` installs a demo authenticator for each school admin and prints a current code plus sample recovery codes. For local DEBUG only, `DJANGO_SKIP_SCHOOL_ADMIN_OTP=1` skips the school-admin TOTP gate (never set in staging/production). Platform staff can reset a school admin’s 2FA from the tech panel (audited); a school admin cannot reset another admin’s 2FA.
+With two-factor on, platform sign-in asks for an authenticator code and `seed` prints a current code, the secret, three backup codes, and the authenticator link. A superuser can record a payment. Support can manage schools and users, and can record a payment only when `can_record_payment` is turned on.
+
+With two-factor on, **school admins** must enrol an authenticator on first sign-in (ten recovery codes shown once). Coordinators may enrol optionally. `seed` installs a demo authenticator for each school admin and prints a current code plus sample recovery codes. For local DEBUG only, `DJANGO_SKIP_SCHOOL_ADMIN_OTP=1` skips the school-admin TOTP gate (never set in staging/production). Platform staff can reset a school admin’s 2FA from the tech panel (audited); a school admin cannot reset another admin’s 2FA.
 
 School admins open Users on their own host to reset, deactivate, or reactivate a teacher, parent, coordinator, or management login. They cannot change another admin. New teacher and parent logins can also be created by a school admin (username and temporary password shown once).
 
 ## Platform API
 
-Only `admin.<BASE_DOMAIN>` serves `/api/platform/v1/`. Create a token from API tokens after the authenticator step. The raw token is shown once. See [docs/postman.md](docs/postman.md).
+Only `admin.<BASE_DOMAIN>` serves `/api/platform/v1/`. Create a token from API tokens. The raw token is shown once. See [docs/postman.md](docs/postman.md).
 
 ## Look
 

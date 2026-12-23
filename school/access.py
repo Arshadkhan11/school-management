@@ -119,6 +119,13 @@ def can_review_work_item(user, item):
     return user.role in (User.Role.ADMIN, User.Role.COORDINATOR)
 
 
+def can_publish_timetable_directly(user, item):
+    """The school admin decides the timetable. Coordinators still need an approver."""
+    if not can_use_workflow(user) or not _same_school(user, item.school_id):
+        return False
+    return user.role == User.Role.ADMIN
+
+
 def can_request_work_correction(user, item):
     if not can_use_workflow(user) or not _same_school(user, item.school_id):
         return False

@@ -1,6 +1,6 @@
 # Architecture
 
-Plain overview of how KaroBapaar is put together. Read this before you change code.
+Plain overview of how Ednext365 is put together. Read this before you change code.
 
 **Last reviewed:** 27 November 2026 (Asia/Calcutta)  
 **Owner:** Engineering (tech team)

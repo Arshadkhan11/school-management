@@ -6,6 +6,7 @@ from django.views.decorators.http import require_POST
 
 from ..demo import DEMO_LOGINS
 from ..forms import SignInForm
+from .password_reset import reset_available
 
 
 class SignInView(LoginView):
@@ -23,6 +24,7 @@ class SignInView(LoginView):
         context["show_hosted_demo_logins"] = False
         context["hosted_demo_logins"] = ()
         context["hosted_demo_password"] = ""
+        context["show_reset"] = reset_available(self.request)
         return context
 
     def form_invalid(self, form):

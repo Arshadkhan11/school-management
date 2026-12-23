@@ -31,6 +31,7 @@ ACTIVE_GROUPS = {
         "students",
         "student_create",
         "student_edit",
+        "student_attendance",
         "student_archive",
         "student_restore",
     },
@@ -65,6 +66,7 @@ ACTIVE_GROUPS = {
         "attendance_report",
         "attendance_report_picker",
         "attendance_report_csv",
+        "absences",
     },
     "attendance_corrections": {"attendance_corrections"},
     "attendance_report_picker": {
@@ -91,6 +93,8 @@ ACTIVE_GROUPS = {
         "timetable",
         "timetable_periods",
         "timetable_subjects",
+        "timetable_subject_edit",
+        "timetable_lesson",
         "timetable_section",
         "timetable_review",
         "timetable_mine",
@@ -202,6 +206,7 @@ COORDINATOR = (
     NavItem("Reports", "attendance_report_picker", "chart-column", "Reports"),
     NavItem("Results", "results", "circle-check"),
     NavItem("Timetable", "timetable", "calendar-days"),
+    NavItem("Substitutions", "substitutions", "arrow-left-right"),
     NavItem("Settings", "settings", "settings"),
 )
 
@@ -242,9 +247,9 @@ CATALOG = {
 }
 
 BOTTOM = {
-    User.Role.ADMIN: ("home", "students", "attendance_corrections"),
+    User.Role.ADMIN: ("home", "attendance", "timetable", "students"),
     User.Role.COORDINATOR: ("home", "attendance", "attendance_corrections", "results"),
-    User.Role.TEACHER: ("home", "my_classes", "attendance", "results"),
+    User.Role.TEACHER: ("home", "timetable", "attendance", "my_classes"),
     User.Role.PARENT: ("home", "attendance", "results", "timetable"),
     User.Role.MANAGEMENT: ("home", "attendance", "results", "timetable"),
     User.Role.PLATFORM_SUPERUSER: ("platform_schools", "platform_tokens", "platform_audit"),
@@ -253,31 +258,34 @@ BOTTOM = {
 
 MORE = {
     User.Role.ADMIN: (
+        "attendance_corrections",
+        "school_users",
         "teachers",
         "parents",
         "sections",
-        "attendance",
         "attendance_report_picker",
         "school_calendar",
         "announcements",
         "leave",
+        "consent_office",
         "results",
-        "timetable",
         "substitutions",
         "settings",
     ),
     User.Role.COORDINATOR: (
         "announcements",
         "leave",
+        "consent_office",
         "attendance_report_picker",
         "timetable",
+        "substitutions",
         "settings",
     ),
     User.Role.TEACHER: (
         "announcements",
         "leave",
         "attendance_report_picker",
-        "timetable",
+        "results",
         "substitutions",
         "settings",
     ),
