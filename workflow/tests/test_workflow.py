@@ -18,6 +18,7 @@ from datetime import time
 
 from school.models import Period, School, Subject, TimetableSlot, User
 from school.seed import reset_demo, seed_demo
+from school.tests.threads import closes_connection
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import PASSWORD, make_section, make_teacher, make_user, open_school
 from workflow import rules, views
@@ -829,6 +830,7 @@ class TwoCorrectionsAtOnceTests(TransactionTestCase):
             barrier = threading.Barrier(2)
             results = []
 
+            @closes_connection
             def run():
                 close_old_connections()
                 try:

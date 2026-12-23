@@ -39,6 +39,7 @@ from school.models import (
     TimetableSlot,
     User,
 )
+from school.tests.threads import closes_connection
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import (
     PASSWORD,
@@ -416,6 +417,7 @@ class ConcurrentMarksApproveTests(TransactionTestCase):
         barrier = threading.Barrier(2)
         item_id = self.item.pk
 
+        @closes_connection
         def attempt(actor):
             close_old_connections()
             try:

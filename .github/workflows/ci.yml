@@ -62,8 +62,14 @@ jobs:
       - name: Run tests
         run: python manage.py test --verbosity=1
 
-      - name: Start the full server setup and check it
-        run: bash scripts/test-server-stack.sh
-
       - name: Build image
         run: docker build -t karobapaar:ci-${{ github.sha }} .
+
+  server:
+    name: Full server setup
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Start the full server setup and check it
+        run: bash scripts/test-server-stack.sh
