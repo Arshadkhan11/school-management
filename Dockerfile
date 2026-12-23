@@ -48,6 +48,9 @@ RUN apt-get update \
 COPY --from=builder /install /usr/local
 COPY --from=builder --chown=appuser:appgroup /build/app /app
 
+# The media volume copies this folder's owner the first time it is created.
+RUN install -d -o appuser -g appgroup /app/media
+
 WORKDIR /app
 USER appuser
 

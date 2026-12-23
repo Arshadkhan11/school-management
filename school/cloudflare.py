@@ -55,9 +55,22 @@ def is_cloudflare_ip(value: str | None) -> bool:
     return any(addr in network for network in _CF_NETWORKS)
 
 
-def client_ip_from_request(meta: dict) -> str | None:
-    """Return the real client IP, trusting CF-Connecting-IP only from Cloudflare peers."""
+def _valid_ip(value) -> str | None:
+    try:
+        return str(ipaddress.ip_address((value or "").strip()))
+    except ValueError:
+        return None
+
+
+def client_ip_from_request(meta: dict, *, behind_proxy=False) -> str | None:
+    """Return the real client IP, trusting CF-Connecting-IP only from Cloudflare peers.
+
+    ``behind_proxy`` is for our Docker setup, where every request comes from Caddy on a
+    private address. Caddy checks Cloudflare itself and always overwrites X-Real-IP.
+    """
     peer = (meta.get("REMOTE_ADDR") or "").strip() or None
+    if behind_proxy and _valid_ip(peer) and ipaddress.ip_address(peer).is_private:
+        return _valid_ip(meta.get("HTTP_X_REAL_IP")) or peer
     cf_ip = (meta.get("HTTP_CF_CONNECTING_IP") or "").strip() or None
     if peer and is_cloudflare_ip(peer) and cf_ip:
         try:

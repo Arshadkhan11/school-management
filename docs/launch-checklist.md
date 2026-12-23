@@ -7,7 +7,7 @@ Gate before opening a pilot school (or a new class wave) to live parents and tea
 
 ## Email and domain
 
-- [ ] SES (or chosen email backend) **verified** for the From domain; test message received.
+- [ ] Brevo (or chosen email backend) **verified** for the From domain; test message received.
 - [ ] School and admin hostnames resolve; TLS certificates valid (Cloudflare origin + Caddy).
 - [ ] `BRAND_NAME`, `SUPPORT_EMAIL`, `SUPPORT_HOURS`, `LEGAL_ENTITY` set for this environment (no placeholder on staging go-live).
 

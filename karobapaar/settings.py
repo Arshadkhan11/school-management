@@ -129,10 +129,7 @@ _HOSTED = _platform_hosted()
 PLATFORM_HOSTED = _HOSTED
 
 if RUNNING_TESTS:
-    SECRET_KEY = os.environ.get(
-        "DJANGO_SECRET_KEY",
-        "test-only-throwaway-key-not-for-any-real-deployment",
-    )
+    SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or secrets.token_urlsafe(64)
 elif os.environ.get("DJANGO_SECRET_KEY", "").strip() and not _is_placeholder(
     os.environ.get("DJANGO_SECRET_KEY", "")
 ):
@@ -189,6 +186,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "school.middleware.HealthCheckMiddleware",
     # Hosted / and GET /login must not touch Postgres, sessions, or Axes.
     "school.middleware.HostedSafeRootMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -452,6 +450,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Behind Cloudflare + Caddy: trust the proxy proto/host headers.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
+# Set by docker-compose.yml only: requests then arrive from our Caddy, which passes X-Real-IP.
+BEHIND_OWN_PROXY = os.environ.get("BEHIND_OWN_PROXY", "0") == "1"
 _SECURE_SSL_REDIRECT = os.environ.get(
     "DJANGO_SECURE_SSL_REDIRECT",
     "0"
@@ -526,6 +526,13 @@ TEST_BANNER_TEXT = os.environ.get("TEST_BANNER_TEXT", "").strip()
 # Notifications (Phase 8a). Credentials for SES come only from the environment.
 NOTIFY_EMAIL_BACKEND = os.environ.get("NOTIFY_EMAIL_BACKEND", "console").strip().lower()
 NOTIFY_EMAIL_FROM = os.environ.get("NOTIFY_EMAIL_FROM", "").strip()
+if NOTIFY_EMAIL_BACKEND not in ("console", "ses", "brevo"):
+    raise ImproperlyConfigured("NOTIFY_EMAIL_BACKEND must be console, ses, or brevo.")
+if NOTIFY_EMAIL_BACKEND == "brevo" and (
+    _is_placeholder(os.environ.get("BREVO_API_KEY", "")) or _is_placeholder(NOTIFY_EMAIL_FROM)
+):
+    # Stop at startup: a half-set email service would lose password reset links quietly.
+    raise ImproperlyConfigured("Brevo email needs real values for BREVO_API_KEY and NOTIFY_EMAIL_FROM.")
 NOTIFY_EMAIL_FILE = os.environ.get("NOTIFY_EMAIL_FILE", "").strip()
 NOTIFY_PUBLIC_BASE_URL = os.environ.get("NOTIFY_PUBLIC_BASE_URL", "").strip().rstrip("/")
 

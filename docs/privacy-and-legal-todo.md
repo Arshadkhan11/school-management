@@ -19,7 +19,7 @@ Nothing in the app, these docs, or the DRAFT privacy text is legal advice. The s
 | Terms of use / subscription terms | **Not in app** — document externally | Contract end, liability, support |
 | Retention period | Configured as `DATA_RETENTION_DAYS` (default **365**) | Backups age out with `BACKUP_RETENTION_DAYS` (default **14**) |
 | Child data / under-18 logins | Product rule: parents/guardians only in this phase | Confirm against applicable law for the school |
-| Cross-border storage / subprocessors | Ops decision | List hosting and email (e.g. SES) for the DPA |
+| Cross-border storage / subprocessors | Ops decision | List hosting and email (Brevo) for the DPA |
 | Data subject request process | In-app tools for export/delete (tech team) | Confirm timelines and school-office handoff |
 
 ## What is a draft

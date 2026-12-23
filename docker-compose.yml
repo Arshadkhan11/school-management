@@ -49,6 +49,13 @@ services:
       - ${ENV_FILE:-/etc/karobapaar/staging.env}
     environment:
       APP_ENV: ${APP_ENV:-staging}
+      # Only Caddy can reach the app, so its X-Real-IP is the visitor's address.
+      BEHIND_OWN_PROXY: "1"
+      KAROBAPAAR_MEDIA_ROOT: /app/media
+      # Data exports are short-lived copies of school data: never kept or backed up.
+      KAROBAPAAR_EXPORT_ROOT: /tmp/karobapaar-exports
+    volumes:
+      - media:/app/media
     depends_on:
       db:
         condition: service_healthy
@@ -140,6 +147,9 @@ services:
       - ${ENV_FILE:-/etc/karobapaar/staging.env}
     environment:
       DATABASE_URL: postgres://${POSTGRES_USER:-karobapaar}:${POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-karobapaar}
+      BACKUP_MEDIA_DIR: /media-data
+    volumes:
+      - media:/media-data:ro
     depends_on:
       db:
         condition: service_healthy
@@ -154,6 +164,8 @@ services:
 
 volumes:
   pgdata:
+  # Announcement attachments. Kept across updates and included in the nightly backup.
+  media:
   caddy_data:
   caddy_config:
 

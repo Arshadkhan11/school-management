@@ -1,5 +1,6 @@
 from datetime import timedelta
 import html
+import secrets
 
 from django.conf import settings
 from django.contrib.auth import get_user_model
@@ -12,7 +13,7 @@ from school.seed import reset_demo, seed_demo
 from school.tenancy import tenant_context
 
 # Throwaway password for tests only. Never used as a shared demo credential.
-PASSWORD = "Test-password-only-99"
+PASSWORD = f"T-{secrets.token_urlsafe(18)}"  # new on every run
 
 
 def open_school(name="Sample School", slug="sample"):

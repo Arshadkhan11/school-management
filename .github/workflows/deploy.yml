@@ -52,7 +52,8 @@ jobs:
         env:
           POSTGRES_DB: karobapaar_test
           POSTGRES_USER: karobapaar
-          POSTGRES_PASSWORD: karobapaar
+          # Throwaway database on GitHub's own runner, so no password is needed.
+          POSTGRES_HOST_AUTH_METHOD: trust
         ports:
           - 5432:5432
         options: >-
@@ -62,10 +63,9 @@ jobs:
           --health-retries 10
     env:
       DJANGO_SETTINGS_MODULE: karobapaar.test_settings
-      DJANGO_SECRET_KEY: ci-only-throwaway-key-not-for-deployment
       ALLOWED_HOSTS: testserver,localhost,127.0.0.1,.localhost
       BASE_DOMAIN: localhost
-      DATABASE_URL: postgres://karobapaar:karobapaar@localhost:5432/karobapaar_test
+      DATABASE_URL: postgres://karobapaar@localhost:5432/karobapaar_test
       KAROBAPAAR_TESTING: "1"
     steps:
       - uses: actions/checkout@v4
@@ -123,6 +123,16 @@ jobs:
           chmod 600 ~/.ssh/id_ed25519
           ssh-keyscan -H "${{ secrets.DEPLOY_HOST }}" >> ~/.ssh/known_hosts
 
+      # The server needs this version's Compose, Caddy, backup and smoke files.
+      - name: Copy server files
+        env:
+          HOST: ${{ secrets.DEPLOY_HOST }}
+          USER: ${{ secrets.DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          tar -czf - docker-compose.yml deploy scripts \
+            | ssh -i ~/.ssh/id_ed25519 "${USER}@${HOST}" "mkdir -p '${DEPLOY_PATH}' && tar -xzf - -C '${DEPLOY_PATH}'"
+
       - name: Deploy over SSH
         env:
           HOST: ${{ secrets.DEPLOY_HOST }}
@@ -138,6 +148,7 @@ jobs:
           echo "New image: ${IMAGE}"
 
           # Pre-deploy backup (best-effort if backup service exists).
+          docker compose --env-file "${ENV_FILE}" build backup || true
           docker compose --env-file "${ENV_FILE}" run --rm backup once || \
             echo "WARN: pre-deploy backup skipped or failed"
 
@@ -150,14 +161,14 @@ jobs:
 
           docker compose --env-file "${ENV_FILE}" pull app
           docker compose --env-file "${ENV_FILE}" run --rm app python manage.py migrate --noinput
-          docker compose --env-file "${ENV_FILE}" up -d
+          docker compose --env-file "${ENV_FILE}" up -d --wait --wait-timeout 180 || true
+          docker compose --env-file "${ENV_FILE}" restart caddy  # pick up Caddyfile changes
           sleep 8
 
           set +e
           BASE_DOMAIN="\$(grep -E '^BASE_DOMAIN=' "${ENV_FILE}" | cut -d= -f2-)"
           export BASE_DOMAIN
-          export SMOKE_BASE_URL="http://127.0.0.1"
-          export SMOKE_SCHEME=http
+          export SMOKE_LOCAL=1
           bash "${DEPLOY_PATH}/scripts/smoke-test.sh"
           SMOKE=\$?
           set -e

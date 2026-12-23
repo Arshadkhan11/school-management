@@ -16,6 +16,17 @@ aws --endpoint-url https://blr1.digitaloceanspaces.com \
   ./karobapaar-restore.sql.gz.enc
 ```
 
+Announcement attachments are in a second file from the same time, under `media/` in the bucket: `karobapaar-YYYYMMDD-HHMMSS.tar.gz.enc`.
+
+## Restore attachments
+
+On the server, with the passphrase in `BACKUP_ENCRYPTION_PASSPHRASE`:
+
+```bash
+openssl enc -d -aes-256-cbc -pbkdf2 -pass env:BACKUP_ENCRYPTION_PASSPHRASE -in karobapaar-….tar.gz.enc \
+  | docker compose --env-file /etc/karobapaar/staging.env exec -T app tar -xzf - -C /app/media
+```
+
 ## Restore into a scratch database
 
 Create an empty database, then:

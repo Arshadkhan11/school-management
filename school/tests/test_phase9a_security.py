@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 from datetime import timedelta
 from io import StringIO
 
@@ -405,7 +406,7 @@ class PasswordChangeInvalidatesOtherSessionsTests(TestCase):
         self.assertEqual(browser_a.get(reverse("home")).status_code, 200)
         self.assertEqual(browser_b.get(reverse("home")).status_code, 200)
         # Change password in A; keep A's session via update_session_auth_hash.
-        new_password = "Brand-new-password-99"
+        new_password = f"N-{secrets.token_urlsafe(18)}"
         change = browser_a.post(
             reverse("password_change"),
             {

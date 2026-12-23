@@ -62,11 +62,10 @@ Reach metrics only from the droplet/Docker network (for example `docker compose 
 3. Save the certificate PEM and private key on the droplet only:
 
 ```bash
-sudo install -d -m 750 /etc/karobapaar/certs
-sudo nano /etc/karobapaar/certs/origin.pem   # paste certificate
-sudo nano /etc/karobapaar/certs/origin.key   # paste private key
-sudo chmod 640 /etc/karobapaar/certs/origin.pem
-sudo chmod 600 /etc/karobapaar/certs/origin.key
+# as the deploy user, after step 3 (Droplet)
+nano /etc/karobapaar/certs/origin.pem   # paste certificate
+nano /etc/karobapaar/certs/origin.key   # paste private key
+chmod 600 /etc/karobapaar/certs/origin.*
 ```
 
 Never commit these files. `deploy/certs/` is gitignored via practice — keep them only under `/etc/karobapaar/certs`.
@@ -82,10 +81,15 @@ scp scripts/bootstrap-server.sh root@DROPLET_IP:/tmp/
 ssh root@DROPLET_IP \
   SSH_PUBKEY='ssh-ed25519 AAAA… your@laptop' \
   SSH_ALLOW_IP='YOUR.PUBLIC.IP.ADDR/32' \
+  ALLOW_GITHUB_DEPLOY=1 \
   bash /tmp/bootstrap-server.sh
 ```
 
-The script: non-root `deploy` user, SSH keys only, disables password login, unattended upgrades, 2 GB swap, Docker, UFW (80/443 + SSH from your IP only).
+The script: non-root `deploy` user, SSH keys only, disables password login, unattended upgrades, 2 GB swap, Docker, UFW (80/443, and SSH).
+
+`ALLOW_GITHUB_DEPLOY=1` lets the **Deploy** workflow reach the server: SSH accepts keys only, never root, and slows repeated tries. Leave it out to allow SSH from your address only; the workflow then cannot deploy and you deploy by hand.
+
+The `deploy` user owns `/etc/karobapaar` and runs Docker, but has no `sudo`. For root tasks use the droplet's **Console** in DigitalOcean.
 
 4. Copy the project to the server (or let the first deploy sync compose files):
 
@@ -98,9 +102,9 @@ rsync -a --exclude .git --exclude .env ./ deploy@DROPLET_IP:/opt/karobapaar/
 ```bash
 scp .env.staging.example deploy@DROPLET_IP:/tmp/staging.env.example
 ssh deploy@DROPLET_IP
-sudo cp /tmp/staging.env.example /etc/karobapaar/staging.env
-sudo chmod 640 /etc/karobapaar/staging.env
-sudo nano /etc/karobapaar/staging.env   # real secrets, BASE_DOMAIN, etc.
+cp /tmp/staging.env.example /etc/karobapaar/staging.env
+chmod 600 /etc/karobapaar/staging.env
+nano /etc/karobapaar/staging.env   # real secrets, BASE_DOMAIN, etc.
 ```
 
 Generate `DJANGO_SECRET_KEY` with `python3 scripts/generate_secret_key.py` locally and paste the value.
@@ -111,6 +115,19 @@ Generate `DJANGO_SECRET_KEY` with `python3 scripts/generate_secret_key.py` local
 2. Create Spaces access keys.
 3. Put endpoint, bucket, keys, and a long `BACKUP_ENCRYPTION_PASSPHRASE` in `staging.env`.
 4. Optional: set `BACKUP_HEARTBEAT_URL` to a healthchecks.io (or similar) ping URL.
+
+Each night stores two encrypted files: the database (`postgres/`) and announcement attachments (`media/`).
+
+## Email (Brevo)
+
+DigitalOcean blocks the usual email ports, so the app sends through Brevo over HTTPS.
+
+1. Create a Brevo account and verify your domain there (add the DNS records it shows to Cloudflare).
+2. Create an API key.
+3. In `staging.env` set `NOTIFY_EMAIL_BACKEND=brevo`, `NOTIFY_EMAIL_FROM` (an address on the verified domain) and `BREVO_API_KEY`. The app refuses to start while these are example values.
+4. After the first deploy, use **Forgot password?** on a real login and check the email arrives.
+
+If Brevo asks for allowed IP addresses, add the droplet's address.
 
 ## 5. GitHub
 
@@ -150,7 +167,7 @@ export ENV_FILE=/etc/karobapaar/staging.env
 # Set APP_IMAGE in the env file to a built tag, or: docker compose build
 docker compose --env-file "$ENV_FILE" up -d
 docker compose --env-file "$ENV_FILE" run --rm app python manage.py migrate
-BASE_DOMAIN=example.com SMOKE_BASE_URL=http://127.0.0.1 SMOKE_SCHEME=http ./scripts/smoke-test.sh
+BASE_DOMAIN=example.com SMOKE_LOCAL=1 ./scripts/smoke-test.sh
 ```
 
 ## 7. Create the first school (tech panel)
@@ -168,6 +185,7 @@ BASE_DOMAIN=example.com SMOKE_BASE_URL=http://127.0.0.1 SMOKE_SCHEME=http ./scri
 - [ ] SSL Full (strict) + Origin Certificate on disk
 - [ ] `bootstrap-server.sh` with your SSH key and IP
 - [ ] `/etc/karobapaar/staging.env` filled (no placeholders)
+- [ ] Brevo domain verified + API key + test email received
 - [ ] Spaces bucket + keys + encryption passphrase
 - [ ] GitHub secrets + staging environment
 - [ ] GHCR pull access on the droplet
