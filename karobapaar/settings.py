@@ -420,7 +420,7 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 if _HOSTED and not RUNNING_TESTS:
     STATIC_ROOT = Path(os.environ.get("KAROBAPAAR_STATIC_ROOT", "/tmp/karobapaar-staticfiles"))
 else:
-    STATIC_ROOT = BASE_DIR / "staticfiles"
+    STATIC_ROOT = Path(os.environ.get("KAROBAPAAR_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 # Announcement attachments live outside the web root; views stream them after ACL checks.
 MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media")))
 # Data exports are temporary. Docker keeps them outside the media volume, so they are never backed up.
@@ -428,11 +428,12 @@ KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "")
 MEDIA_URL = ""  # never serve /media/ directly
 if DEBUG or RUNNING_TESTS:
     _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
-elif os.environ.get("KAROBAPAAR_BUILD") == "1" or _HOSTED:
-    # Build image / Cursor publish: compress without strict manifest cross-checks.
+elif _HOSTED:
+    # Cursor publish: compress without strict manifest cross-checks.
     # Manifest storage raises ValueError on missing hashed entries and crashes /.
     _static_backend = "whitenoise.storage.CompressedStaticFilesStorage"
 else:
+    # The image build must use this too: it writes the file list that the live app reads.
     _static_backend = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},

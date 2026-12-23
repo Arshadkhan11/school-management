@@ -49,6 +49,12 @@ fi
 admin_code="$(curl -sS -o /tmp/smoke-admin.html -w '%{http_code}' --max-time 20 \
   -H "Host: ${ADMIN_HOST}" "${SMOKE_BASE_URL:-${SCHEME}://${ADMIN_HOST}}/login/" || true)"
 [[ "$admin_code" == "200" ]] || fail "admin login returned ${admin_code}"
+grep -q csrfmiddlewaretoken /tmp/smoke-admin.html || fail "admin login is not the real sign-in page"
+page_css="$(grep -oE '/static/css/app[^"]*\.css' /tmp/smoke-admin.html | head -1)"
+[[ -n "$page_css" ]] || fail "admin login has no styles"
+css_code="$(curl -sS -o /dev/null -w '%{http_code}' --max-time 20 \
+  -H "Host: ${ADMIN_HOST}" "${SMOKE_BASE_URL:-${SCHEME}://${ADMIN_HOST}}${page_css}" || true)"
+[[ "$css_code" == "200" ]] || fail "the page's styles returned ${css_code}"
 ok "admin login ${ADMIN_HOST}"
 
 # Unknown subdomain → 404

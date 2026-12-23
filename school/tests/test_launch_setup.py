@@ -107,3 +107,34 @@ class NoFixedPasswordTests(SimpleTestCase):
                     if rule.search(line) and not allowed.search(line) and ("'" in line or '"' in line or path.suffix == ".yml"):
                         found.append(f"{path.relative_to(ROOT)}:{number}")
         self.assertEqual(found, [])
+
+
+class LiveImageTests(SimpleTestCase):
+    """The image is built with KAROBAPAAR_BUILD=1 and runs without it. Both must agree."""
+
+    def run_live(self, code, **extra):
+        env = {k: v for k, v in os.environ.items() if not k.startswith(("KAROBAPAAR_", "NOTIFY_", "BREVO_"))}
+        env.update(
+            DJANGO_SETTINGS_MODULE="karobapaar.settings", DJANGO_DEBUG="0", DJANGO_SECRET_KEY=os.urandom(40).hex(),
+            ALLOWED_HOSTS=".live.test", BASE_DOMAIN="live.test", CSRF_TRUSTED_ORIGINS="https://*.live.test",
+            DATABASE_URL="postgres://nobody@127.0.0.1:1/none", **extra,
+        )
+        return subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True)
+
+    def test_build_and_live_use_the_same_static_files(self):
+        code = "from karobapaar import settings as s; print(s.STORAGES['staticfiles']['BACKEND'])"
+        build, live = self.run_live(code, KAROBAPAAR_BUILD="1"), self.run_live(code)
+        self.assertIn("Manifest", live.stdout, live.stderr)
+        self.assertEqual(build.stdout, live.stdout)
+
+    def test_a_crash_is_not_hidden_behind_a_fake_sign_in_page(self):
+        code = (
+            "from karobapaar import wsgi\n"
+            "def broken(*a): raise ValueError('boom')\n"
+            "wsgi._django_app = broken\n"
+            "wsgi.application({'PATH_INFO': '/login/', 'REQUEST_METHOD': 'GET'}, print)\n"
+        )
+        result = self.run_live(code)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("boom", result.stderr)
+        self.assertNotIn("200 OK", result.stdout)
