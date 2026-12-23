@@ -441,6 +441,8 @@ class SecurityHeadersTests(TestCase):
 class DeploySettingsTests(TestCase):
     @override_settings(
         DEBUG=False,
+        # The key belongs to the environment; this test is about the flags.
+        SECRET_KEY="".join(chr(33 + n) for n in range(64)),
         SECURE_SSL_REDIRECT=True,
         SESSION_COOKIE_SECURE=True,
         CSRF_COOKIE_SECURE=True,

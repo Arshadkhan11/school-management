@@ -562,6 +562,13 @@ class VerificationJConcurrent(TransactionTestCase):
             ParentLink.objects.create(school=self.school, parent=self.parent, student=self.aisha)
             today = timezone.localdate()
             item = ensure_register(self.teacher.user, self.section, today)
+            for student in (self.aisha, self.vihaan):
+                AttendanceMark.objects.update_or_create(
+                    school=self.school,
+                    work_item=item,
+                    student=student,
+                    defaults={"status": AttendanceMark.Status.PRESENT},
+                )
             submit(item, self.teacher.user)
             self.before_count = WorkItem.objects.filter(
                 kind=WorkItem.Kind.ATTENDANCE, section=self.section, day=today
