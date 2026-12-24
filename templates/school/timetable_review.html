@@ -2,7 +2,7 @@
 {% block title %}Timetable review · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Waiting for approval" lede="Approving a timetable publishes it. Sending it back lets the author fix it." only %}
-  <p><a href="{% url 'timetable' %}">Back to timetable</a></p>
+  <p><a class="text-link" href="{% url 'timetable' %}">Back to timetable</a></p>
   {% if not rows %}
     {% include "components/empty_state.html" with title="Nothing waiting" text="When a timetable is submitted, it will show up here." only %}
   {% else %}
@@ -15,7 +15,7 @@
             · {{ row.slot_count }} lesson{{ row.slot_count|pluralize }}
           </p>
           {% if row.item.reason %}<p><strong>Reason:</strong> {{ row.item.reason }}</p>{% endif %}
-          <p><a href="{% url 'timetable_section' row.item.section_id %}">See the timetable</a></p>
+          <p><a class="text-link" href="{% url 'timetable_section' row.item.section_id %}">See the timetable</a></p>
           {% if row.can_publish_own %}
             <form method="post" class="mark-actions">
               {% csrf_token %}

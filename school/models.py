@@ -107,6 +107,8 @@ class SchoolSettings(TenantModel):
     # Phase 8a notification email caps (per calendar day, Asia/Kolkata).
     notify_email_daily_cap = models.PositiveIntegerField(default=2000)
     notify_email_per_user_daily_cap = models.PositiveIntegerField(default=50)
+    # AI questions the whole school may ask in a calendar month. 0 keeps AI off.
+    ai_monthly_questions = models.PositiveIntegerField(default=0, db_default=0)
 
     class Meta:
         constraints = [
@@ -1512,6 +1514,23 @@ class NotificationEmailCapCounter(TenantModel):
 
     def __str__(self):
         return f"{self.school_id}:{self.day}:{self.scope}={self.count}"
+
+
+class AiUsage(TenantModel):
+    """AI questions and tokens used in one month. Counts only: never what was asked."""
+
+    month = models.DateField()  # first day of the month
+    questions = models.PositiveIntegerField(default=0)
+    input_tokens = models.PositiveBigIntegerField(default=0)
+    output_tokens = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["school", "month"], name="one_ai_usage_row_per_month"),
+        ]
+
+    def __str__(self):
+        return f"{self.school_id}:{self.month:%Y-%m}={self.questions}"
 
 
 class NotifyOpsCounter(models.Model):

@@ -19,11 +19,12 @@ class PlatformAuditManager(models.Manager):
 
 
 class PlatformAuditEvent(AppendOnlyMixin, models.Model):
-    """Who changed a school or a user, from the panel or the API. Rows are never edited."""
+    """Who changed a school or a user, from the panel, the API, or the server. Rows are never edited."""
 
     class Source(models.TextChoices):
         PANEL = "panel", "Panel"
         API = "api", "API"
+        SERVER = "server", "Server command"
 
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL,

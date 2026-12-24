@@ -40,6 +40,7 @@ from ..marks import (
     parents_may_see_report_cards,
     save_co_scholastic,
     save_mark_entries,
+    students_without_marks,
     set_release_schedule,
     teacher_mark_assignments,
     visible_report_cards_for_parent,
@@ -121,19 +122,24 @@ def marks_grid(request, exam_id, section_id, subject_id):
         messages.error(request, str(exc))
         return redirect("results")
 
+    unsaved = {}
     if request.method == "POST":
         action = request.POST.get("action")
+        saved = False
         try:
             if action in ("save", "submit"):
                 if item is None:
                     item = ensure_marks_draft(user, exam, subject, section)
                 rows = _posted_mark_rows(request, students)
                 item = save_mark_entries(item, user, rows)
+                saved = True
                 if action == "submit":
                     item = submit(item, user)
                     messages.success(request, "Marks submitted for review.")
                     return redirect("marks_sheet", pk=item.pk)
-                messages.success(request, "Draft saved.")
+                left = len(students_without_marks(item))
+                note = f" {left} student{'' if left == 1 else 's'} still to fill in." if left else ""
+                messages.success(request, f"Draft saved.{note}")
                 return redirect(
                     "marks_grid",
                     exam_id=exam.pk,
@@ -154,13 +160,18 @@ def marks_grid(request, exam_id, section_id, subject_id):
         except PermissionDenied:
             raise
         except WorkflowError as exc:
-            messages.error(request, str(exc))
-        return redirect(
-            "marks_grid",
-            exam_id=exam.pk,
-            section_id=section.pk,
-            subject_id=subject.pk,
-        )
+            note = " Your marks are saved as a draft." if saved else ""
+            messages.error(request, f"{exc}{note}")
+            if action in ("save", "submit") and not saved:
+                # Show the page again with what was typed, so nothing is lost.
+                unsaved = {row["student"].pk: row for row in _posted_mark_rows(request, students)}
+        if not unsaved:
+            return redirect(
+                "marks_grid",
+                exam_id=exam.pk,
+                section_id=section.pk,
+                subject_id=subject.pk,
+            )
 
     entries = {}
     if item is not None:
@@ -174,12 +185,15 @@ def marks_grid(request, exam_id, section_id, subject_id):
     grid = []
     for student in students:
         entry = entries.get(student.pk)
+        typed = unsaved.get(student.pk)
+        if typed:
+            status, marks = typed["status"], typed["marks"]
+        elif entry:
+            status, marks = entry.status, entry.marks
+        else:
+            status, marks = MarkEntry.Status.SCORED, None
         grid.append(
-            {
-                "student": student,
-                "status": entry.status if entry else MarkEntry.Status.SCORED,
-                "marks": entry.marks if entry else "",
-            }
+            {"student": student, "status": status, "marks": "" if marks is None else marks}
         )
     return render(
         request,
@@ -648,6 +662,6 @@ def _posted_mark_rows(request, students):
         raw = request.POST.get(f"marks_{student.pk}")
         marks = None
         if status == MarkEntry.Status.SCORED and raw not in (None, ""):
-            marks = Decimal(raw)
+            marks = raw.strip() or None
         rows.append({"student": student, "status": status, "marks": marks})
     return rows

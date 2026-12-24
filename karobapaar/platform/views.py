@@ -14,7 +14,8 @@ from django_otp.plugins.otp_static.models import StaticDevice, StaticToken
 from django_otp.plugins.otp_totp.models import TOTPDevice
 
 from school.access import can_record_payment
-from school.models import School, SubscriptionPayment, User
+from school.calendar import school_settings
+from school.models import AiUsage, School, SubscriptionPayment, User
 from school.tenancy import tenant_context
 
 from .forms import PaymentForm, SchoolCreateForm, SchoolUpdateForm, SchoolUserForm, TokenForm
@@ -29,6 +30,7 @@ from .services import (
     reset_otp,
     reset_password,
     revoke_api_token,
+    set_ai_limit,
     set_user_active,
     suspend_school,
     update_school,
@@ -106,6 +108,8 @@ def school_detail(request, pk):
         from school.privacy import copy_draft_to_school, current_published_notice, ensure_platform_draft
 
         ensure_platform_draft(actor=request.user)
+        ai_limit = school_settings(school).ai_monthly_questions
+        ai_usage = AiUsage.objects.filter(school=school).order_by("-month").first()
         notice = current_published_notice(school)
         drafts = list(PrivacyNotice.objects.filter(school=school).order_by("-pk")[:5])
     return render(
@@ -119,6 +123,9 @@ def school_detail(request, pk):
             "can_pay": can_record_payment(request.user),
             "is_superuser": request.user.role == User.Role.PLATFORM_SUPERUSER,
             "can_reset_otp": settings.REQUIRE_OTP and request.user.is_platform_user,
+            "ai_limit": ai_limit,
+            "ai_usage": ai_usage,
+            "ai_key_set": bool(settings.AI_API_KEY),
             "privacy_notice": notice,
             "privacy_drafts": drafts,
         },
@@ -128,12 +135,26 @@ def school_detail(request, pk):
 @platform_required
 def school_edit(request, pk):
     school = get_object_or_404(School, pk=pk)
+    with tenant_context(school):
+        ai_questions = school_settings(school).ai_monthly_questions
     form = SchoolUpdateForm(
         request.POST or None,
-        initial={"name": school.name, "notes": school.notes, "grace_days": school.grace_days},
+        initial={
+            "name": school.name,
+            "notes": school.notes,
+            "grace_days": school.grace_days,
+            "ai_monthly_questions": ai_questions,
+        },
     )
     if request.method == "POST" and form.is_valid():
         try:
+            if form.cleaned_data["ai_monthly_questions"] is not None:
+                set_ai_limit(
+                    actor=request.user,
+                    school=school,
+                    questions=form.cleaned_data["ai_monthly_questions"],
+                    source=_panel(),
+                )
             update_school(
                 actor=request.user,
                 school=school,

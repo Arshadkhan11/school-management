@@ -449,6 +449,68 @@ class ConcurrentMarksApproveTests(TransactionTestCase):
         self.assertEqual(self.item.state, WorkItem.State.APPROVED)
 
 
+class HalfFinishedMarksTests(MarksFixtures):
+    def _post(self, action, aisha, vihaan, status="scored"):
+        self.client.force_login(self.teacher.user)
+        return self.client.post(
+            reverse("marks_grid", args=[self.exam.pk, self.section.pk, self.math.pk]),
+            {
+                "action": action,
+                f"status_{self.aisha.pk}": status,
+                f"marks_{self.aisha.pk}": aisha,
+                f"status_{self.vihaan.pk}": "scored",
+                f"marks_{self.vihaan.pk}": vihaan,
+            },
+            follow=True,
+        )
+
+    def _item(self):
+        return WorkItem.objects.get(kind=WorkItem.Kind.MARKS, marks_sheet__exam=self.exam)
+
+    def test_draft_can_be_saved_with_gaps(self):
+        page = self._post("save", "61", "")
+        self.assertContains(page, "Draft saved. 1 student still to fill in.")
+        self.assertContains(page, 'value="61.00"')
+        item = self._item()
+        self.assertEqual(
+            list(item.mark_entries.values_list("student_id", "marks")),
+            [(self.aisha.pk, Decimal("61.00"))],
+        )
+        page = self._post("save", "61", "0")
+        self.assertContains(page, "Draft saved.")
+        self.assertNotContains(page, "still to fill in")
+        self.assertEqual(self._item().mark_entries.count(), 2)
+
+    def test_clearing_a_mark_removes_it(self):
+        self._post("save", "61", "50")
+        self._post("save", "", "50")
+        self.assertEqual(
+            list(self._item().mark_entries.values_list("student_id", flat=True)), [self.vihaan.pk]
+        )
+
+    def test_submit_with_gaps_is_refused_but_kept_as_draft(self):
+        page = self._post("submit", "61", "")
+        self.assertContains(page, "Still missing: Vihaan")
+        self.assertContains(page, "Your marks are saved as a draft.")
+        self.assertContains(page, 'value="61.00"')
+        self.assertEqual(self._item().state, WorkItem.State.DRAFT)
+        self._post("submit", "61", "50")
+        self.assertEqual(self._item().state, WorkItem.State.SUBMITTED)
+
+    def test_wrong_number_keeps_what_was_typed(self):
+        for wrong in ("999", "-1", "abc", "NaN"):
+            page = self._post("save", "61", wrong)
+            self.assertEqual(page.status_code, 200)
+            self.assertContains(page, 'value="61"')
+            self.assertContains(page, f'value="{wrong}"')
+            self.assertNotContains(page, "Draft saved.")
+            self.assertEqual(self._item().mark_entries.count(), 0)
+
+    def test_wrong_number_keeps_an_absent_choice(self):
+        page = self._post("save", "", "999", status="absent")
+        self.assertContains(page, '<option value="absent" selected>')
+
+
 class ScreenSmokeTests(MarksFixtures):
     def test_teacher_and_admin_screens(self):
         self.client.force_login(self.teacher.user)

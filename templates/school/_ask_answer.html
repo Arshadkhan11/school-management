@@ -1,0 +1,15 @@
+{% load humanize %}
+<section class="ask-answer" id="ask-answer" aria-live="polite">
+  {% if problem %}
+    {% include "components/banner.html" with tone="warning" text=problem only %}
+  {% elif answer %}
+    <h2 class="sr-only">Answer</h2>
+    <p class="ask-text">{{ answer.text }}</p>
+    {% if answer.left_out %}
+      <div class="banner banner-info" role="note"><p><strong>Not the full picture.</strong> {{ answer.left_out }} student{{ answer.left_out|pluralize }} {{ answer.left_out|pluralize:"was,were" }} left out because their parents have not agreed to AI. Check the pages below for everyone.</p></div>
+    {% endif %}
+    <p class="ask-check">AI can make mistakes. {% if answer.sources %}Check it here:
+      {% for source in answer.sources %}<a class="text-link" href="{{ source.url }}">{{ source.label }}</a>{% if not forloop.last %}, {% endif %}{% endfor %}{% endif %}</p>
+  {% endif %}
+  <p class="field-help ask-check">{{ left|intcomma }} question{{ left|pluralize }} left for your school this month.</p>
+</section>

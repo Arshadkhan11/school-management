@@ -19,6 +19,7 @@ from .privacy_views import (
     consent_office_csv,
     privacy_notice_public,
 )
+from .ai_views import ask_ai
 from .insight_views import absences, student_attendance, substitutions
 from .calendar_views import calendar_edit, calendar_home
 from .report_views import attendance_report, attendance_report_csv, attendance_report_picker

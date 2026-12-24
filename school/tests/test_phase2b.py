@@ -548,6 +548,11 @@ class IsolationTests(PhaseCase):
                 count=0,
             )
 
+        def ai_usage_row(school, mark):
+            from school.models import AiUsage
+
+            return AiUsage.objects.create(school=school, month=timezone.localdate().replace(day=1))
+
         def privacy_notice_row(school, mark):
             from school.models import PrivacyNotice
 
@@ -664,6 +669,7 @@ class IsolationTests(PhaseCase):
             notification_delivery_row,
             notification_preference_row,
             notification_email_cap_counter_row,
+            ai_usage_row,
             privacy_notice_row,
             consent_record_row,
             data_export_job_row,

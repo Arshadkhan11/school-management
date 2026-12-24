@@ -14,7 +14,7 @@
   <script src="{% static 'js/htmx.min.js' %}" defer></script>
   <script src="{% static 'js/app.js' %}" defer></script>
 </head>
-<body class="{% if user.is_authenticated %}app{% else %}auth-page{% endif %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
+<body class="{% if user.is_authenticated %}app{% else %}auth-page{% endif %}{% block body_class %}{% endblock %}" hx-headers='{"X-CSRFToken": "{{ csrf_token }}"}'>
   <a class="skip-link" href="#main">Skip to content</a>
   {% if test_banner_text %}
     <div class="banner banner-warning test-banner" role="status" style="border-radius:0;margin:0;justify-content:center;text-align:center">
@@ -25,7 +25,7 @@
   <div class="app-shell">
     {% include "school/_sidebar.html" %}
     <div class="app-main">
-      <header class="topbar">
+      <header class="topbar{% block topbar_class %}{% endblock %}">
         <div class="topbar-left">
           {% block heading %}
             <p class="greeting">{{ greeting }}, {{ user.get_short_name }}</p>

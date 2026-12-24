@@ -505,11 +505,10 @@ class StylesheetTests(TestCase):
     def test_built_css_keeps_the_brand_colours_and_fonts(self):
         css = (settings.BASE_DIR / "static" / "css" / "app.css").read_text(encoding="utf-8").lower()
         for token in (
-            "#f7f3ec",
+            "#f4f8fd",
             "#0a233f",
             "#f47221",
             "#dc6414",
-            "raleway",
             "dm sans",
             "sticky",
             "btn-primary",

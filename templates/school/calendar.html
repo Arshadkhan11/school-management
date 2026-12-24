@@ -71,7 +71,7 @@
                     {% csrf_token %}
                     <input type="hidden" name="action" value="delete_entry">
                     <input type="hidden" name="entry" value="{{ entry.pk }}">
-                    <button type="submit" class="text-link" style="background:none;border:0;padding:0;cursor:pointer;color:#9f1239;font-weight:700;min-height:44px">Remove</button>
+                    <button type="submit" class="text-link is-danger">Remove</button>
                   </form>
                 </td>
               </tr>

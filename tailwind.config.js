@@ -3,7 +3,7 @@ module.exports = {
   theme: {
     extend: {
       colors: {
-        cream: "#F7F3EC",
+        mist: "#F4F8FD",
         navy: "#0A233F",
         brand: "#F47221",
         ember: "#DC6414",
@@ -12,7 +12,7 @@ module.exports = {
       },
       fontFamily: {
         sans: ["DM Sans", "Segoe UI", "sans-serif"],
-        heading: ["Raleway", "Segoe UI", "sans-serif"],
+        heading: ["DM Sans", "Segoe UI", "sans-serif"],
       },
     },
   },

@@ -21,9 +21,8 @@
               <td data-label="Child">{{ item.report_card.student.full_name }}</td>
               <td data-label="Term">{{ item.report_card.term }}</td>
               <td data-label="Year">{{ item.report_card.academic_year }}</td>
-              <td>
+              <td class="table-action" data-label="Open">
                 <a href="{% url 'marks_report_card' item.pk %}">View</a>
-                ·
                 <a href="{% url 'marks_report_card' item.pk %}?print=1">Print</a>
               </td>
             </tr>

@@ -7,7 +7,7 @@ import ipaddress
 from django.db import transaction
 from django.utils import timezone
 
-from school.i18n.privacy import default_notice_body, strings
+from school.i18n.privacy import default_notice_body, default_notice_version, strings
 from school.models import (
     REQUIRED_CONSENT_PURPOSES,
     ConsentPurpose,
@@ -49,12 +49,16 @@ def mask_ip(raw: str) -> str:
 
 def ensure_platform_draft(*, actor=None, language="en"):
     """Create or return the current platform DRAFT notice text."""
-    current = PlatformPrivacyNoticeDraft.objects.filter(is_current=True, language=language).first()
-    if current:
+    version = default_notice_version(language)
+    drafts = PlatformPrivacyNoticeDraft.objects.filter(is_current=True, language=language)
+    current = drafts.first()
+    # "1.0-draft" is our first built-in text; anything else was written by hand and stays.
+    if current and current.version != "1.0-draft":
         return current
+    drafts.update(is_current=False)
     copy = strings(language)
     draft = PlatformPrivacyNoticeDraft.objects.create(
-        version="1.0-draft",
+        version=version,
         language=language,
         title=copy["notice_title_default"],
         body=default_notice_body(language),
@@ -67,13 +71,12 @@ def ensure_platform_draft(*, actor=None, language="en"):
 @transaction.atomic
 def copy_draft_to_school(*, school, actor, language="en") -> PrivacyNotice:
     draft = ensure_platform_draft(actor=actor, language=language)
-    notice = PrivacyNotice.objects.create(
+    # Pressing the button twice reuses the copy instead of failing.
+    notice, _created = PrivacyNotice.objects.get_or_create(
         school=school,
         version=draft.version,
         language=language,
-        title=draft.title,
-        body=draft.body,
-        status=PrivacyNotice.Status.DRAFT,
+        defaults={"title": draft.title, "body": draft.body, "status": PrivacyNotice.Status.DRAFT},
     )
     return notice
 
@@ -174,6 +177,38 @@ def parent_allows_purpose(parent, student, purpose, *, notice=None) -> bool:
 def ai_features_allowed_for_child(*, parent, student) -> bool:
     """Gate for any AI feature that would use a child's data. Off unless consented."""
     return parent_allows_purpose(parent, student, ConsentPurpose.AI_FEATURES)
+
+
+def students_allowed_for_ai(school, student_ids) -> set[int]:
+    """Children whose records an AI feature may use, when the person asking is not the parent.
+
+    At least one linked parent must have agreed on the current notice, and none may have said no.
+    """
+    student_ids = list(student_ids)
+    notice = current_published_notice(school) if student_ids else None
+    if notice is None:
+        return set()
+    linked = set(
+        ParentLink.objects.filter(
+            school=school,
+            student_id__in=student_ids,
+            parent__is_active=True,
+            parent__archived_at__isnull=True,
+        ).values_list("parent_id", "student_id")
+    )
+    latest = {}
+    for row in ConsentRecord.objects.filter(
+        school=school,
+        student_id__in=student_ids,
+        notice=notice,
+        purpose=ConsentPurpose.AI_FEATURES,
+    ).order_by("at", "pk"):
+        latest[(row.parent_id, row.student_id)] = row.decision
+    yes, no = set(), set()
+    for (parent_id, student_id), decision in latest.items():
+        if (parent_id, student_id) in linked:
+            (yes if decision == ConsentRecord.Decision.GRANTED else no).add(student_id)
+    return yes - no
 
 
 @transaction.atomic

@@ -124,6 +124,7 @@ urlpatterns = [
         name="timetable_print_teacher",
     ),
     path("substitutions/", views.substitutions, name="substitutions"),
+    path("ask/", views.ask_ai, name="ask_ai"),
     path("reports/", views.later_page, {"key": "reports"}, name="reports"),
     path("announcements/", views.announcement_list, name="announcements"),
     path("announcements/new/", views.announcement_create, name="announcement_create"),

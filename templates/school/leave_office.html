@@ -9,7 +9,7 @@
   </div>
 
   {% if leaves %}
-    <table class="data-table">
+    <div class="data-table-wrap"><table class="data-table">
       <thead>
         <tr>
           <th scope="col">Who</th>
@@ -21,18 +21,18 @@
       <tbody>
         {% for leave in leaves %}
           <tr>
-            <td>
+            <td data-label="Who" class="cell-strong">
               <a href="{% url 'leave_detail' leave.pk %}">
                 {% if leave.student %}{{ leave.student.full_name }}{% else %}{{ leave.teacher.user.full_name }}{% endif %}
               </a>
             </td>
-            <td>{{ leave.get_kind_display }}</td>
-            <td>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
-            <td>{{ leave.get_status_display }}</td>
+            <td data-label="Kind">{{ leave.get_kind_display }}</td>
+            <td data-label="Dates">{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
+            <td data-label="Status">{% include "school/_leave_status.html" with leave=leave only %}</td>
           </tr>
         {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   {% else %}
     {% include "components/empty_state.html" with title="No leave requests" text="Parent and teacher leave will appear here." only %}
   {% endif %}

@@ -62,6 +62,7 @@ def build_monthly_report(section, year, month):
     working = days_so_far(
         working_days_in_range(section.school, start, end), school_today(), live_by_day
     )
+    counted_days = set(working)
     without_register = [day for day in working if day not in live_by_day]
     students = list(active_students(section))
     days = []
@@ -95,7 +96,9 @@ def build_monthly_report(section, year, month):
                     if mark is None:
                         cell = {"code": "none", "label": "Not marked", "tone": "later"}
                         if is_leave_only_register(item):
-                            leave_only_unmarked += 1
+                            # Leave approved ahead of time opens registers on days still to come.
+                            if day in counted_days:
+                                leave_only_unmarked += 1
                             cell = {
                                 "code": "leave_only",
                                 "label": "Not marked",
@@ -107,7 +110,9 @@ def build_monthly_report(section, year, month):
                             "label": STATUS_LABEL.get(mark.status, mark.status),
                             "tone": mark.status,
                         }
-                        if mark.status == AttendanceMark.Status.PRESENT:
+                        if day not in counted_days:
+                            pass  # Shown in the grid, but not in the totals yet.
+                        elif mark.status == AttendanceMark.Status.PRESENT:
                             present += 1
                         elif mark.status == AttendanceMark.Status.ABSENT:
                             absent += 1

@@ -11,13 +11,22 @@ from django.utils import timezone
 from school.access import can_manage_school_user, can_record_payment
 from school.accounts import apply_temporary_password, generate_username
 from school.models import School, SchoolSettings, SecurityEvent, SubscriptionPayment, User
+from school.privacy import current_published_notice
 from school.signals import write_security_event
 from school.tenancy import tenant_context
 
 from .models import ApiToken, PlatformAuditEvent
 
 TRIAL_DAYS = 30
-RESERVED_SLUGS = {"admin", "www", "api", "static"}
+# Names a school may not take: our own addresses, now or later, and names that would
+# look official in an email. "platform" also starts every control-panel login_id.
+RESERVED_SLUGS = {
+    "admin", "api", "app", "auth", "login", "account", "accounts", "platform", "internal",
+    "www", "web", "blog", "docs", "help", "support", "status", "about", "contact", "sales", "billing",
+    "static", "assets", "cdn", "media", "files",
+    "mail", "email", "webmail", "smtp", "imap", "pop", "mx", "autodiscover", "autoconfig",
+    "ns1", "ns2", "ftp", "vpn", "dev", "test", "staging", "production", "security", "abuse", "postmaster",
+}
 
 
 class PlatformError(Exception):
@@ -124,6 +133,27 @@ def update_school(*, actor, school, name, notes, grace_days, source, token_id=No
         {"name": name, "grace_days": grace_days},
     )
     return school
+
+
+@transaction.atomic
+def set_ai_limit(*, actor, school, questions, source, token_id=None):
+    """Monthly AI questions for a school's teachers. 0 turns AI off."""
+    _platform(actor)
+    with tenant_context(school):
+        row, _created = SchoolSettings.objects.get_or_create(school=school)
+        if row.ai_monthly_questions == questions:
+            return row
+        notice = current_published_notice(school)
+        # Parents must have been told who receives their child's data before anyone's yes counts.
+        if questions and (notice is None or "anthropic" not in notice.body.lower()):
+            raise PlatformError(
+                "Publish the newest privacy notice for this school first. It tells parents which AI "
+                "company is used, and asks them to choose again."
+            )
+        row.ai_monthly_questions = questions
+        row.save(update_fields=["ai_monthly_questions"])
+    _audit(actor, "school_ai_limit_changed", school, source, token_id, {"questions": questions})
+    return row
 
 
 @transaction.atomic

@@ -55,7 +55,9 @@ WORKDIR /app
 USER appuser
 
 # 2 GB droplet: three workers leave headroom for Postgres + Caddy + OS.
+# Threads keep ordinary pages fast while an AI answer is being written.
 ENV WEB_CONCURRENCY=3 \
+    GUNICORN_THREADS=4 \
     GUNICORN_TIMEOUT=60 \
     PORT=8000
 
@@ -67,6 +69,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=40s --retries=3 \
 CMD gunicorn karobapaar.wsgi:application \
     --bind "0.0.0.0:${PORT}" \
     --workers "${WEB_CONCURRENCY}" \
+    --threads "${GUNICORN_THREADS}" \
     --timeout "${GUNICORN_TIMEOUT}" \
     --access-logfile - \
     --error-logfile - \

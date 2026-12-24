@@ -303,7 +303,7 @@ def _office_attendance(request, read_only=False):
             "pending_corrections": (
                 0 if read_only else pending_corrections(request.user.school).count()
             ),
-            "read_only": read_only,
+            "management_view": read_only,
         },
     )
 
@@ -381,6 +381,7 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
     students = list(active_students(section))
     # Today: opening the page creates the draft for someone who may mark it.
     # Past days: only an explicit late-entry action creates a register.
+    view_only_reason = ""
     if (
         not read_only
         and item is None
@@ -392,11 +393,11 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
         try:
             item = ensure_register(request.user, section, day)
         except (WorkflowError, PermissionDenied) as exc:
-            messages.error(
-                request,
-                str(exc) if isinstance(exc, WorkflowError) else "You do not have access to do that. Ask the school office.",
+            # Show the class without marking. A redirect would come straight back here for a
+            # teacher with one class, for ever.
+            view_only_reason = (
+                str(exc) if isinstance(exc, WorkflowError) else "You do not have access to do that. Ask the school office."
             )
-            return redirect("attendance")
     display = item or live
     from ..models import LEAVE_ONLY_REASON, is_leave_only_register
 
@@ -455,7 +456,8 @@ def _show_register(request, section, day, missing_ids=(), chosen=None, form_erro
             "direct_correction_form": DirectCorrectionForm(),
             "day_status": status,
             "recent_working_days": recent_working,
-            "read_only": read_only,
+            "management_view": read_only,
+            "view_only_reason": view_only_reason,
             "detail_url": reverse("attendance_register", args=[item.pk]) if item else (
                 reverse("attendance_register", args=[live.pk]) if live else ""
             ),

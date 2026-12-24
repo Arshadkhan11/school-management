@@ -13,7 +13,7 @@
       <input type="hidden" name="academic_year" value="{{ year }}">
       <input type="hidden" name="term" value="{{ term }}">
       <div class="data-table-wrap">
-        <table class="data-table">
+        <table class="data-table is-compact grade-entry">
           <thead>
             <tr>
               <th>Roll</th>
@@ -27,10 +27,10 @@
             {% for row in grid %}
               <tr>
                 <td>{{ row.student.roll_number }}</td>
-                <td>{{ row.student.full_name }}</td>
+                <td class="cell-strong">{{ row.student.full_name }}</td>
                 {% for cell in row.cells %}
                   <td>
-                    <input name="grade_{{ row.student.pk }}_{{ cell.area }}" maxlength="8" value="{{ cell.grade }}">
+                    <input name="grade_{{ row.student.pk }}_{{ cell.area }}" maxlength="8" aria-label="{{ cell.area|title }} grade for {{ row.student.full_name }}" value="{{ cell.grade }}">
                   </td>
                 {% endfor %}
               </tr>

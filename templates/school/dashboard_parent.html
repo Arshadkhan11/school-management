@@ -1,4 +1,6 @@
 {% extends "base.html" %}
+{% block body_class %} is-home{% endblock %}
+{% block topbar_class %} sky sky-{{ greeting|slugify }}{% endblock %}
 {% block title %}{% if child %}{{ child.full_name }}{% else %}Home{% endif %} · {{ brand_name }}{% endblock %}
 {% block content %}
   {% if not child %}

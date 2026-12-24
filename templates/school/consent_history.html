@@ -14,10 +14,10 @@
         <tbody>
           {% for item in current %}
             <tr>
-              <td>{{ item.child.full_name }}</td>
-              <td>{{ item.purpose }}</td>
-              <td>{% if item.row %}{{ item.row.get_decision_display }}{% else %}Not set{% endif %}</td>
-              <td>
+              <td data-label="Child" class="cell-strong">{{ item.child.full_name }}</td>
+              <td data-label="Purpose">{{ item.purpose }}</td>
+              <td data-label="Status">{% if item.row %}{{ item.row.get_decision_display }}{% else %}Not set{% endif %}</td>
+              <td class="cell-wide">
                 {% if item.purpose not in required and item.row and item.row.decision == "granted" %}
                   <form method="post">{% csrf_token %}
                     <input type="hidden" name="purpose" value="{{ item.purpose }}">
@@ -43,11 +43,11 @@
         <tbody>
           {% for row in rows %}
             <tr>
-              <td>{{ row.at|date:"j M Y H:i" }}</td>
-              <td>{{ row.student.full_name }}</td>
-              <td>{{ row.get_purpose_display }}</td>
-              <td>{{ row.get_decision_display }}</td>
-              <td>{{ row.notice.version }}</td>
+              <td data-label="When">{{ row.at|date:"j M Y H:i" }}</td>
+              <td data-label="Child">{{ row.student.full_name }}</td>
+              <td data-label="Purpose">{{ row.get_purpose_display }}</td>
+              <td data-label="Decision">{{ row.get_decision_display }}</td>
+              <td data-label="Notice">{{ row.notice.version }}</td>
             </tr>
           {% empty %}
             <tr><td colspan="5">No history yet.</td></tr>

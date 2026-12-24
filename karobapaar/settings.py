@@ -549,6 +549,13 @@ else:
 SCHOOL_URL = os.environ.get("SCHOOL_URL", "").strip().rstrip("/") or _school_url
 PASSWORD_RESET_TIMEOUT = 60 * 60  # an emailed reset link works for one hour
 
+# AI helper for teachers. No key means it is off everywhere; each school also has its own limit.
+AI_API_KEY = "" if RUNNING_TESTS else os.environ.get("ANTHROPIC_API_KEY", "").strip()
+if _is_placeholder(AI_API_KEY):
+    AI_API_KEY = ""
+AI_MODEL = os.environ.get("AI_MODEL", "").strip() or "claude-haiku-5-5"
+AI_EFFORT = os.environ.get("AI_EFFORT", "").strip() or "medium"
+
 # Structured JSON logs to stdout (request id, school slug, user id — never names).
 LOGGING = {
     "version": 1,
@@ -590,6 +597,7 @@ LOGGING = {
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
 if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
     import sentry_sdk
+    from sentry_sdk.integrations.anthropic import AnthropicIntegration
     from sentry_sdk.integrations.django import DjangoIntegration
 
     def _sentry_before_send(event, hint):
@@ -600,6 +608,8 @@ if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
     sentry_sdk.init(
         dsn=_sentry_dsn,
         integrations=[DjangoIntegration()],
+        # It reports failed AI calls together with the question and children's records.
+        disabled_integrations=[AnthropicIntegration()],
         send_default_pii=False,
         traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
         environment=os.environ.get("SENTRY_ENVIRONMENT", os.environ.get("APP_ENV", "staging")),

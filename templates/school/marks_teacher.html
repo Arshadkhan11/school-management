@@ -22,7 +22,7 @@
                 <td data-label="Class">{{ row.section.label }}</td>
                 <td data-label="Subject">{{ row.subject.name }}</td>
                 <td data-label="Exam">{{ exam.name }}</td>
-                <td data-label="Open">
+                <td class="table-action" data-label="Open">
                   <a href="{% url 'marks_grid' exam.pk row.section.pk row.subject.pk %}">Enter marks</a>
                 </td>
               </tr>

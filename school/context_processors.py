@@ -49,6 +49,7 @@ def shell(request):
         "more_nav": more,
         "more_active": any(item["active"] for item in more),
         "today": timezone.localdate(),
+        # base.html shows the unpaid banner from this. Views must not pass their own "read_only".
         "read_only": read_only,
         "notification_unread": notify_unread,
     }

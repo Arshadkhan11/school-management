@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block title %}Ask AI · {{ brand_name }}{% endblock %}
+{% block content %}
+  {% include "components/page_header.html" with title="Ask AI" lede="Ask about the classes you lead and the subjects you teach. It only reads records and cannot change anything." only %}
+  <form method="post" class="form-stack ask-form"
+        hx-post="{% url 'ask_ai' %}"
+        hx-target="#ask-answer"
+        hx-swap="outerHTML show:top"
+        hx-indicator="#ask-busy"
+        hx-disabled-elt="#ask-send"
+        hx-sync="this:drop">
+    {% csrf_token %}
+    <div class="field">
+      <label class="field-label" for="question">Your question</label>
+      <textarea id="question" name="question" rows="3" maxlength="{{ max_question }}" required aria-describedby="question-help">{{ question }}</textarea>
+      <p class="field-help" id="question-help">Each question is answered on its own, so include the name or class every time. Please don’t type health or family details.</p>
+    </div>
+    <div><button type="submit" class="btn btn-primary" id="ask-send">Ask</button></div>
+    <p class="search-busy" id="ask-busy" role="status">Looking through the records…</p>
+    <ul class="ask-ideas" aria-label="Examples">
+      {% for idea in ideas %}<li><button type="button" data-ask>{{ idea }}</button></li>{% endfor %}
+    </ul>
+  </form>
+  {% include "school/_ask_answer.html" %}
+{% endblock %}
