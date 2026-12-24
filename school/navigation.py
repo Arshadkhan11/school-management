@@ -104,6 +104,7 @@ ACTIVE_GROUPS = {
         "timetable_print_teacher",
     },
     "substitutions": {"substitutions"},
+    "ask_ai": {"ask_ai"},
     "reports": {"reports", "attendance_report_picker", "attendance_report", "attendance_report_csv"},
     "settings": {"settings", "consent_history", "consent_office", "consent_office_csv", "privacy_notice"},
     "consent_office": {"consent_office", "consent_office_csv"},
@@ -185,6 +186,7 @@ ADMIN_DEBUG = (
 
 TEACHER = (
     NavItem("Dashboard", "home", "layout-dashboard", "Home"),
+    NavItem("Ask AI", "ask_ai", "message-circle", "Ask AI"),
     NavItem("My classes", "my_classes", "users", "Classes"),
     NavItem("Attendance", "attendance", "clipboard-check"),
     NavItem("Announcements", "announcements", "megaphone", "News"),
@@ -282,6 +284,7 @@ MORE = {
         "settings",
     ),
     User.Role.TEACHER: (
+        "ask_ai",
         "announcements",
         "leave",
         "attendance_report_picker",
@@ -309,6 +312,11 @@ def pending_corrections_badge(user):
 
 def navigation_for(user, request):
     catalog = list(CATALOG.get(user.role, ()))
+    if user.role == User.Role.TEACHER:
+        from .ai import ai_on_for
+
+        if not ai_on_for(user):
+            catalog = [item for item in catalog if item.url_name != "ask_ai"]
     # Sandbox / styleguide: platform always; school admin only while DEBUG is on.
     if user.is_platform_user or (user.role == User.Role.ADMIN and _show_dev_tools(user)):
         catalog.extend(ADMIN_DEBUG)

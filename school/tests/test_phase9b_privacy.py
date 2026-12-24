@@ -127,7 +127,7 @@ class ConsentGateTests(PhaseCase):
         with tenant_context(self.school):
             next_notice = PrivacyNotice.objects.create(
                 school=self.school,
-                version="1.1-draft",
+                version="next-draft",
                 language="en",
                 title="Updated",
                 body="DRAFT body",

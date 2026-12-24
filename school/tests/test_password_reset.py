@@ -2,6 +2,7 @@
 
 import datetime as dt
 import re
+import secrets
 from unittest.mock import patch
 
 from django.core.cache import cache
@@ -29,7 +30,7 @@ from school.password_reset import LINKS_PER_DAY, request_links
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import make_user, open_school
 
-NEW = "a-brand-new-pass-77"
+NEW = f"N-{secrets.token_urlsafe(18)}"
 
 
 class Mailbox:

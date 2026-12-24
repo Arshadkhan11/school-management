@@ -41,25 +41,29 @@
 
   <section class="dash-section">
     <h2 class="section-title">Results</h2>
-    <p class="lede">
-      Weighted total:
-      {% if snapshot.total %}{{ snapshot.total }}% · Grade {{ snapshot.grade }}
-        {% if snapshot.passed %}· Pass{% else %}· Below pass mark ({{ snapshot.pass_mark }}%){% endif %}
-      {% else %}Not enough approved marks yet.{% endif %}
-    </p>
+    <div class="result-total">
+      <p>Weighted total:</p>
+      {% if snapshot.total %}
+        <p class="stat-value">{{ snapshot.total }}%</p>
+        <p><strong>Grade {{ snapshot.grade }}</strong>
+        {% if snapshot.passed %}· Pass{% else %}· Below pass mark ({{ snapshot.pass_mark }}%){% endif %}</p>
+      {% else %}<p>Not enough approved marks yet.</p>{% endif %}
+    </div>
     {% for line in snapshot.lines %}
-      <h3 class="section-title">{{ line.exam }} (weight {{ line.weight }})</h3>
-      <p class="stat-subtitle">{% if line.percent %}{{ line.percent }}%{% else %}Excluded{% endif %}</p>
+      <div class="exam-head">
+        <h3 class="section-title">{{ line.exam }} <span class="stat-subtitle">(weight {{ line.weight }})</span></h3>
+        <p><strong>{% if line.percent %}{{ line.percent }}%{% else %}Excluded{% endif %}</strong></p>
+      </div>
       <div class="data-table-wrap">
-        <table class="data-table">
-          <thead><tr><th>Subject</th><th>Marks</th><th>Max</th><th>Status</th><th>%</th></tr></thead>
+        <table class="data-table is-compact">
+          <thead><tr><th scope="col">Subject</th><th scope="col">Marks</th><th scope="col">Max</th><th scope="col">Status</th><th scope="col">%</th></tr></thead>
           <tbody>
             {% for s in line.subjects %}
               <tr>
-                <td>{{ s.subject }}</td>
+                <td class="cell-strong">{{ s.subject }}</td>
                 <td>{% if s.marks %}{{ s.marks }}{% else %}—{% endif %}</td>
                 <td>{{ s.max }}</td>
-                <td>{{ s.status }}</td>
+                <td>{{ s.status|capfirst }}</td>
                 <td>{% if s.percent %}{{ s.percent }}{% else %}—{% endif %}</td>
               </tr>
             {% endfor %}

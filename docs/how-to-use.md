@@ -20,11 +20,29 @@ Sign-in is **username + password** (no authenticator app required).
 
 ## 2. First admin login (owner)
 
+### On your own server
+
+1. On the server, run:
+
+   ```bash
+   cd /opt/karobapaar
+   docker compose --env-file /etc/karobapaar/staging.env exec app python manage.py create_platform_user
+   ```
+
+2. Type a username (for example `super`), your name, and a password of at least 10 characters, twice. Nothing appears while you type the password.
+3. Open `https://admin.<your domain>/` and sign in with that username and password.
+
+For a support login, add `--role platform_support` at the end of the command.
+
+### On the hosted test app
+
 1. Username: `super`
 2. Password: the platform bootstrap password you configured for this deployment  
    (kept only in your secret store — not shown on the sign-in page).
 3. If login fails after you first set that password on an already-seeded database, set a one-time force-reset flag in your secret store, sign in once, then remove the flag.
 4. Change the password when the app asks.
+
+### After signing in
 
 From the platform panel you manage schools, payments, and school users.
 
@@ -77,6 +95,15 @@ Open a lesson, choose **Swap with another class**, and pick the other class's le
 2. Open **Substitutions**, pick the day, choose a free teacher for each lesson and press **Assign**.
 3. The substitute gets an alert and sees the lesson on their home screen. The child's parents see the substitute's name for that day.
 4. If the leave is cancelled or the timetable changes, a booking that no longer fits is cancelled and the substitute is told.
+
+### AI helper for teachers
+
+It is off until two things are done: the AI key is on the server (see [deploy.md](deploy.md)), and a platform user opens the school > **Edit details** and sets **AI questions a month**.
+
+1. On the school's page in the platform panel, press **Copy DRAFT notice to this school** with **Publish** ticked. The new wording names the AI company, and every parent is asked to choose again. AI cannot be turned on before this. Have a lawyer check the wording first.
+2. A teacher then sees **Ask AI** in the menu. It answers from classes they lead and marks for subjects they teach.
+3. Children are left out unless a parent ticked **AI features** and no other parent said no. The page says how many were left out.
+4. It only reads. It cannot save, approve or send anything, and questions and answers are not kept.
 
 Also try a school near end of subscription (read-only) if you create one.
 

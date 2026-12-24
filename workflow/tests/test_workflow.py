@@ -18,8 +18,9 @@ from datetime import time
 
 from school.models import Period, School, Subject, TimetableSlot, User
 from school.seed import reset_demo, seed_demo
+from school.tests.threads import closes_connection
 from school.tenancy import tenant_context
-from school.tests.test_phase1 import make_section, make_teacher, make_user, open_school
+from school.tests.test_phase1 import PASSWORD, make_section, make_teacher, make_user, open_school
 from workflow import rules, views
 from workflow.admin import AuditEventAdmin
 from workflow.models import AuditEvent, AuditImmutable, WorkItem
@@ -446,7 +447,7 @@ class AuditTests(WorkflowCase):
             is_staff=True,
             must_change_password=False,
         )
-        platform.set_password("Test-password-only-99")
+        platform.set_password(PASSWORD)
         platform.save()
         modeladmin = AuditEventAdmin(AuditEvent, AdminSite())
         request = RequestFactory().get("/admin/workflow/auditevent/")
@@ -829,6 +830,7 @@ class TwoCorrectionsAtOnceTests(TransactionTestCase):
             barrier = threading.Barrier(2)
             results = []
 
+            @closes_connection
             def run():
                 close_old_connections()
                 try:

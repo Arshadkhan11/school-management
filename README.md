@@ -141,10 +141,10 @@ Only `admin.<BASE_DOMAIN>` serves `/api/platform/v1/`. Create a token from API t
 
 ## Look
 
-- Page background `#F7F3EC`, navy `#0A233F`, button orange `#F47221`.
-- Headings use Raleway. Body text uses DM Sans. Both fonts are files in `static/fonts`.
-- Large numbers use `#DC6414` so they pass WCAG AA on white. The orange button keeps `#F47221` and uses navy text, which also passes.
-- Cards are white with a thin border. Icons are Lucide SVGs. Search and the style-guide form use HTMX, and the same pages work as ordinary form posts.
+- Page background `#F4F8FD`, navy `#0A233F`, button orange `#F47221`.
+- All text uses DM Sans, a file in `static/fonts`.
+- Large numbers are navy. The orange button is `#F47221` with navy text, which passes WCAG AA.
+- Cards are white with rounded corners and a light border. The sky background is only for sign-in and the greeting on home screens. Icons are Lucide SVGs. Search and the style-guide form use HTMX, and the same pages work as ordinary form posts.
 
 The stylesheet is already built at `static/css/app.css`. Rebuild it without Node:
 

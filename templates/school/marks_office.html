@@ -27,7 +27,7 @@
       <a class="btn btn-primary" href="{% url 'marks_office_csv' exam.pk section.pk %}">Download CSV</a>
     </p>
     <div class="data-table-wrap">
-      <table class="data-table">
+      <table class="data-table is-compact">
         <thead>
           <tr>
             <th>Roll</th>
@@ -41,7 +41,7 @@
           {% for row in result.rows %}
             <tr>
               <td>{{ row.student.roll_number }}</td>
-              <td>{{ row.student.full_name }}</td>
+              <td class="cell-strong">{{ row.student.full_name }}</td>
               {% for cell in row.cells %}
                 <td>{{ cell.display }}</td>
               {% endfor %}

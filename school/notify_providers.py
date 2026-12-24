@@ -6,9 +6,12 @@ beyond a masked local-part for ops (we log delivery id + status only).
 
 from __future__ import annotations
 
+import json
 import logging
 import os
 import re
+import urllib.error
+import urllib.request
 from dataclasses import dataclass
 
 logger = logging.getLogger("karobapaar.notify")
@@ -130,9 +133,68 @@ class SESEmailProvider(EmailProvider):
             return SendResult(ok=False, error=exc.__class__.__name__[:200])
 
 
+class BrevoEmailProvider(EmailProvider):
+    """Brevo over HTTPS. Works on DigitalOcean, which blocks the usual email ports."""
+
+    URL = "https://api.brevo.com/v3/smtp/email"
+
+    def __init__(self):
+        self.api_key = os.environ.get("BREVO_API_KEY", "").strip()
+        self.from_email = os.environ.get("NOTIFY_EMAIL_FROM", "").strip()
+        if not self.api_key or not self.from_email:
+            raise RuntimeError("BREVO_API_KEY and NOTIFY_EMAIL_FROM are required for Brevo")
+
+    def send(
+        self,
+        *,
+        to_email: str,
+        subject: str,
+        body: str,
+        school_slug: str,
+        idempotency_key: str = "",
+    ) -> SendResult:
+        sender = {"email": self.from_email}
+        brand = os.environ.get("BRAND_NAME", "").strip()
+        if brand:
+            sender["name"] = brand
+        request = urllib.request.Request(
+            self.URL,
+            data=json.dumps(
+                {
+                    "sender": sender,
+                    # No open or click tracking on messages about children or passwords.
+                    "to": [{"email": to_email, "contactPixelTrackingConsent": False}],
+                    "subject": subject,
+                    "textContent": body,
+                }
+            ).encode(),
+            headers={
+                "api-key": self.api_key,
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+            },
+            method="POST",
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:  # nosec B310 — fixed https URL
+                answer = response.read()
+        except urllib.error.HTTPError as exc:
+            # Status only: the reply can repeat the address we sent to.
+            return SendResult(ok=False, error=f"brevo_http_{exc.code}")
+        except OSError as exc:
+            return SendResult(ok=False, error=f"brevo_{exc.__class__.__name__}"[:200])
+        try:
+            message_id = str(json.loads(answer).get("messageId") or "")
+        except (ValueError, AttributeError):
+            message_id = ""  # accepted all the same
+        return SendResult(ok=True, provider_message_id=message_id[:120])
+
+
 def get_email_provider() -> EmailProvider:
     backend = (os.environ.get("NOTIFY_EMAIL_BACKEND") or "console").strip().lower()
     if backend == "ses":
         return SESEmailProvider()
+    if backend == "brevo":
+        return BrevoEmailProvider()
     path = os.environ.get("NOTIFY_EMAIL_FILE", "").strip() or None
     return ConsoleEmailProvider(path=path)

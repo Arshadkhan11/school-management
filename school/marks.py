@@ -6,7 +6,7 @@ notifications, per-school report-card HTML templates.
 
 from __future__ import annotations
 
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
 from django.utils import timezone
@@ -296,7 +296,11 @@ def max_marks_for(exam, subject):
 
 
 def save_mark_entries(item, actor, rows):
-    """Save the grid. rows: list of {student, status, marks?}."""
+    """Save the grid. rows: list of {student, status, marks?}.
+
+    A scored row with no marks yet is left out, so a teacher can save a
+    half-finished sheet. Submitting still needs every student.
+    """
     from school import access
     from workflow.services import _lock, _record, _require_full
 
@@ -326,29 +330,36 @@ def save_mark_entries(item, actor, rows):
         )
         by_id = {s.pk: s for s in students}
         cleaned = []
+        seen = set()
         for row in rows or []:
             student = row["student"]
             sid = student.pk if hasattr(student, "pk") else int(student)
             if sid not in by_id:
                 raise WorkflowError("Choose a student from this class.")
+            seen.add(sid)
             status = (row.get("status") or MarkEntry.Status.SCORED).strip()
             if status not in MarkEntry.Status.values:
                 raise WorkflowError("Choose scored, absent, or exempt for every student.")
             marks = row.get("marks")
             if status == MarkEntry.Status.SCORED:
                 if marks is None or marks == "":
-                    raise WorkflowError(f"Enter marks for {by_id[sid].full_name}.")
-                marks = _quantize(marks)
+                    continue
+                try:
+                    marks = _quantize(marks)
+                except InvalidOperation:
+                    marks = None
+                if marks is None or not marks.is_finite():
+                    raise WorkflowError(f"Enter a number for {by_id[sid].full_name}.")
                 if marks < ZERO:
                     raise WorkflowError("Marks cannot be negative.")
                 if marks > max_marks:
                     raise WorkflowError(
-                        f"Marks cannot exceed {max_marks} for {sheet.subject.code}."
+                        f"Marks cannot exceed {max_marks} for {sheet.subject.code}. Check {by_id[sid].full_name}."
                     )
             else:
                 marks = None
             cleaned.append({"student": by_id[sid], "status": status, "marks": marks})
-        if len(cleaned) != len(students):
+        if len(seen) != len(students):
             raise WorkflowError("Enter a row for every student in the section.")
         old_payload = _entry_payload(item)
         MarkEntry.objects.filter(work_item=item).delete()
@@ -425,6 +436,19 @@ def copy_mark_entries(source, target):
         )
 
 
+def students_without_marks(item):
+    """Active students in the sheet's section with no entry yet, in roll order."""
+    return list(
+        Student.objects.filter(
+            school=item.school,
+            section_id=item.marks_sheet.section_id,
+            archived_at__isnull=True,
+        )
+        .exclude(pk__in=MarkEntry.objects.filter(work_item=item).values("student_id"))
+        .order_by("roll_number", "pk")
+    )
+
+
 def assert_marks_ready_to_submit(item):
     sheet = getattr(item, "marks_sheet", None)
     if sheet is None:
@@ -440,7 +464,12 @@ def assert_marks_ready_to_submit(item):
     if count == 0:
         raise WorkflowError("This section has no students yet.")
     if entries != count:
-        raise WorkflowError("Enter marks (or absent/exempt) for every student before submitting.")
+        message = "Enter marks (or absent/exempt) for every student before submitting."
+        missing = [s.full_name for s in students_without_marks(item)]
+        if missing:
+            more = f" and {len(missing) - 3} more" if len(missing) > 3 else ""
+            message = f"{message} Still missing: {', '.join(missing[:3])}{more}."
+        raise WorkflowError(message)
     max_marks = max_marks_for(sheet.exam, sheet.subject)
     for entry in item.mark_entries.all():
         if entry.status == MarkEntry.Status.SCORED:

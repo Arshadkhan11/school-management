@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load humanize %}
 {% block title %}{{ school.name }} · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title=school.name lede=school.slug %}
@@ -21,6 +22,16 @@
     <a class="btn btn-secondary" href="{% url 'platform_school_edit' school.pk %}">Edit details</a>
     <a class="btn btn-secondary" href="{% url 'platform_user_create' school.pk %}">New user</a>
   </div>
+  <h2>AI for teachers</h2>
+  <p class="lede">
+    {% if ai_limit %}
+      On, up to {{ ai_limit|intcomma }} questions a month.
+      {% if not ai_key_set %}<strong>It will not work until the AI key is set on the server.</strong>{% endif %}
+    {% else %}
+      Off. Set a monthly number of questions in Edit details to turn it on.
+    {% endif %}
+    {% if ai_usage %}{{ ai_usage.month|date:"F Y" }}: {{ ai_usage.questions|intcomma }} question{{ ai_usage.questions|pluralize }}, {{ ai_usage.input_tokens|intcomma }} tokens read and {{ ai_usage.output_tokens|intcomma }} written.{% endif %}
+  </p>
   <h2>Users</h2>
   <div class="data-table-wrap">
     <table class="data-table">

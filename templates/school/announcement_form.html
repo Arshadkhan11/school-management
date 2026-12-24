@@ -9,12 +9,12 @@
   </div>
 
   {% if errors %}
-    <ul class="form-errors">
+    <ul class="form-errors" role="alert">
       {% for err in errors %}<li>{{ err }}</li>{% endfor %}
     </ul>
   {% endif %}
 
-  <form method="post" enctype="multipart/form-data" class="stack-form">
+  <form method="post" enctype="multipart/form-data" class="stack-form form-card">
     {% csrf_token %}
     <label>Title
       <input type="text" name="title" maxlength="200" required>
@@ -24,11 +24,11 @@
     </label>
     <fieldset>
       <legend>Audience</legend>
-      <label><input type="radio" name="audience" value="school" checked> Whole school</label>
-      <label><input type="radio" name="audience" value="sections"> Selected sections</label>
+      <label class="check"><input type="radio" name="audience" value="school" checked> Whole school</label>
+      <label class="check"><input type="radio" name="audience" value="sections"> Selected sections</label>
       <div class="section-picks">
         {% for s in sections %}
-          <label><input type="checkbox" name="sections" value="{{ s.pk }}"> {{ s.label }}</label>
+          <label class="check"><input type="checkbox" name="sections" value="{{ s.pk }}"> {{ s.label }}</label>
         {% empty %}
           <p class="muted">No active sections.</p>
         {% endfor %}
@@ -40,7 +40,7 @@
     <label>Expires at (optional)
       <input type="datetime-local" name="expires_at">
     </label>
-    <label><input type="checkbox" name="publish_now" value="1" checked> Publish now</label>
+    <label class="check"><input type="checkbox" name="publish_now" value="1" checked> Publish now</label>
     <label>Attachment (optional)
       <input type="file" name="attachment" accept=".pdf,image/*">
     </label>

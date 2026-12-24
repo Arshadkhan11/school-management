@@ -28,11 +28,17 @@
 
   document.addEventListener("click", function (event) {
     var target = event.target.closest(
-      "[data-print],[data-back],[data-mark-all],[data-mark-rest],[data-close-editor]"
+      "[data-print],[data-back],[data-mark-all],[data-mark-rest],[data-close-editor],[data-ask]"
     );
     if (!target) return;
     if (target.hasAttribute("data-print")) {
       window.print();
+    } else if (target.hasAttribute("data-ask")) {
+      var box = document.getElementById("question");
+      if (box) {
+        box.value = target.textContent.trim();
+        box.focus();
+      }
     } else if (target.hasAttribute("data-back")) {
       if (window.history.length > 1) {
         event.preventDefault();

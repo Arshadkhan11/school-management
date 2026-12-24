@@ -278,3 +278,18 @@ class ManagementTests(RoleFlowCase):
         self.assertEqual(denied.status_code, 403)
         self.assertEqual(self.client.get(reverse("students")).status_code, 403)
         self.assertEqual(self.client.get(reverse("school_users")).status_code, 403)
+
+    def test_unpaid_banner_follows_the_subscription_not_the_role(self):
+        unpaid = "changes are paused until the subscription is paid"
+        urls = (reverse("attendance"), reverse("attendance_section", args=[self.section.pk]))
+        for paid in (True, False):
+            if not paid:
+                self.school.paid_until = timezone.localdate() - timedelta(days=1)
+                self.school.save()
+                self.assertEqual(self.school.access_state(), self.school.Access.READ_ONLY)
+            for user in (self.management, self.admin):
+                self.client.force_login(user)
+                for url in urls:
+                    with self.subTest(paid=paid, role=user.role, url=url):
+                        page = self.client.get(url)
+                        (self.assertNotContains if paid else self.assertContains)(page, unpaid)

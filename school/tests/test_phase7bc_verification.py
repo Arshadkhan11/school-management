@@ -42,6 +42,7 @@ from school.models import (
     SchoolSettings,
     User,
 )
+from school.tests.threads import closes_connection
 from school.tenancy import tenant_context
 from school.tests.test_phase1 import (
     make_section,
@@ -585,6 +586,7 @@ class VerificationJConcurrent(TransactionTestCase):
     def test_j_concurrent_one_decision_one_revision(self):
         results, errors = [], []
 
+        @closes_connection
         def worker(actor_id):
             try:
                 with tenant_context(self.school):

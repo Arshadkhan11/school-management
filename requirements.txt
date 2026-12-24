@@ -1,6 +1,6 @@
 # Pinned from the Phase 9a environment. Ranges kept as upper bounds for patch upgrades.
 # Hash-pinning (pip-compile --generate-hashes) remains on the go-live checklist.
-Django==5.2.19
+Django==5.2.20
 djangorestframework==3.18.3
 drf-spectacular==0.30.0
 django-otp==1.7.5
@@ -10,4 +10,5 @@ python-dotenv==1.2.4
 gunicorn==24.1.1
 whitenoise==6.12.0
 sentry-sdk==2.77.0
+anthropic==2.25.0
 psycopg[binary]==3.3.9

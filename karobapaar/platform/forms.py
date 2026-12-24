@@ -13,6 +13,14 @@ class SchoolUpdateForm(StyledForm):
     name = forms.CharField(label="School name", max_length=120)
     notes = forms.CharField(label="Notes", required=False, widget=forms.Textarea(attrs={"rows": 3}))
     grace_days = forms.IntegerField(label="Grace days", min_value=0, max_value=90)
+    ai_monthly_questions = forms.IntegerField(
+        label="AI questions a month",
+        min_value=0,
+        max_value=100000,
+        required=False,
+        help_text="For teachers, shared by the whole school. 0 turns AI off. Before turning it on, "
+        "publish the newest privacy notice so parents can choose again.",
+    )
 
 
 class PaymentForm(StyledForm):

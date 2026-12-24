@@ -14,6 +14,7 @@ from school.calendar import day_status, working_days_in_range
 from school.cover import lessons_needing_cover
 from school.insights import often_absent, student_month
 from school.models import (
+    LEAVE_ONLY_REASON,
     AttendanceMark,
     CalendarEntry,
     LeaveRequest,
@@ -344,6 +345,33 @@ class AttendanceInsightTests(TimetableFixtures):
         # Today counts only once its register is in.
         self._register(MONDAY + timedelta(days=3), "absent")
         self.assertLess(build_monthly_report(self.section_a, 2026, 11)["rows"][0]["percent"], 100)
+
+    def test_leave_approved_for_later_days_does_not_change_the_percentage(self):
+        self._on(MONDAY + timedelta(days=3))
+        for day in working_days_in_range(self.school, date(2026, 11, 1), MONDAY + timedelta(days=2)):
+            self._register(day, "present")
+        before = build_monthly_report(self.section_a, 2026, 11)["rows"]
+        # Approved leave opens a leave-only register: a mark for Aisha, none for Kabir.
+        for offset in (7, 8, 9):
+            item = WorkItem.objects.create(
+                school=self.school, kind=WorkItem.Kind.ATTENDANCE, title="Register", section=self.section_a,
+                day=MONDAY + timedelta(days=offset), state=WorkItem.State.PUBLISHED, created_by=self.admin,
+                reason=LEAVE_ONLY_REASON,
+            )
+            AttendanceMark.objects.create(
+                school=self.school, work_item=item, student=self.aisha, status="on_leave"
+            )
+        after = build_monthly_report(self.section_a, 2026, 11)["rows"]
+        for old, new in zip(before, after, strict=True):
+            with self.subTest(new["student"].full_name):
+                self.assertEqual(new["percent"], 100.0)
+                self.assertEqual(new["effective_days"], old["effective_days"])
+                self.assertEqual((new["on_leave"], new["leave_only_unmarked"]), (0, 0))
+                summary = student_month(new["student"], 2026, 11)["summary"]
+                self.assertEqual(summary["percent"], new["percent"])
+        # The day grid still shows the leave that is coming.
+        codes = {cell["day"]: cell["code"] for cell in after[0]["grid"]}
+        self.assertEqual(codes[MONDAY + timedelta(days=7)], "on_leave")
 
     def test_student_page_and_class_report_agree(self):
         self._on(date(2026, 12, 5))

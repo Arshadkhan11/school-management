@@ -12,7 +12,7 @@
   </div>
 
   {% if announcements %}
-    <table class="data-table">
+    <div class="data-table-wrap"><table class="data-table">
       <thead>
         <tr>
           <th scope="col">Title</th>
@@ -25,15 +25,15 @@
       <tbody>
         {% for a in announcements %}
           <tr>
-            <td><a href="{% url 'announcement_detail' a.pk %}">{{ a.title }}</a></td>
-            <td>{{ a.get_audience_display }}</td>
-            <td>{{ a.get_status_display }}</td>
-            <td>{% if a.publish_at %}{{ a.publish_at|date:"j M Y H:i" }}{% else %}—{% endif %}</td>
-            <td>{{ a.read_count }}</td>
+            <td data-label="Title" class="cell-strong"><a href="{% url 'announcement_detail' a.pk %}">{{ a.title }}</a></td>
+            <td data-label="Audience">{{ a.get_audience_display }}</td>
+            <td data-label="Status">{{ a.get_status_display }}</td>
+            <td data-label="Publish">{% if a.publish_at %}{{ a.publish_at|date:"j M Y H:i" }}{% else %}—{% endif %}</td>
+            <td data-label="Reads">{{ a.read_count }}</td>
           </tr>
         {% endfor %}
       </tbody>
-    </table>
+    </table></div>
   {% else %}
     {% include "components/empty_state.html" with title="No announcements yet" text="Create one for the school or selected sections." only %}
   {% endif %}

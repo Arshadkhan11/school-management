@@ -129,10 +129,7 @@ _HOSTED = _platform_hosted()
 PLATFORM_HOSTED = _HOSTED
 
 if RUNNING_TESTS:
-    SECRET_KEY = os.environ.get(
-        "DJANGO_SECRET_KEY",
-        "test-only-throwaway-key-not-for-any-real-deployment",
-    )
+    SECRET_KEY = os.environ.get("DJANGO_SECRET_KEY") or secrets.token_urlsafe(64)
 elif os.environ.get("DJANGO_SECRET_KEY", "").strip() and not _is_placeholder(
     os.environ.get("DJANGO_SECRET_KEY", "")
 ):
@@ -189,6 +186,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "school.middleware.HealthCheckMiddleware",
     # Hosted / and GET /login must not touch Postgres, sessions, or Axes.
     "school.middleware.HostedSafeRootMiddleware",
     "django.middleware.security.SecurityMiddleware",
@@ -422,17 +420,20 @@ STATICFILES_DIRS = [BASE_DIR / "static"]
 if _HOSTED and not RUNNING_TESTS:
     STATIC_ROOT = Path(os.environ.get("KAROBAPAAR_STATIC_ROOT", "/tmp/karobapaar-staticfiles"))
 else:
-    STATIC_ROOT = BASE_DIR / "staticfiles"
+    STATIC_ROOT = Path(os.environ.get("KAROBAPAAR_STATIC_ROOT", str(BASE_DIR / "staticfiles")))
 # Announcement attachments live outside the web root; views stream them after ACL checks.
 MEDIA_ROOT = Path(os.environ.get("KAROBAPAAR_MEDIA_ROOT", str(BASE_DIR / "media")))
+# Data exports are temporary. Docker keeps them outside the media volume, so they are never backed up.
+KAROBAPAAR_EXPORT_ROOT = os.environ.get("KAROBAPAAR_EXPORT_ROOT", "")
 MEDIA_URL = ""  # never serve /media/ directly
 if DEBUG or RUNNING_TESTS:
     _static_backend = "django.contrib.staticfiles.storage.StaticFilesStorage"
-elif os.environ.get("KAROBAPAAR_BUILD") == "1" or _HOSTED:
-    # Build image / Cursor publish: compress without strict manifest cross-checks.
+elif _HOSTED:
+    # Cursor publish: compress without strict manifest cross-checks.
     # Manifest storage raises ValueError on missing hashed entries and crashes /.
     _static_backend = "whitenoise.storage.CompressedStaticFilesStorage"
 else:
+    # The image build must use this too: it writes the file list that the live app reads.
     _static_backend = "whitenoise.storage.CompressedManifestStaticFilesStorage"
 STORAGES = {
     "default": {"BACKEND": "django.core.files.storage.FileSystemStorage"},
@@ -452,6 +453,8 @@ DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 # Behind Cloudflare + Caddy: trust the proxy proto/host headers.
 SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
 USE_X_FORWARDED_HOST = True
+# Set by docker-compose.yml only: requests then arrive from our Caddy, which passes X-Real-IP.
+BEHIND_OWN_PROXY = os.environ.get("BEHIND_OWN_PROXY", "0") == "1"
 _SECURE_SSL_REDIRECT = os.environ.get(
     "DJANGO_SECURE_SSL_REDIRECT",
     "0"
@@ -526,6 +529,13 @@ TEST_BANNER_TEXT = os.environ.get("TEST_BANNER_TEXT", "").strip()
 # Notifications (Phase 8a). Credentials for SES come only from the environment.
 NOTIFY_EMAIL_BACKEND = os.environ.get("NOTIFY_EMAIL_BACKEND", "console").strip().lower()
 NOTIFY_EMAIL_FROM = os.environ.get("NOTIFY_EMAIL_FROM", "").strip()
+if NOTIFY_EMAIL_BACKEND not in ("console", "ses", "brevo"):
+    raise ImproperlyConfigured("NOTIFY_EMAIL_BACKEND must be console, ses, or brevo.")
+if NOTIFY_EMAIL_BACKEND == "brevo" and (
+    _is_placeholder(os.environ.get("BREVO_API_KEY", "")) or _is_placeholder(NOTIFY_EMAIL_FROM)
+):
+    # Stop at startup: a half-set email service would lose password reset links quietly.
+    raise ImproperlyConfigured("Brevo email needs real values for BREVO_API_KEY and NOTIFY_EMAIL_FROM.")
 NOTIFY_EMAIL_FILE = os.environ.get("NOTIFY_EMAIL_FILE", "").strip()
 NOTIFY_PUBLIC_BASE_URL = os.environ.get("NOTIFY_PUBLIC_BASE_URL", "").strip().rstrip("/")
 
@@ -538,6 +548,13 @@ else:
     _school_url = f"https://{{slug}}.{BASE_DOMAIN}"
 SCHOOL_URL = os.environ.get("SCHOOL_URL", "").strip().rstrip("/") or _school_url
 PASSWORD_RESET_TIMEOUT = 60 * 60  # an emailed reset link works for one hour
+
+# AI helper for teachers. No key means it is off everywhere; each school also has its own limit.
+AI_API_KEY = "" if RUNNING_TESTS else os.environ.get("ANTHROPIC_API_KEY", "").strip()
+if _is_placeholder(AI_API_KEY):
+    AI_API_KEY = ""
+AI_MODEL = os.environ.get("AI_MODEL", "").strip() or "claude-haiku-5-5"
+AI_EFFORT = os.environ.get("AI_EFFORT", "").strip() or "medium"
 
 # Structured JSON logs to stdout (request id, school slug, user id — never names).
 LOGGING = {
@@ -580,6 +597,7 @@ LOGGING = {
 _sentry_dsn = os.environ.get("SENTRY_DSN", "").strip()
 if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
     import sentry_sdk
+    from sentry_sdk.integrations.anthropic import AnthropicIntegration
     from sentry_sdk.integrations.django import DjangoIntegration
 
     def _sentry_before_send(event, hint):
@@ -590,6 +608,8 @@ if _sentry_dsn and not RUNNING_TESTS and not _is_placeholder(_sentry_dsn):
     sentry_sdk.init(
         dsn=_sentry_dsn,
         integrations=[DjangoIntegration()],
+        # It reports failed AI calls together with the question and children's records.
+        disabled_integrations=[AnthropicIntegration()],
         send_default_pii=False,
         traces_sample_rate=float(os.environ.get("SENTRY_TRACES_SAMPLE_RATE", "0.0")),
         environment=os.environ.get("SENTRY_ENVIRONMENT", os.environ.get("APP_ENV", "staging")),

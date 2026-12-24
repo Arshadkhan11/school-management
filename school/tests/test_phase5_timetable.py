@@ -27,6 +27,7 @@ from school.tests.test_phase1 import (
     make_user,
     open_school,
 )
+from school.tests.threads import closes_connection
 from school.tenancy import tenant_context
 from school.timetable import (
     ensure_timetable_draft,
@@ -592,6 +593,7 @@ class ConcurrentApproveTests(TransactionTestCase):
             results = []
             results_lock = threading.Lock()
 
+            @closes_connection
             def run(actor):
                 close_old_connections()
                 try:

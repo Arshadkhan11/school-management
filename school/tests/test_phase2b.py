@@ -1,6 +1,7 @@
 """Multi-school isolation, username login, subscription access, and the platform API."""
 
 import json
+import secrets
 from datetime import timedelta
 from unittest.mock import patch
 
@@ -32,6 +33,8 @@ from school.tenancy import TenantModel, TenantNotSet, tenant_context
 from school.tests.test_phase1 import PASSWORD, make_section, make_student, make_teacher, make_user, open_school
 from workflow.models import AuditEvent, WorkItem
 from workflow.services import WorkflowError, create_item, submit
+
+NEW_PASSWORD = f"N-{secrets.token_urlsafe(18)}"
 
 UserModel = get_user_model()
 
@@ -545,6 +548,11 @@ class IsolationTests(PhaseCase):
                 count=0,
             )
 
+        def ai_usage_row(school, mark):
+            from school.models import AiUsage
+
+            return AiUsage.objects.create(school=school, month=timezone.localdate().replace(day=1))
+
         def privacy_notice_row(school, mark):
             from school.models import PrivacyNotice
 
@@ -661,6 +669,7 @@ class IsolationTests(PhaseCase):
             notification_delivery_row,
             notification_preference_row,
             notification_email_cap_counter_row,
+            ai_usage_row,
             privacy_notice_row,
             consent_record_row,
             data_export_job_row,
@@ -800,8 +809,8 @@ class PasswordTests(PhaseCase):
             reverse("password_change"),
             {
                 "old_password": PASSWORD,
-                "new_password1": "fresh-word-2026",
-                "new_password2": "fresh-word-2026",
+                "new_password1": NEW_PASSWORD,
+                "new_password2": NEW_PASSWORD,
             },
         )
         self.assertEqual(response.status_code, 302)

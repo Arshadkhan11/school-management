@@ -21,7 +21,11 @@ STRINGS = {
     "purpose_whatsapp_label": "WhatsApp updates (optional)",
     "purpose_whatsapp_help": "Short updates on WhatsApp if the school turns this on later. Off by default.",
     "purpose_ai_label": "AI features (optional)",
-    "purpose_ai_help": "Helpful suggestions that use school information. Off by default. Not used yet.",
+    "purpose_ai_help": (
+        "If the school turns this on, teachers can ask an AI helper about the records they already see. "
+        "Your child's name, attendance, marks and leave dates may then be sent to the AI company "
+        "(Anthropic) to write the answer. Off by default. Nothing is sent unless you agree."
+    ),
     "accept_button": "I have read this and I agree",
     "history_heading": "Your consent history",
     "withdraw_optional": "Turn off",
@@ -33,6 +37,9 @@ STRINGS = {
     "given_by_note": "Consent is given by the parent or guardian, not by the child.",
 }
 
+
+# Change this whenever the text below changes, so schools can publish it and parents choose again.
+NOTICE_VERSION = "1.1-draft"
 
 DEFAULT_NOTICE_BODY = """\
 DRAFT — to be reviewed by the school's lawyer. This is not legal advice.
@@ -52,6 +59,8 @@ Students under 18 do not get their own login. A parent or guardian agrees on the
 Choices
 The core school service is needed to use the app for your child.
 Optional choices (such as WhatsApp or AI features) stay off unless you turn them on.
+If you agree to AI features, a teacher's question about your child may be answered with help from an
+AI company (Anthropic). It receives your child's name, attendance, marks and leave dates for that answer.
 
 How long we keep information
 The school and the software keep records while the school uses the service, and for a retention period

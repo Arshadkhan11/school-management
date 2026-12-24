@@ -9,14 +9,16 @@
   </div>
 
   {% if errors %}
-    <ul class="form-errors">{% for err in errors %}<li>{{ err }}</li>{% endfor %}</ul>
+    <ul class="form-errors" role="alert">{% for err in errors %}<li>{{ err }}</li>{% endfor %}</ul>
   {% endif %}
 
-  <form method="post" class="stack-form">
+  <form method="post" class="stack-form form-card">
     {% csrf_token %}
-    <label>From <input type="date" name="from_date" required></label>
-    <label>To <input type="date" name="to_date" required></label>
-    <label>Reason <textarea name="reason" rows="4" required></textarea></label>
+    <div class="field-two">
+      <label>From <input type="date" name="from_date" value="{{ request.POST.from_date }}" required></label>
+      <label>To <input type="date" name="to_date" value="{{ request.POST.to_date }}" required></label>
+    </div>
+    <label>Reason <textarea name="reason" rows="4" required>{{ request.POST.reason }}</textarea></label>
     <div class="mark-actions">
       <button type="submit" class="btn btn-primary">Submit</button>
       <a class="btn btn-secondary" href="{% url 'leave' %}">Cancel</a>

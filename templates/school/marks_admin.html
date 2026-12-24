@@ -2,7 +2,7 @@
 {% block title %}Results setup · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Results setup" lede="Exams, grade bands, report cards, and parent release." only %}
-  <p><a href="{% url 'marks_office' %}">Class result sheets</a> · <a href="{% url 'marks_review' %}">Review queue</a></p>
+  <p class="link-row"><a class="text-link" href="{% url 'marks_office' %}">Class result sheets</a> <a class="text-link" href="{% url 'marks_review' %}">Review queue</a></p>
 
   <section class="dash-section">
     <h2 class="section-title">Exams</h2>
@@ -73,7 +73,7 @@
       <button class="btn btn-secondary" type="submit">Save pass mark</button>
     </form>
     <div class="data-table-wrap" style="margin-top:1rem">
-      <table class="data-table">
+      <table class="data-table is-compact">
         <thead><tr><th>Code</th><th>Min %</th><th>Max %</th></tr></thead>
         <tbody>
           {% for band in bands %}
@@ -109,7 +109,7 @@
         <label>Academic year <input name="academic_year" required></label>
         <label>Term <input name="term" required></label>
         <label>Release at <input type="datetime-local" name="release_at"></label>
-        <label><input type="checkbox" name="release_now" value="1"> Release now</label>
+        <label class="check"><input type="checkbox" name="release_now" value="1"> Release now</label>
         <button class="btn btn-primary" type="submit">Set release</button>
       </form>
     {% endif %}

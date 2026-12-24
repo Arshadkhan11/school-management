@@ -14,6 +14,15 @@ def strings(language: str = "en") -> dict:
     return dict(mod.STRINGS)
 
 
+def default_notice_version(language: str = "en") -> str:
+    lang = (language or "en").split("-")[0].lower()
+    try:
+        mod = import_module(f"school.i18n.privacy_{lang}")
+    except ModuleNotFoundError:
+        mod = import_module("school.i18n.privacy_en")
+    return mod.NOTICE_VERSION
+
+
 def default_notice_body(language: str = "en") -> str:
     lang = (language or "en").split("-")[0].lower()
     try:

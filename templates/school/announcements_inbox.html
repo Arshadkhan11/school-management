@@ -9,15 +9,9 @@
   </div>
 
   {% if announcements %}
-    <ul class="stack-list">
+    <ul class="row-list">
       {% for a in announcements %}
-        <li>
-          <a href="{% url 'announcement_detail' a.pk %}">
-            <strong>{{ a.title }}</strong>
-            {% if a.pk in unread_ids %}<span class="badge">Unread</span>{% endif %}
-          </a>
-          <p class="muted">{% if a.publish_at %}{{ a.publish_at|date:"j M Y" }}{% endif %}</p>
-        </li>
+        <li><a class="row-link" href="{% url 'announcement_detail' a.pk %}"><span class="row-main"><strong>{{ a.title }}</strong><span class="stat-subtitle">{% if a.publish_at %}{{ a.publish_at|date:"j M Y" }}{% endif %}</span></span>{% if a.pk in unread_ids %}<span class="chip chip-info">Unread</span>{% endif %}</a></li>
       {% endfor %}
     </ul>
   {% else %}

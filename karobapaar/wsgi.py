@@ -14,6 +14,10 @@ os.environ.setdefault("DJANGO_SETTINGS_MODULE", "karobapaar.settings")
 
 _log = logging.getLogger("karobapaar.request")
 
+# Our own server always sets ALLOWED_HOSTS. There a crash must look like a crash, so the
+# deploy checks notice it and go back to the last version.
+_SHOW_FALLBACK = not os.environ.get("ALLOWED_HOSTS", "").strip()
+
 
 def _safe_root_response(environ, start_response):
     """Last-resort / and /login when Django fails to boot (still includes a form)."""
@@ -61,6 +65,8 @@ try:
     _django_app = get_wsgi_application()
 except Exception:  # noqa: BLE001 — publish health check must still get a response
     _log.exception("wsgi_django_boot_failed")
+    if not _SHOW_FALLBACK:
+        raise
     _django_app = None
 
 
@@ -74,6 +80,6 @@ def application(environ, start_response):
         return _django_app(environ, start_response)
     except Exception:  # noqa: BLE001
         _log.exception("wsgi_request_failed")
-        if method == "GET" and (path in ("/", "") or path.rstrip("/") == "/login"):
+        if _SHOW_FALLBACK and method == "GET" and (path in ("/", "") or path.rstrip("/") == "/login"):
             return _safe_root_response(environ, start_response)
         raise

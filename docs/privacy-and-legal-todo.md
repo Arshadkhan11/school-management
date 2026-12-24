@@ -15,11 +15,12 @@ Nothing in the app, these docs, or the DRAFT privacy text is legal advice. The s
 | --- | --- | --- |
 | Privacy notice text | **DRAFT** — banner says so in-app | Versioned per school; English first; Hindi/Kannada files ready later |
 | Consent wording and purposes | **DRAFT** | Core required; WhatsApp / AI optional, default off |
+| AI helper for teachers | Built, **off by default** | Sends names, attendance, marks and leave dates of consenting children to Anthropic (USA). Confirm the consent wording, cross-border transfer, and Anthropic's retention terms before any real school uses it |
 | Data processing agreement (DPA) with the school | **Not in app** — document externally | Roles of school vs processor |
 | Terms of use / subscription terms | **Not in app** — document externally | Contract end, liability, support |
 | Retention period | Configured as `DATA_RETENTION_DAYS` (default **365**) | Backups age out with `BACKUP_RETENTION_DAYS` (default **14**) |
 | Child data / under-18 logins | Product rule: parents/guardians only in this phase | Confirm against applicable law for the school |
-| Cross-border storage / subprocessors | Ops decision | List hosting and email (e.g. SES) for the DPA |
+| Cross-border storage / subprocessors | Ops decision | List hosting and email (Brevo) for the DPA |
 | Data subject request process | In-app tools for export/delete (tech team) | Confirm timelines and school-office handoff |
 
 ## What is a draft

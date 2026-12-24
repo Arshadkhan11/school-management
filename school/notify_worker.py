@@ -144,8 +144,8 @@ def process_one(delivery: NotificationDelivery) -> str:
 
             token = unsubscribe_token(recipient, notification.event_type)
             path = reverse("notify_unsubscribe", args=[token])
-            base = getattr(settings, "NOTIFY_PUBLIC_BASE_URL", "") or ""
-            unsub = f"\n\nUnsubscribe: {base}{path}" if base else f"\n\nUnsubscribe path: {path}"
+            # The school's own address, same as password reset links.
+            unsub = f"\n\nUnsubscribe: {settings.SCHOOL_URL.format(slug=delivery.school.slug)}{path}"
         except Exception:  # noqa: BLE001
             unsub = ""
 

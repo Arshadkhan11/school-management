@@ -3,13 +3,13 @@
 {% block content %}
   {% include "components/page_header.html" with title=exam.name lede=section.label only %}
   <p class="lede">{{ subject.name }} · Max {{ max_marks }}{% if item %} · Revision {{ item.revision }} · {{ item.get_state_display }}{% endif %}</p>
-  <p><a href="{% url 'results' %}">Back to results</a></p>
+  <p><a class="text-link" href="{% url 'results' %}">Back to results</a></p>
 
   {% if can_edit %}
     <form method="post" class="form-stack">
       {% csrf_token %}
       <div class="data-table-wrap">
-        <table class="data-table">
+        <table class="data-table marks-entry">
           <thead>
             <tr>
               <th scope="col">Roll</th>
@@ -22,16 +22,16 @@
             {% for row in grid %}
               <tr>
                 <td data-label="Roll">{{ row.student.roll_number }}</td>
-                <td data-label="Name">{{ row.student.full_name }}</td>
+                <td data-label="Name" class="cell-strong">{{ row.student.full_name }}</td>
                 <td data-label="Status">
-                  <select name="status_{{ row.student.pk }}">
+                  <select name="status_{{ row.student.pk }}" aria-label="Status for {{ row.student.full_name }}">
                     {% for value, label in statuses %}
                       <option value="{{ value }}"{% if row.status == value %} selected{% endif %}>{{ label }}</option>
                     {% endfor %}
                   </select>
                 </td>
                 <td data-label="Marks">
-                  <input type="number" step="0.01" min="0" max="{{ max_marks }}" name="marks_{{ row.student.pk }}" value="{{ row.marks }}">
+                  <input type="number" inputmode="decimal" aria-label="Marks for {{ row.student.full_name }}" step="0.01" min="0" max="{{ max_marks }}" name="marks_{{ row.student.pk }}" value="{{ row.marks }}">
                 </td>
               </tr>
             {% endfor %}

@@ -75,6 +75,24 @@ def _ensure_hosted_db():
         request_logger.exception("hosted_db_ready_failed")
 
 
+class HealthCheckMiddleware:
+    """Answer /health first, before the host and HTTPS rules.
+
+    Docker and Caddy ask from inside the server, so the host is 127.0.0.1 or app:8000.
+    Those are rightly not in ALLOWED_HOSTS, and the reply says only up or down.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        if request.path == "/health" and request.method in ("GET", "HEAD"):
+            from .views.health import health
+
+            return health(request)
+        return self.get_response(request)
+
+
 class HostedSafeRootMiddleware:
     """On Cursor hosting, redirect / to login without touching the database.
 
@@ -132,7 +150,9 @@ class CloudflareClientIPMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        real_ip = client_ip_from_request(request.META)
+        real_ip = client_ip_from_request(
+            request.META, behind_proxy=settings.BEHIND_OWN_PROXY
+        )
         if real_ip:
             request.META["REMOTE_ADDR"] = real_ip
             request.client_ip = real_ip

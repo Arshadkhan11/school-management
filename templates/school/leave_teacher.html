@@ -14,24 +14,11 @@
   <section class="dash-section">
     <h2 class="section-title">Waiting for you</h2>
     {% if queue %}
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Student</th>
-            <th scope="col">Dates</th>
-            <th scope="col">Reason</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for leave in queue %}
-            <tr>
-              <td><a href="{% url 'leave_detail' leave.pk %}">{{ leave.student.full_name }}</a></td>
-              <td>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</td>
-              <td>{{ leave.reason|truncatechars:60 }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <ul class="row-list">
+      {% for leave in queue %}
+        <li><a class="row-link" href="{% url 'leave_detail' leave.pk %}"><span class="row-main"><strong>{{ leave.student.full_name }}</strong><span class="stat-subtitle">{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</span><span class="stat-subtitle">{{ leave.reason|truncatechars:60 }}</span></span><span class="row-action">Review</span></a></li>
+      {% endfor %}
+    </ul>
     {% else %}
       <p class="muted">No student leave waiting.</p>
     {% endif %}
@@ -40,22 +27,11 @@
   <section class="dash-section">
     <h2 class="section-title">My leave</h2>
     {% if mine %}
-      <table class="data-table">
-        <thead>
-          <tr>
-            <th scope="col">Dates</th>
-            <th scope="col">Status</th>
-          </tr>
-        </thead>
-        <tbody>
-          {% for leave in mine %}
-            <tr>
-              <td><a href="{% url 'leave_detail' leave.pk %}">{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</a></td>
-              <td>{{ leave.get_status_display }}</td>
-            </tr>
-          {% endfor %}
-        </tbody>
-      </table>
+      <ul class="row-list">
+      {% for leave in mine %}
+        <li><a class="row-link" href="{% url 'leave_detail' leave.pk %}"><span class="row-main"><strong>{{ leave.from_date|date:"j M Y" }} – {{ leave.to_date|date:"j M Y" }}</strong></span>{% include "school/_leave_status.html" with leave=leave only %}</a></li>
+      {% endfor %}
+    </ul>
     {% else %}
       <p class="muted">You have not applied for leave.</p>
     {% endif %}

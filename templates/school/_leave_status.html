@@ -1,0 +1,5 @@
+{# Expects leave #}
+{% if leave.status == "approved" %}{% include "components/chip.html" with tone="ready" label=leave.get_status_display only %}
+{% elif leave.status == "rejected" %}{% include "components/chip.html" with tone="problem" label=leave.get_status_display only %}
+{% elif leave.status == "submitted" %}{% include "components/chip.html" with tone="attention" label=leave.get_status_display only %}
+{% else %}{% include "components/chip.html" with tone="later" label=leave.get_status_display only %}{% endif %}

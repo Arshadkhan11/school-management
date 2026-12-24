@@ -12,44 +12,62 @@ SCHEDULE_HOUR="${BACKUP_HOUR_IST:-2}"
 AWS_ENDPOINT_URL="${BACKUP_S3_ENDPOINT:?BACKUP_S3_ENDPOINT is required}"
 export AWS_ACCESS_KEY_ID="${BACKUP_S3_ACCESS_KEY:?BACKUP_S3_ACCESS_KEY is required}"
 export AWS_SECRET_ACCESS_KEY="${BACKUP_S3_SECRET_KEY:?BACKUP_S3_SECRET_KEY is required}"
+export BACKUP_ENCRYPTION_PASSPHRASE
 export AWS_DEFAULT_REGION="${BACKUP_S3_REGION:-blr1}"
 
 log() { printf '%s %s\n' "$(date -Iseconds)" "$*"; }
 
-run_backup() {
-  local stamp tmp enc remote
-  stamp="$(TZ=Asia/Kolkata date +%Y%m%d-%H%M%S)"
-  tmp="$(mktemp)"
-  enc="$(mktemp)"
-  remote="s3://${BACKUP_S3_BUCKET}/postgres/karobapaar-${stamp}.sql.gz.enc"
+case "$BACKUP_ENCRYPTION_PASSPHRASE" in
+  *change-me*) echo "BACKUP_ENCRYPTION_PASSPHRASE is still the example value" >&2; exit 1 ;;
+esac
 
-  log "starting pg_dump"
+store() { aws --endpoint-url "$AWS_ENDPOINT_URL" s3 "$@"; }
+
+# plain file → encrypted file → bucket. The passphrase goes through the environment, not the command line.
+upload_encrypted() {
+  local plain="$1" remote="$2" ok=0
+  openssl enc -aes-256-cbc -pbkdf2 -salt -pass env:BACKUP_ENCRYPTION_PASSPHRASE \
+    -in "$plain" -out "$plain.enc" && store cp "$plain.enc" "$remote" || ok=1
+  rm -f "$plain" "$plain.enc"
+  [[ $ok == 0 ]] && log "uploaded $remote"
+  return $ok
+}
+
+# Drop objects older than retention (best-effort).
+retire_old() {
+  local folder="$1" cutoff key day
+  cutoff="$(date -u -d "@$(( $(date +%s) - RETENTION_DAYS * 86400 ))" +%Y%m%d)"
+  store ls "s3://${BACKUP_S3_BUCKET}/${folder}/" | awk '{print $4}' | while read -r key; do
+    day="$(echo "$key" | sed -n 's/.*karobapaar-\([0-9]\{8\}\).*/\1/p')"
+    if [[ -n "$day" && "$day" < "$cutoff" ]]; then
+      log "retiring s3://${BACKUP_S3_BUCKET}/${folder}/${key}"
+      store rm "s3://${BACKUP_S3_BUCKET}/${folder}/${key}" || true
+    fi
+  done || true
+}
+
+run_backup() {
+  # "|| backup failed" in the loop turns off set -e in here, so each step is checked.
+  local stamp url tmp
+  stamp="$(TZ=Asia/Kolkata date +%Y%m%d-%H%M%S)"
   # Strip SQLAlchemy-style scheme if present; pg_dump wants postgres:// or libpq URL.
-  local url="${DATABASE_URL/postgresql+psycopg:\/\//postgres:\/\/}"
+  url="${DATABASE_URL/postgresql+psycopg:\/\//postgres:\/\/}"
   url="${url/postgresql:\/\//postgres:\/\/}"
 
-  pg_dump --no-owner --no-acl --format=plain "$url" | gzip -9 >"$tmp"
-  openssl enc -aes-256-cbc -pbkdf2 -salt \
-    -pass "pass:${BACKUP_ENCRYPTION_PASSPHRASE}" \
-    -in "$tmp" -out "$enc"
-  rm -f "$tmp"
+  log "starting pg_dump"
+  tmp="$(mktemp)"
+  # A dump that stops half-way must not be stored as if it were a good backup.
+  pg_dump --no-owner --no-acl --format=plain "$url" | gzip -9 >"$tmp" || { rm -f "$tmp"; return 1; }
+  upload_encrypted "$tmp" "s3://${BACKUP_S3_BUCKET}/postgres/karobapaar-${stamp}.sql.gz.enc" || return 1
 
-  aws --endpoint-url "$AWS_ENDPOINT_URL" s3 cp "$enc" "$remote"
-  rm -f "$enc"
-  log "uploaded $remote"
-
-  # Drop objects older than retention (best-effort; Spaces list + delete).
-  cutoff="$(TZ=Asia/Kolkata date -d "-${RETENTION_DAYS} days" +%Y%m%d 2>/dev/null || date -u -d "-${RETENTION_DAYS} days" +%Y%m%d)"
-  aws --endpoint-url "$AWS_ENDPOINT_URL" s3 ls "s3://${BACKUP_S3_BUCKET}/postgres/" \
-    | awk '{print $4}' \
-    | while read -r key; do
-        [[ -z "$key" ]] && continue
-        day="$(echo "$key" | sed -n 's/.*karobapaar-\([0-9]\{8\}\).*/\1/p')"
-        if [[ -n "$day" && "$day" < "$cutoff" ]]; then
-          log "retiring s3://${BACKUP_S3_BUCKET}/postgres/${key}"
-          aws --endpoint-url "$AWS_ENDPOINT_URL" s3 rm "s3://${BACKUP_S3_BUCKET}/postgres/${key}" || true
-        fi
-      done
+  # Announcement attachments.
+  if [[ -d "${BACKUP_MEDIA_DIR:-}" ]]; then
+    tmp="$(mktemp)"
+    tar -C "$BACKUP_MEDIA_DIR" -czf "$tmp" . || { rm -f "$tmp"; return 1; }
+    upload_encrypted "$tmp" "s3://${BACKUP_S3_BUCKET}/media/karobapaar-${stamp}.tar.gz.enc" || return 1
+    retire_old media
+  fi
+  retire_old postgres
 
   if [[ -n "${BACKUP_HEARTBEAT_URL:-}" ]]; then
     curl -fsS -m 10 "$BACKUP_HEARTBEAT_URL" >/dev/null || log "heartbeat ping failed"
