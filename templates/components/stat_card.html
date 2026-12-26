@@ -1,6 +1,6 @@
-{% load humanize %}
+{% load humanize school_tags %}
 <article class="stat-card">
-  <h2>{{ title }}</h2>
+  <h2>{% if icon_name %}<span class="stat-icon">{% icon icon_name %}</span>{% endif %}{{ title }}</h2>
   {% if empty %}
     {% include "components/empty_state.html" with compact=True title=empty_title only %}
   {% elif word %}

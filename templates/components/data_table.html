@@ -15,7 +15,7 @@
       {% for row in rows %}
         <tr>
           {% for pair in row.pairs %}
-            <td data-label="{{ pair.label }}">{{ pair.value }}</td>
+            <td data-label="{{ pair.label }}">{% if pair.label == "Name" %}{% include "components/person.html" with name=pair.value only %}{% else %}{{ pair.value }}{% endif %}</td>
           {% endfor %}
           {% if show_action %}
             <td class="table-action" data-label="Action">

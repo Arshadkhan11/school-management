@@ -2,6 +2,21 @@
 {% block title %}Schools · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Schools" lede="Each school has its own subdomain. Access follows the subscription." action_label="New school" action_url="/platform/schools/new/" %}
+  {% if tiles.0.count %}
+    <nav class="tile-row" aria-label="Filter schools">
+      {% for tile in tiles %}
+        <a class="tile{% if tile.key == chosen %} is-selected{% endif %}" href="?status={{ tile.key }}"{% if tile.key == chosen %} aria-current="true"{% endif %}><strong>{{ tile.count }}</strong><span>{{ tile.label }}</span></a>
+      {% endfor %}
+    </nav>
+    <form class="search-form" method="get">
+      <input type="hidden" name="status" value="{{ chosen }}">
+      <div class="field search-field">
+        <label class="field-label" for="q">Search</label>
+        <input id="q" name="q" type="search" class="field-input" value="{{ query }}" placeholder="School name or short name" autocomplete="off">
+      </div>
+      {% include "components/button.html" with label="Search" variant="secondary" type="submit" only %}
+    </form>
+  {% endif %}
   {% if schools %}
     <div class="data-table-wrap">
       <table class="data-table">
@@ -9,8 +24,9 @@
         <thead>
           <tr>
             <th scope="col">Name</th>
+            <th scope="col">Short name</th>
             <th scope="col">Status</th>
-            <th scope="col">Paid until</th>
+            <th scope="col">Runs until</th>
             <th scope="col">Access</th>
             <th scope="col"><span class="sr-only">Open</span></th>
           </tr>
@@ -18,16 +34,19 @@
         <tbody>
           {% for row in schools %}
             <tr>
-              <td data-label="Name">{{ row.school.name }}</td>
+              <td data-label="Name">{% include "components/person.html" with name=row.school.name only %}</td>
+              <td data-label="Short name">{{ row.school.slug }}</td>
               <td data-label="Status">{{ row.school.get_status_display }}</td>
-              <td data-label="Paid until">{{ row.school.paid_until|default:"—" }}</td>
-              <td data-label="Access">{{ row.access }}</td>
+              <td data-label="Runs until">{{ row.ends|default:"Not set" }}{% if row.ending %} {% if row.days_left < 0 %}{% include "components/chip.html" with tone="problem" label="Past due" only %}{% else %}{% include "components/chip.html" with tone="attention" label="Ending soon" only %}{% endif %}{% endif %}</td>
+              <td data-label="Access">{% include "components/chip.html" with tone=row.access_tone label=row.access only %}</td>
               <td class="table-action" data-label="Open"><a href="{% url 'platform_school' row.school.pk %}">Open</a></td>
             </tr>
           {% endfor %}
         </tbody>
       </table>
     </div>
+  {% elif tiles.0.count %}
+    {% include "components/empty_state.html" with title="No schools match" text="Try another name, or choose All schools." %}
   {% else %}
     {% include "components/empty_state.html" with title="No schools yet" text="Create the first school to give it a subdomain and an admin login." action_label="New school" action_url="/platform/schools/new/" %}
   {% endif %}

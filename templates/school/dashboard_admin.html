@@ -13,27 +13,19 @@
     {% include "components/button.html" with href=add_url label="Add student" only %}
   </div>
 
-  {% include "school/_attention.html" with attention=attention only %}
+  <div class="stat-grid">
+    {% url 'students' as students_url %}
+    {% url 'teachers' as teachers_url %}
+    {% url 'sections' as sections_url %}
+    {% url 'attendance' as attendance_url %}
+    {% include "components/stat_card.html" with title="Students" icon_name="users" value=student_count subtitle="on the roll" link=students_url only %}
+    {% include "components/stat_card.html" with title="Teachers" icon_name="graduation-cap" value=teacher_count subtitle="on the staff list" link=teachers_url only %}
+    {% include "components/stat_card.html" with title="Sections" icon_name="layers" value=section_count subtitle="in the school" link=sections_url only %}
+    {% include "components/stat_card.html" with title="Attendance" icon_name="clipboard-check" value=pending_count subtitle="not sent yet today" link=attendance_url only %}
+  </div>
 
-  <section class="dash-section" aria-labelledby="today-heading">
-    <h2 id="today-heading" class="section-title">Today</h2>
-    <div class="stat-grid">
-      {% url 'attendance' as attendance_url %}
-      {% include "components/stat_card.html" with title="Attendance submission" value=pending_count subtitle="not sent yet" link=attendance_url only %}
-    </div>
-  </section>
-
-  <section class="dash-section" aria-labelledby="roll-heading">
-    <h2 id="roll-heading" class="section-title">On the roll</h2>
-    <div class="stat-grid">
-      {% url 'students' as students_url %}
-      {% url 'teachers' as teachers_url %}
-      {% url 'sections' as sections_url %}
-      {% include "components/stat_card.html" with title="Students" value=student_count subtitle="on the roll" link=students_url only %}
-      {% include "components/stat_card.html" with title="Teachers" value=teacher_count subtitle="on the staff list" link=teachers_url only %}
-      {% include "components/stat_card.html" with title="Sections" value=section_count subtitle="in the school" link=sections_url only %}
-    </div>
-  </section>
-
-  
+  <div class="dash-columns">
+    {% include "school/_attention.html" with attention=attention only %}
+    {% include "school/_attendance_today.html" with rows=rows only %}
+  </div>
 {% endblock %}

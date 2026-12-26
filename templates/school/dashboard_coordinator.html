@@ -7,6 +7,9 @@
   <p class="today">{{ today|date:"l, j F Y" }}</p>
 {% endblock %}
 {% block content %}
-  {% include "school/_attention.html" with attention=attention only %}
+  <div class="dash-columns">
+    {% include "school/_attention.html" with attention=attention only %}
+    {% include "school/_attendance_today.html" with rows=rows only %}
+  </div>
   <p class="link-row"><a class="btn btn-secondary" href="{% url 'attendance_corrections' %}">Open corrections inbox</a> <a class="btn btn-secondary" href="{% url 'timetable' %}">Open timetable</a></p>
 {% endblock %}

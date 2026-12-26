@@ -4,7 +4,7 @@
 {% block content %}
   {% include "components/page_header.html" with title=school.name lede=school.slug %}
   <p class="lede">{{ school.get_status_display }}. Paid until {{ school.paid_until|default:"not set" }}. Access is {{ access }}.</p>
-  <div class="form-stack">
+  <div class="link-row">
     {% if can_pay %}
       <a class="btn btn-primary" href="{% url 'platform_school_pay' school.pk %}">Mark as paid</a>
     {% endif %}
@@ -48,9 +48,9 @@
         {% for person in users %}
           <tr>
             <td data-label="Username">{{ person.username }}</td>
-            <td data-label="Name">{{ person.full_name }}</td>
+            <td data-label="Name">{% include "components/person.html" with name=person.full_name only %}</td>
             <td data-label="Role">{{ person.get_role_display }}</td>
-            <td data-label="Status">{% if person.is_active %}Active{% else %}Inactive{% endif %}</td>
+            <td data-label="Status">{% if person.is_active %}{% include "components/chip.html" with tone="ready" label="Active" only %}{% else %}{% include "components/chip.html" with tone="later" label="Inactive" only %}{% endif %}</td>
             <td class="table-action">
               <form method="post" action="{% url 'platform_user_reset' person.pk %}">{% csrf_token %}<button class="btn btn-secondary" type="submit">Reset password</button></form>
               {% if person.is_active %}
