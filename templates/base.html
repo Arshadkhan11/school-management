@@ -32,6 +32,13 @@
             <p class="today">{{ today|date:"l, j F Y" }}</p>
           {% endblock %}
         </div>
+        {% if user.role == "admin" and user.school %}
+          <form class="top-search" method="get" action="{% url 'students' %}" role="search">
+            {% icon "search" css="icon icon-sm" %}
+            <label class="sr-only" for="top-q">Find a student</label>
+            <input id="top-q" name="q" type="search" placeholder="Find a student" autocomplete="off">
+          </form>
+        {% endif %}
         <div class="topbar-right">
           {% if user.school and not user.is_platform_user %}
             {% include "school/_notification_bell.html" with unread=notification_unread %}

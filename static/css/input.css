@@ -12,7 +12,7 @@
 
 @layer base {
   html {
-    font-size: 16px;
+    font-size: 15px;
   }
 
   body {
@@ -52,7 +52,6 @@
     outline-offset: 2px;
   }
 
-  .sidebar a:focus-visible,
   .bottom-nav a:focus-visible,
   .bottom-nav summary:focus-visible {
     outline-color: #f47221;
@@ -138,8 +137,8 @@
 
   .role-label {
     margin: 0.35rem 1.5rem 0.35rem;
-    color: rgba(255, 255, 255, 0.78);
-    font-size: 0.9rem;
+    color: #46586c;
+    font-size: max(12px, 0.9rem);
     font-weight: 500;
     letter-spacing: 0;
   }
@@ -148,7 +147,7 @@
     overflow: auto;
     padding: 0.35rem 0 1.5rem;
     scrollbar-width: thin;
-    scrollbar-color: rgba(255, 255, 255, 0.3) transparent;
+    scrollbar-color: #cfdae6 transparent;
   }
 
   .nav-link {
@@ -158,8 +157,8 @@
     min-height: 44px;
     margin: 0.1rem 0.75rem;
     padding: 0.4rem 0.9rem;
-    border-radius: 999px;
-    color: rgba(255, 255, 255, 0.88);
+    border-radius: 0.65rem;
+    color: #33475c;
     text-decoration: none;
     font-weight: 500;
   }
@@ -175,7 +174,7 @@
     border-radius: 999px;
     background: #f47221;
     color: #0a233f;
-    font-size: 0.75rem;
+    font-size: max(11px, 0.75rem);
     font-weight: 800;
   }
 
@@ -190,12 +189,12 @@
   }
 
   .nav-link:hover {
-    background: rgba(255, 255, 255, 0.1);
-    color: #fff;
+    background: #f1f5fa;
+    color: #0a233f;
   }
 
   .nav-link.is-active {
-    background: #fff;
+    background: #ffe9d9;
     color: #0a233f;
     font-weight: 600;
   }
@@ -221,7 +220,7 @@
     border-radius: 999px;
     background: #f47221;
     color: #0a233f;
-    font-size: 0.7rem;
+    font-size: max(11px, 0.7rem);
     font-weight: 800;
     line-height: 1.15rem;
     text-align: center;
@@ -288,12 +287,12 @@
   .greeting {
     font-family: "DM Sans", "Segoe UI", sans-serif;
     font-weight: 600;
-    font-size: 1.35rem;
+    font-size: 1.1rem;
     letter-spacing: -0.02em;
   }
 
   h1.greeting {
-    font-size: 1.75rem;
+    font-size: 1.4rem;
     letter-spacing: -0.03em;
   }
 
@@ -308,7 +307,7 @@
   }
 
   .today {
-    font-size: 0.92rem;
+    font-size: max(12px, 0.92rem);
     margin-top: 0.15rem;
   }
 
@@ -380,7 +379,7 @@
     z-index: 40;
     background: #fff;
     border: 1px solid #dbe4ee;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     min-width: 14rem;
     max-width: calc(100vw - 1.5rem);
     padding: 0.5rem;
@@ -399,7 +398,7 @@
 
   .menu-id span {
     color: #46586c;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
   }
 
   .menu-panel a,
@@ -452,7 +451,7 @@
     align-items: center;
     justify-content: center;
     gap: 0.1rem;
-    font-size: 0.75rem;
+    font-size: max(11px, 0.75rem);
     font-weight: 600;
     line-height: 1.15;
     text-align: center;
@@ -482,7 +481,7 @@
     background: #fff;
     color: #0a233f;
     border: 1px solid #dbe4ee;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     min-width: 14rem;
     max-width: calc(100vw - 1rem);
     padding: 0.5rem;
@@ -517,7 +516,7 @@
 
   .page-header h1,
   .page-title {
-    font-size: 2rem;
+    font-size: 1.5rem;
     font-weight: 600;
     letter-spacing: -0.03em;
   }
@@ -533,7 +532,7 @@
 
   .section-title,
   .subsection-title {
-    font-size: 1.3rem;
+    font-size: 1.1rem;
     font-weight: 600;
     margin-bottom: 0.75rem;
   }
@@ -559,7 +558,7 @@
   .swatch {
     background: #fff;
     border: 1px solid #dbe4ee;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
   }
 
   .stat-card {
@@ -568,19 +567,19 @@
     display: flex;
     flex-direction: column;
     align-items: flex-start;
-    min-height: 9rem;
+    min-height: 0;
   }
 
   .stat-card h2,
   .summary-card h2 {
-    font-size: 1.05rem;
+    font-size: 0.95rem;
     font-weight: 600;
   }
 
   .stat-value {
     font-family: "DM Sans", "Segoe UI", sans-serif;
-    font-size: 3rem;
-    line-height: 1.05;
+    font-size: 1.9rem;
+    line-height: 1.1;
     font-weight: 600;
     color: #0a233f;
     margin-top: 0.35rem;
@@ -624,7 +623,7 @@
 
   .summary-card dt {
     color: #46586c;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
   }
 
   .summary-card dd {
@@ -643,8 +642,8 @@
     justify-content: center;
     gap: 0.5rem;
     min-height: 44px;
-    padding: 0.6rem 1.25rem;
-    border-radius: 999px;
+    padding: 0.55rem 1.1rem;
+    border-radius: 0.7rem;
     font-weight: 600;
     font-size: 1rem;
     line-height: 1.2;
@@ -691,17 +690,17 @@
     display: inline-flex;
     align-items: center;
     gap: 0.4rem;
-    min-height: 2rem;
-    padding: 0.2rem 0.7rem 0.2rem 0.55rem;
+    min-height: 1.65rem;
+    padding: 0.1rem 0.6rem 0.1rem 0.5rem;
     border-radius: 999px;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
     font-weight: 600;
   }
 
   .chip::before {
     content: "";
-    width: 0.55rem;
-    height: 0.55rem;
+    width: 0.4rem;
+    height: 0.4rem;
     border-radius: 999px;
     background: currentColor;
   }
@@ -737,7 +736,7 @@
     gap: 0.75rem;
     align-items: flex-start;
     padding: 0.95rem 1.15rem;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     margin-bottom: 1rem;
   }
 
@@ -835,7 +834,7 @@
   }
 
   .field-help {
-    font-size: 0.95rem;
+    font-size: max(12px, 0.95rem);
   }
 
   .form-stack {
@@ -950,7 +949,7 @@
     margin: 0;
     padding: 0.9rem 1.1rem;
     border: 1px solid #dbe4ee;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     background: #fff;
   }
 
@@ -1126,7 +1125,7 @@
     margin: 0 0 1rem;
     padding: 0.95rem 1.15rem;
     max-width: 40rem;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     background: #ffe4e6;
     color: #9f1239;
     font-weight: 600;
@@ -1154,13 +1153,13 @@
   }
 
   .stack > h1 {
-    font-size: 2rem;
+    font-size: 1.5rem;
     letter-spacing: -0.03em;
   }
 
   .stack > h2 {
     margin-top: 0.75rem;
-    font-size: 1.3rem;
+    font-size: 1.1rem;
   }
 
   .stack > .lede {
@@ -1226,9 +1225,14 @@
     color: #9f1239;
   }
 
+  .table-action form {
+    display: inline-block;
+  }
+
+  .table-action form + form,
   .table-action a + a,
   .table-action a + form {
-    margin-left: 1rem;
+    margin-left: 0.5rem;
   }
 
   .link-list {
@@ -1265,7 +1269,7 @@
   .stack-item {
     padding: 1.4rem;
     border: 1px solid #dbe4ee;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
     background: #fff;
   }
 
@@ -1285,13 +1289,13 @@
     margin: 0 0 1.25rem;
     padding: 1.4rem;
     border: 1px solid #dbe4ee;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
     background: #fff;
   }
 
   .detail-list dt {
     color: #46586c;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
   }
 
   .detail-list dd {
@@ -1305,7 +1309,7 @@
     max-width: 48rem;
     padding: 0.4rem 1.4rem;
     border: 1px solid #dbe4ee;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
     background: #fff;
   }
 
@@ -1353,7 +1357,7 @@
     gap: 0.2rem;
     max-width: 48rem;
     padding: 1.4rem;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
     background: #ffe6d3;
   }
 
@@ -1399,7 +1403,7 @@
     min-height: 6rem;
     padding: 0.9rem 1.1rem;
     border: 1px solid #6b7f95;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     background: #fff;
     resize: vertical;
   }
@@ -1417,7 +1421,7 @@
     min-height: 2.75rem;
     padding: 0.4rem 0.9rem;
     border: 1px solid #6b7f95;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     background: #fff;
     text-align: left;
     cursor: pointer;
@@ -1434,7 +1438,7 @@
 
   .ask-text {
     padding: 1.15rem;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
     background: #fff;
     border: 1px solid #dbe4ee;
     white-space: pre-line;
@@ -1467,7 +1471,7 @@
     -webkit-overflow-scrolling: touch;
     background: #fff;
     border: 1px solid #dbe4ee;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
   }
 
   .data-table-wrap.is-short {
@@ -1485,9 +1489,9 @@
     position: sticky;
     top: 0;
     z-index: 1;
-    background: #fff;
+    background: #f1f5fa;
     text-align: left;
-    font-size: 0.92rem;
+    font-size: max(12px, 0.92rem);
     padding: 0.9rem 1rem;
     box-shadow: inset 0 -1px 0 #cfdae6;
     font-weight: 600;
@@ -1594,7 +1598,7 @@
 
   .swatch p {
     padding: 0.75rem 0.85rem 0.9rem;
-    font-size: 0.92rem;
+    font-size: max(12px, 0.92rem);
   }
 
   .swatch-chip {
@@ -1644,7 +1648,7 @@
 
   .auth-card h1 {
     margin-top: 0.75rem;
-    font-size: 2rem;
+    font-size: 1.6rem;
     letter-spacing: -0.03em;
   }
 
@@ -1692,14 +1696,14 @@
     padding: 0.4rem 1rem;
     border-radius: 1rem;
     background: rgba(255, 255, 255, 0.88);
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
     text-align: center;
   }
 
   .is-home .topbar {
     margin: 0.75rem 0.75rem 0;
     padding: 1.1rem 1.1rem 1.1rem 1.25rem;
-    border-radius: 1.5rem;
+    border-radius: 0.9rem;
   }
 
   .is-home .topbar .today {
@@ -1716,6 +1720,212 @@
     border-radius: 999px;
     background: #fff;
     color: #0a233f;
+  }
+
+  .nav-heading {
+    margin: 0.7rem 1.5rem 0.15rem;
+    color: #5a6b7e;
+    font-size: max(12px, 0.8rem);
+    font-weight: 500;
+  }
+
+  .top-search {
+    display: none;
+  }
+
+  .person {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+  }
+
+  .face {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 999px;
+    color: #0a233f;
+    font-size: max(11px, 0.78rem);
+    font-weight: 600;
+  }
+
+  .stat-card h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+  }
+
+  .stat-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.1rem;
+    height: 2.1rem;
+    border-radius: 0.6rem;
+    background: #fff;
+  }
+
+  /* In a table a red button on every row shouts, so it is outlined there. */
+  .data-table .btn-danger {
+    background: #fff;
+    border-color: #d9a3b1;
+    color: #9f1239;
+  }
+
+  .data-table .btn-danger:hover {
+    background: #ffe4e6;
+    border-color: #9f1239;
+  }
+
+  .content > h2:where(:not([class])) {
+    margin: 1.75rem 0 0.5rem;
+    font-size: 1.1rem;
+  }
+
+  .dash-columns {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.25rem;
+    margin-top: 1.25rem;
+  }
+
+  .dash-columns .dash-section + .dash-section {
+    margin-top: 0;
+  }
+
+  .panel {
+    padding: 1.1rem 1.2rem;
+    border: 1px solid #dbe4ee;
+    border-radius: 0.9rem;
+    background: #fff;
+  }
+
+  .panel-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 1rem;
+  }
+
+  .panel .row-list {
+    gap: 0;
+  }
+
+  .panel .row-link {
+    padding: 0.6rem 0.25rem;
+    border: 0;
+    border-bottom: 1px solid #e6edf5;
+    border-radius: 0;
+  }
+
+  .panel li:last-child .row-link,
+  .board li:last-child a {
+    border-bottom: 0;
+  }
+
+  .board {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .board a {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 0.2rem 1rem;
+    min-height: 48px;
+    padding: 0.45rem 0.25rem;
+    border-bottom: 1px solid #e6edf5;
+    color: inherit;
+    text-decoration: none;
+  }
+
+  .board a:hover {
+    background: #f3f8fe;
+  }
+
+  .board-name {
+    display: grid;
+    line-height: 1.35;
+  }
+
+  .board-name .muted,
+  .board-count {
+    font-size: max(12px, 0.88rem);
+  }
+
+  .board .chip {
+    grid-row: 1;
+    grid-column: 2;
+  }
+
+  .board progress {
+    grid-column: 1;
+    width: 100%;
+    height: 6px;
+    border: 0;
+    border-radius: 99px;
+    background: #ffd0ae;
+    overflow: hidden;
+    -webkit-appearance: none;
+    appearance: none;
+  }
+
+  .board progress::-webkit-progress-bar {
+    background: #ffd0ae;
+  }
+
+  .board progress::-webkit-progress-value {
+    background: #3f9d68;
+  }
+
+  .board progress::-moz-progress-bar {
+    background: #3f9d68;
+  }
+
+  .board-count {
+    justify-self: end;
+    color: #46586c;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .tile-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(9.5rem, 1fr));
+    gap: 0.75rem;
+    margin-bottom: 1.1rem;
+  }
+
+  .tile {
+    display: grid;
+    gap: 0.1rem;
+    padding: 0.85rem 1rem;
+    border: 1px solid #dbe4ee;
+    border-radius: 0.9rem;
+    background: #fff;
+    color: #46586c;
+    text-decoration: none;
+  }
+
+  .tile strong {
+    color: #0a233f;
+    font-size: 1.5rem;
+    font-weight: 600;
+    line-height: 1.2;
+  }
+
+  .tile:hover {
+    border-color: #9db3ca;
+  }
+
+  .tile.is-selected {
+    border-color: #0a233f;
+    box-shadow: inset 0 0 0 1px #0a233f;
   }
 
   .is-home .stat-grid > :nth-child(3n + 1) {
@@ -1760,7 +1970,7 @@
   .app .site-footer {
     margin-top: 2.5rem;
     color: #46586c;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
   }
 
   .lede + .summary-card,
@@ -1826,7 +2036,7 @@
 
   .demo-box dt {
     font-weight: 700;
-    font-size: 0.85rem;
+    font-size: max(12px, 0.85rem);
   }
 
   .demo-box dd {
@@ -1834,6 +2044,13 @@
     overflow-wrap: anywhere;
   }
 }
+
+/* Kept outside the layer: these class names are made while the page runs, so the build cannot see them. */
+.face-1 { background: #d9e9fb; }
+.face-2 { background: #ffe1cc; }
+.face-3 { background: #d6f1df; }
+.face-4 { background: #fdeec4; }
+.face-5 { background: #e4e2f8; }
 
 /* Kept outside the layer: the class name comes from the greeting, so the build cannot see it. */
 .sky-good-afternoon {
@@ -1856,8 +2073,8 @@
     position: fixed;
     inset: 0 auto 0 0;
     width: 240px;
-    background: linear-gradient(#0a233f 55%, #123a68);
-    color: #fff;
+    background: #fff;
+    border-right: 1px solid #dbe4ee;
     z-index: 20;
   }
 
@@ -1908,7 +2125,7 @@
 
   .is-home h1.greeting,
   .is-home .greeting {
-    font-size: 2rem;
+    font-size: 1.5rem;
     letter-spacing: -0.03em;
   }
 
@@ -1998,7 +2215,7 @@
   .data-table:where(:not(.is-compact)) tr {
     background: #fff;
     border: 1px solid #dbe4ee;
-    border-radius: 1.25rem;
+    border-radius: 0.8rem;
     margin-bottom: 0.75rem;
     padding: 0.75rem 1.1rem;
   }
@@ -2019,7 +2236,7 @@
     flex: 0 1 auto;
     color: #46586c;
     font-weight: 700;
-    font-size: 0.9rem;
+    font-size: max(12px, 0.9rem);
   }
 
   .data-table:where(:not(.is-compact)) td.table-action {
@@ -2045,7 +2262,7 @@
   -webkit-overflow-scrolling: touch;
   background: #fff;
   border: 1px solid #dbe4ee;
-  border-radius: 1.5rem;
+  border-radius: 0.9rem;
   max-width: 100%;
 }
 
@@ -2058,7 +2275,7 @@
   text-align: center;
   white-space: nowrap;
   padding: 0.45rem 0.35rem;
-  font-size: 0.85rem;
+  font-size: max(12px, 0.85rem);
 }
 
 .report-grid th:first-child,
@@ -2220,7 +2437,7 @@
   padding: 1rem 1.2rem;
   background: #fff;
   border: 1px solid #dbe4ee;
-  border-radius: 1.25rem;
+  border-radius: 0.8rem;
   min-width: 0;
 }
 
@@ -2265,14 +2482,14 @@
   overflow-x: auto;
   background: #fff;
   border: 1px solid #dbe4ee;
-  border-radius: 1.5rem;
+  border-radius: 0.9rem;
 }
 
 .tt-grid {
   width: 100%;
   border-collapse: collapse;
   text-align: left;
-  font-size: 0.92rem;
+  font-size: max(12px, 0.92rem);
 }
 
 .tt-grid th,
@@ -2452,7 +2669,7 @@ a.tt-cell:hover {
 }
 
 .att-calendar th {
-  font-size: 0.85rem;
+  font-size: max(12px, 0.85rem);
   text-align: center;
 }
 
@@ -2474,7 +2691,7 @@ a.tt-cell:hover {
 
 .att-word {
   display: block;
-  font-size: 0.72rem;
+  font-size: max(11px, 0.72rem);
   line-height: 1.2;
 }
 
@@ -2736,7 +2953,7 @@ a.tt-cell:hover {
   .is-compact td {
     padding-left: 0.65rem;
     padding-right: 0.65rem;
-    font-size: 0.92rem;
+    font-size: max(12px, 0.92rem);
   }
 
   .is-compact td {
@@ -2753,11 +2970,138 @@ a.tt-cell:hover {
 
   .is-home h1.greeting,
   .is-home .greeting {
-    font-size: 1.5rem;
+    font-size: 1.35rem;
   }
 
   .topbar .user-short {
     display: none;
+  }
+}
+
+/* Desk sizes: the portal is a working tool, so text and rows are compact. */
+@media (min-width: 768px) {
+  html {
+    font-size: 14px;
+  }
+
+  .dash-columns {
+    margin-top: 1.5rem;
+  }
+
+  .is-home .stat-grid:has(> :nth-child(4)) {
+    grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  }
+
+  .is-home .topbar {
+    padding-block: 1.1rem;
+  }
+}
+
+@media (min-width: 1100px) {
+  .dash-columns:has(.board) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+    align-items: start;
+  }
+
+  .top-search {
+    position: relative;
+    display: block;
+    flex: 0 1 19rem;
+    margin-left: auto;
+    color: #46586c;
+  }
+
+  .top-search .icon {
+    position: absolute;
+    top: 50%;
+    left: 0.75rem;
+    transform: translateY(-50%);
+  }
+
+  .top-search input {
+    width: 100%;
+    height: 38px;
+    padding: 0 0.75rem 0 2.3rem;
+    border: 1px solid #6b7f95;
+    border-radius: 0.7rem;
+    background: #fff;
+    color: #0a233f;
+  }
+
+  .top-search input::placeholder {
+    color: #46586c;
+    opacity: 1;
+  }
+}
+
+/* With a mouse, controls can be shorter. Touch screens keep the full 44px. */
+@media (min-width: 1024px) and (pointer: fine) {
+  .nav-link,
+  .btn,
+  .mark-toolbar .btn,
+  .field-input,
+  .text-link,
+  .stat-link,
+  .table-action a,
+  .pager a,
+  .pager span,
+  .child-tab,
+  .link-list a,
+  .mark-choices label,
+  .choice-list label,
+  .menu-panel a,
+  .menu-panel button,
+  .content td > a:where(:not([class])),
+  .content select:where(:not(.field-input)),
+  .content input:where(:not(.field-input, [type="checkbox"], [type="radio"], [type="file"], [type="hidden"])) {
+    min-height: 36px;
+  }
+
+  .nav-link {
+    min-height: 31px;
+    gap: 0.65rem;
+    margin-block: 0;
+    padding-block: 0.15rem;
+  }
+
+  .nav-link .icon {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
+
+  .data-table .btn {
+    min-height: 32px;
+    padding: 0.3rem 0.75rem;
+  }
+
+  .field-input,
+  .btn {
+    padding-block: 0.4rem;
+  }
+
+  .row-link {
+    min-height: 46px;
+  }
+}
+
+/* Four totals sit two across on phones, so what needs attention stays near the top. */
+@media (max-width: 767px) {
+  .is-home .stat-grid:has(> :nth-child(4)) {
+    grid-template-columns: 1fr 1fr;
+    gap: 0.75rem;
+  }
+
+  .is-home .stat-grid:has(> :nth-child(4)) .stat-card {
+    padding: 0.9rem 0.95rem 0.3rem;
+  }
+}
+
+/* iPhones zoom in on any box with text under 16px, so typing boxes keep it. */
+@media (max-width: 767px) {
+  input,
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }
 

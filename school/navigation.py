@@ -238,6 +238,17 @@ PLATFORM = (
     NavItem("Audit", "platform_audit", "clipboard-check", "Audit"),
 )
 
+# Long side menus are split into short, named groups. Short menus stay as one list.
+GROUPS = (
+    ("", ("home", "ask_ai")),
+    ("People", ("my_classes", "students", "parents", "teachers", "school_users")),
+    ("Classes", ("sections", "timetable", "substitutions", "school_calendar")),
+    ("Attendance", ("attendance", "attendance_corrections", "leave", "attendance_report_picker")),
+    ("Results and notices", ("results", "announcements", "consent_office")),
+    ("Setup", ("settings", "workflow_sandbox", "styleguide")),
+)
+GROUPED_FROM = 10
+
 CATALOG = {
     User.Role.ADMIN: ADMIN,
     User.Role.COORDINATOR: COORDINATOR,
@@ -310,6 +321,20 @@ def pending_corrections_badge(user):
     return pending_corrections(user.school).count()
 
 
+def _grouped(items):
+    """Items in group order; the first of each group carries the heading."""
+    if len(items) < GROUPED_FROM:
+        return items
+    by_name = {item["url_name"]: item for item in items}
+    ordered = []
+    for heading, names in GROUPS:
+        found = [by_name.pop(name) for name in names if name in by_name]
+        if found and heading:
+            found[0]["heading"] = heading
+        ordered.extend(found)
+    return ordered + list(by_name.values())
+
+
 def navigation_for(user, request):
     catalog = list(CATALOG.get(user.role, ()))
     if user.role == User.Role.TEACHER:
@@ -344,4 +369,4 @@ def navigation_for(user, request):
     if user.is_platform_user or (user.role == User.Role.ADMIN and _show_dev_tools(user)):
         more_names.extend(["workflow_sandbox", "styleguide"])
     more = [by_name[name] for name in more_names if name in by_name]
-    return items, bottom, more
+    return _grouped(items), bottom, more

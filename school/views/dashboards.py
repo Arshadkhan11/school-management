@@ -69,10 +69,9 @@ def home(request):
     raise PermissionDenied
 
 
-def _management_dashboard(request):
-    """Read-only board of today's attendance status across sections."""
-    day = school_today()
-    sections = list(sections_for_day(request.user.school))
+def _attendance_board(school, day):
+    """Today's attendance status for every section, with how many still need attention."""
+    sections = list(sections_for_day(school))
     live_map = {
         item.section_id: item
         for item in WorkItem.objects.filter(
@@ -110,12 +109,16 @@ def _management_dashboard(request):
         cover_label = ""
         if item is not None and item.is_cover and item.submitted_at:
             cover_label = item.cover_label
+        counts = tally(live or open_item)
+        here = counts["present"] + counts["late"]
         rows.append(
             {
                 "section": section,
                 "status": status["label"],
                 "tone": status["tone"],
-                "counts": tally(live or open_item),
+                "counts": counts,
+                "here": here,
+                "marked": here + counts["absent"],
                 "missing_after_cutoff": status.get("missing_after_cutoff", False),
                 "submitted_after_cutoff": submitted_after_cutoff(item),
                 "submitted_by": item.submitted_by if item and item.submitted_at else None,
@@ -124,21 +127,27 @@ def _management_dashboard(request):
                 "url": reverse("attendance_section", args=[section.pk]),
             }
         )
+    return {"rows": rows, "waiting": waiting, "missing_after": missing_after}
+
+
+def _management_dashboard(request):
+    """Read-only board of today's attendance status across sections."""
+    day = school_today()
     return render(
         request,
         "school/dashboard_management.html",
-        {
-            "day": day,
-            "rows": rows,
-            "waiting": waiting,
-            "missing_after": missing_after,
-        },
+        {"day": day, **_attendance_board(request.user.school, day)},
     )
 
 
 def _coordinator_dashboard(request):
     return render(
-        request, "school/dashboard_coordinator.html", {"attention": _needs_attention(request.user)}
+        request,
+        "school/dashboard_coordinator.html",
+        {
+            "attention": _needs_attention(request.user),
+            "rows": _attendance_board(request.user.school, school_today())["rows"],
+        },
     )
 
 
@@ -234,6 +243,7 @@ def _admin_dashboard(request):
             "section_count": Section.objects.filter(school=school, archived_at__isnull=True).count(),
             "pending_count": waiting_count(school, day),
             "attention": _needs_attention(request.user),
+            "rows": _attendance_board(school, day)["rows"],
         },
     )
 

@@ -7,6 +7,7 @@ from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 import django_otp
@@ -48,6 +49,14 @@ def platform_required(view):
     return wrapper
 
 
+ENDING_DAYS = 14
+ACCESS_TONES = {
+    School.Access.FULL: "ready",
+    School.Access.READ_ONLY: "attention",
+    School.Access.BLOCKED: "problem",
+}
+
+
 def _panel(source=PlatformAuditEvent.Source.PANEL):
     return source
 
@@ -58,10 +67,62 @@ def school_list(request):
 
 @platform_required
 def _school_list(request):
+    today = timezone.localdate()
+    query = request.GET.get("q", "").strip()
+    chosen = request.GET.get("status", "")
     schools = []
+    totals = {"all": 0, "trial": 0, "active": 0, "ending": 0, "stopped": 0}
     for school in School.objects.order_by("name"):
-        schools.append({"school": school, "access": School.Access(school.access_state()).label})
-    return render(request, "platform/schools.html", {"schools": schools})
+        state = school.access_state(today)
+        # The date access runs out: paid schools by payment, trials by trial end.
+        ends = school.paid_until or (
+            school.trial_ends_at if school.status == School.Status.TRIAL else None
+        )
+        days_left = (ends - today).days if ends else None
+        stopped = school.status in (School.Status.SUSPENDED, School.Status.CANCELLED)
+        marks = {"all"}
+        if school.status in totals:
+            marks.add(school.status)
+        if stopped:
+            marks.add("stopped")
+        elif days_left is not None and days_left <= ENDING_DAYS:
+            marks.add("ending")
+        for mark in marks:
+            totals[mark] += 1
+        if chosen in totals and chosen not in marks:
+            continue
+        if query and query.lower() not in f"{school.name} {school.slug}".lower():
+            continue
+        schools.append(
+            {
+                "school": school,
+                "access": School.Access(state).label,
+                "access_tone": ACCESS_TONES[state],
+                "ends": ends,
+                "days_left": days_left,
+                "ending": "ending" in marks,
+            }
+        )
+    labels = (
+        ("all", "All schools"),
+        ("trial", "On trial"),
+        ("active", "Active"),
+        ("ending", "Ending soon or past due"),
+        ("stopped", "Suspended or cancelled"),
+    )
+    chosen = chosen if chosen in totals else "all"
+    return render(
+        request,
+        "platform/schools.html",
+        {
+            "schools": schools,
+            "query": query,
+            "chosen": chosen,
+            "tiles": [
+                {"key": key, "label": label, "count": totals[key]} for key, label in labels
+            ],
+        },
+    )
 
 
 @platform_required

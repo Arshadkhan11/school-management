@@ -1,11 +1,12 @@
 {% load static school_tags %}
 <aside class="sidebar">
   <div class="brand-wrap">
-    <a class="brand" href="{% url 'home' %}"><img src="{% static 'brand/header-logo-for-dark.svg' %}" alt="{{ brand_name }}" width="144" height="44"></a>
+    <a class="brand" href="{% url 'home' %}"><img src="{% static 'brand/header-logo-colour.svg' %}" alt="{{ brand_name }}" width="144" height="44"></a>
   </div>
   <p class="role-label">{{ user.get_role_display }}</p>
   <nav class="side-nav" aria-label="Main">
     {% for item in nav_items %}
+      {% if item.heading %}<p class="nav-heading">{{ item.heading }}</p>{% endif %}
       <a class="nav-link{% if item.active %} is-active{% endif %}" href="{{ item.url }}"{% if item.active %} aria-current="page"{% endif %}>
         {% icon item.icon %}
         <span>{{ item.label }}</span>

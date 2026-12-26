@@ -28,3 +28,16 @@ def icon(name, css="icon"):
         count=1,
     )
     return mark_safe(svg)  # nosec B308 B703 — name allowlisted; SVG files are ours on disk
+
+
+@register.filter
+def initials(name):
+    """Up to two letters for the round badge beside a name."""
+    words = re.sub(r"<[^>]*>", "", str(name or "")).split()
+    return "".join(word[0] for word in words[:1] + words[1:][-1:]).upper()
+
+
+@register.filter
+def badge_tone(name):
+    """A steady colour number from 1 to 5, so one person always looks the same."""
+    return sum(map(ord, re.sub(r"<[^>]*>", "", str(name or "")))) % 5 + 1

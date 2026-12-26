@@ -2,7 +2,7 @@
 {% block title %}Users · {{ brand_name }}{% endblock %}
 {% block content %}
   {% include "components/page_header.html" with title="Users" lede="Create teachers, parents, and coordinators; reset passwords; or turn a login on or off. You cannot change another school admin." %}
-  <p>
+  <p class="link-row">
     <a class="btn btn-primary" href="{% url 'user_create' %}">Add user</a>
     <a class="btn btn-secondary" href="{% url 'bulk_import' %}">Bulk import CSV</a>
   </p>
@@ -22,9 +22,9 @@
         {% for person in users %}
           <tr>
             <td data-label="Username">{{ person.username }}</td>
-            <td data-label="Name">{{ person.full_name }}</td>
+            <td data-label="Name">{% include "components/person.html" with name=person.full_name only %}</td>
             <td data-label="Role">{{ person.get_role_display }}</td>
-            <td data-label="Status">{% if person.is_active %}Active{% else %}Inactive{% endif %}</td>
+            <td data-label="Status">{% if person.is_active %}{% include "components/chip.html" with tone="ready" label="Active" only %}{% else %}{% include "components/chip.html" with tone="later" label="Inactive" only %}{% endif %}</td>
             <td class="table-action" data-label="Actions">
               {% if person.role != "admin" and person.pk != actor.pk %}
                 <form method="post" action="{% url 'school_user_reset' person.pk %}">
